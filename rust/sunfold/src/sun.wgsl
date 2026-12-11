@@ -129,7 +129,9 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     let base=mix(moss[k],stone[k],min(.96,mineral*.77+.2*abs(n.y)));
     let lamp=f.pearl.xyz-f.worlds[k].sphere.xyz-p;
     let dist=length(lamp);
-    let seam=select(0.,1.-smoothstep(1.7*h,6.*h,abs(dist-f.light.z)),f.light.z>0.);
+    let fixed=params[9].x;
+    let edge=min(abs(length(p+params[8].xyz)-fixed),abs(dist-params[7].x));
+    let seam=1.-smoothstep(1.7*h,6.*h,edge);
     let polyp=length(p);
     let inner=1.-smoothstep(.96,.97,polyp);
     let trap=abs(length(p.xy)-.31);
@@ -138,12 +140,15 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     var albedo=mix(base,stone[k]*.66+strata*fire[k]*.49,cut);
     var contour=0.;
     if seam>0. {
-        // Sample the rock before the phase subtraction. Each contour is
-        // a depth inside the original folded solid, in marble radii.
+        // Sample the rock before either subtraction, at the scale of the
+        // exposed cut. The contours follow the original folded solid.
         let radius=params[7].x;
         params[7].x=-1.;
-        let depth=max(0.,-map(p))/radius;
+        params[9].x=-1.;
+        let unit=select(fixed,radius,abs(dist-radius)<6.*h);
+        let depth=max(0.,-map(p))/max(.0001,unit);
         params[7].x=radius;
+        params[9].x=fixed;
         let bands=.5+.5*cos(depth*51.);
         contour=pow(bands,8.);
         albedo=mix(albedo,mix(base,moss[k],.26)+fire[k]*bands*.19,seam);

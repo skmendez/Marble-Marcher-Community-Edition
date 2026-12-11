@@ -18,7 +18,8 @@ pub struct Renderer {
     group: BindGroup,
     frame: Buffer,
 }
-const VECTORS: usize = 6 + COUNT * 9;
+const BODY: usize = 11; // bounding sphere + ten parameter slots
+const VECTORS: usize = 6 + COUNT * BODY;
 
 #[wasm_bindgen]
 pub async fn create_renderer(
@@ -175,9 +176,9 @@ impl Renderer {
             me.awake as f32,
         ];
         for (i, island) in me.islands.iter().enumerate() {
-            let k = 6 + 9 * i;
+            let k = 6 + BODY * i;
             frame[k] = CENTRES[i].extend(BOUND).to_array();
-            for (dst, slot) in frame[k + 1..k + 9].iter_mut().zip(island.params.slots()) {
+            for (dst, slot) in frame[k + 1..k + BODY].iter_mut().zip(island.params.slots()) {
                 *dst = slot.to_array();
             }
         }

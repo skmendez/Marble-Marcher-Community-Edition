@@ -138,5 +138,6 @@ main {background:radial-gradient(ellipse at 55% 0%, #233d54, #071424 70%)}
   #guide {top:25px}
   #shade {--gap:18px}
   #studio {width:320px}
-  label {height:40px}
+  label {height:32px}
+  .actions {margin-top:8px}
 }

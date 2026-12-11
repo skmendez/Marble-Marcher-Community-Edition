@@ -54,6 +54,8 @@ impl Explorer {
             2 => (vec3(1.5, 0.9, 3.8), -0.25, -0.13, -1.),
             _ => (vec3(0.15, 0.28, 4.2), -0.11, 0.1, -1.),
         };
+        self.islands[index].reshape(0.);
+        self.islands[index].carve(Vec3::ZERO, 0.);
         self.pos = CENTRES[index] + offset;
         self.yaw = yaw;
         self.look(0., 0.);
@@ -101,6 +103,18 @@ impl Explorer {
             self.ensure_clearance();
         }
     }
+    pub fn excavation(&self) -> f32 {
+        self.islands[self.nearest()].excavation().w
+    }
+    /// Re-centre the island's fixed cut on the marble. When replacing or
+    /// shrinking one, open Phase if the previous cavity closes over us.
+    pub fn carve(&mut self, radius: f32) {
+        if radius.is_finite() {
+            let i = self.nearest();
+            self.islands[i].carve(self.pos - CENTRES[i], radius);
+            self.ensure_clearance();
+        }
+    }
     pub fn resize(&mut self, delta: f32) {
         if !delta.is_finite() {
             return;
@@ -138,12 +152,24 @@ impl Explorer {
             self.phase as u8 as f32,
         ];
         out.extend(self.islands.iter().map(|b| b.tune));
+        for b in &self.islands {
+            out.extend(b.excavation().to_array());
+        }
         out
     }
     /// A bookmark records geometry as well as coordinates, but never
     /// rolls back discoveries. Ignore invalid or incompatible saves.
     pub fn restore(&mut self, v: &[f32]) -> bool {
-        if v.len() != 7 + COUNT || !v.iter().all(|n| n.is_finite()) {
+        // The first atlas release stored no excavations.
+        let base = 7 + COUNT;
+        if (v.len() != base && v.len() != base + 4 * COUNT) || !v.iter().all(|n| n.is_finite()) {
+            return false;
+        }
+        let cuts = &v[base..];
+        if cuts
+            .chunks_exact(4)
+            .any(|cut| Vec3::from_slice(cut).length() > LIMIT * 2.)
+        {
             return false;
         }
         let p = Vec3::from_slice(v);
@@ -157,8 +183,13 @@ impl Explorer {
         self.look(0., 0.);
         self.scale = v[5].clamp(-5., 1.);
         self.phase = v[6] > 0.;
-        for (island, &value) in self.islands.iter_mut().zip(&v[7..]) {
-            island.reshape(value);
+        for (i, island) in self.islands.iter_mut().enumerate() {
+            island.reshape(v[7 + i]);
+            if cuts.is_empty() {
+                island.carve(Vec3::ZERO, 0.);
+            } else {
+                island.carve(Vec3::from_slice(&cuts[i * 4..]), cuts[i * 4 + 3]);
+            }
         }
         self.ensure_clearance();
         true
@@ -357,6 +388,29 @@ mod tests {
                 assert!(me.pos.is_finite());
             }
         }
+    }
+    #[test]
+    fn excavations_stay_behind_and_restore_with_a_view() {
+        let mut me = Explorer::new();
+        let p = (-400..=400)
+            .map(|k| vec3(0.681, k as f32 * 0.01, 2.528))
+            .find(|&p| me.clearance(p) < 0.)
+            .unwrap();
+        me.pos = p;
+        me.carve(0.75);
+        assert_eq!(me.clearance(p), 0.75);
+        me.visit(2);
+        let view = me.pose();
+        assert_eq!(me.clearance(p), 0.75);
+        me.visit(0);
+        assert!(me.clearance(p) < 0.);
+        assert!(me.restore(&view));
+        assert_eq!(me.clearance(p), 0.75);
+        me.pos = p;
+        me.carve(0.);
+        assert!(me.phased());
+        assert!(me.restore(&view[..7 + COUNT]));
+        assert!(me.clearance(p) < 0.);
     }
     #[test]
     fn bookmarks_preserve_the_geometry_and_never_erase_progress() {

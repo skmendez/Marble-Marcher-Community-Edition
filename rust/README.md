@@ -26,8 +26,10 @@ sound to hear a new note join the others. All four voices are optional.
 | Field guide | ? | ? |
 
 Phase subtracts a sphere around the moving marble. It opens automatically
-if changing a fold or growing would bury you. Fly into clear space to
-turn it off. Atlas destinations restore the pictured approach. Pin before
+if changing a fold or growing would bury you. Fly into clear space to turn it off.
+In Tune, Carve here leaves a stationary hollow centred on the marble. Each
+island keeps one such cut. Set it to zero to fill the hollow.
+Atlas destinations restore the pictured approach. Pin before
 leaving to preserve the geometry, sun and camera. Pins and awakened voices
 are saved per browser and origin. A shared link only contains the view.
 

@@ -32,7 +32,7 @@ function persist() {
   }
 }
 function valid(view) {
-  return Array.isArray(view) && view.length === 12 && view.every(Number.isFinite)
+  return Array.isArray(view) && (view.length === 12 || view.length === 28) && view.every(Number.isFinite)
 }
 function load() {
   try {
@@ -51,7 +51,7 @@ function pin() {
   persist()
 }
 function restore(view) {
-  if (!valid(view) || !me.restore(new Float32Array(view.slice(0,11)))) {
+  if (!valid(view) || !me.restore(new Float32Array(view.slice(0,-1)))) {
     toast('This viewpoint is unavailable')
     return
   }
@@ -81,8 +81,6 @@ function atlas() {
     if (memory.voices & (1<<i)) b.innerHTML += '<b aria-label="Awake">✦</b>'
     b.onclick = () => {
       me.visit(i)
-      me.tune(0)
-      me.visit(i) // close a phase cavity from the previous tuning
       sun = homeSun
       arrive()
     }
@@ -145,6 +143,7 @@ function setPanel(name) {
   if (name === 'chart') atlas()
   if (name === 'studio') {
     $('subject').textContent = places[me.nearest()]
+    $('cut').value = me.excavation()
     $('fold').value = me.tuning()
     $('sun').value = sun
     $('radius').value = me.scale()
@@ -185,6 +184,7 @@ function phase() {
 function compass() {
   seek = seek === null ? me.nearest() : null
   if (seek !== null) {
+    $('hint').hidden = true
     me.halt()
     if (!me.phased()) toast('Fly forward or open Phase to dig through')
   }
@@ -224,6 +224,7 @@ function bindUI() {
   $('smaller').onclick = () => resize(-1)
   $('larger').onclick = () => resize(1)
   slide('fold', v => { stopBreath(); me.tune(v) })
+  slide('cut', v => me.carve(v))
   slide('sun', v => { sun = v })
   slide('radius', v => me.resize(v - me.scale()))
   $('breathe').onclick = () => {
@@ -238,6 +239,7 @@ function bindUI() {
     stopBreath()
     sun = homeSun
     me.tune(0)
+    me.carve(0)
     me.resize(-me.scale())
     setPanel('studio')
   }

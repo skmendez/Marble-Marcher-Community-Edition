@@ -1,6 +1,6 @@
 //! An island has a local origin, but no scene boundary. Flight, the camera,
 //! and orbit colouring all use the same metre-scale CSG expression.
-use glam::{vec3, Vec3};
+use glam::{vec3, Vec3, Vec4};
 use marble_csg::{
     scenes::{self, ClassicHandles},
     Axis, Fold, Mat2Value, Object, Params, ScalarParam, ScalarValue, Vec3Param, Vec3Value,
@@ -17,12 +17,42 @@ pub const CENTRES: [Vec3; COUNT] = [
     vec3(0., 4., 11.),
 ];
 
+/// A spherical difference in island coordinates. The two handles are
+/// shared by CPU distance queries and the generated shader.
+struct Cutter {
+    shift: Vec3Param,
+    size: ScalarParam,
+}
+
+impl Cutter {
+    fn new(params: &mut Params) -> (Self, Object) {
+        let shift = params.alloc_vec3(Vec3::ZERO);
+        let size = params.alloc_scalar(-1.);
+        let window = Object::Fractal {
+            fold: Fold::ScaleTranslate {
+                scale: ScalarValue::Const(1.),
+                shift: Vec3Value::Param(shift),
+            },
+            base: Box::new(Object::Sphere {
+                radius: ScalarValue::Param(size),
+            }),
+        };
+        (Self { shift, size }, window)
+    }
+
+    fn set(&self, params: &mut Params, local: Vec3, radius: f32) {
+        params.set_vec3(self.shift, -local);
+        // A disabled cutter must not leave a zero-distance point.
+        params.set_scalar(self.size, if radius > 0. { radius } else { -1. });
+    }
+}
+
 pub struct Island {
     pub tree: Object,
     pub params: Params,
     fold: ClassicHandles,
-    translate: Vec3Param,
-    lens: ScalarParam,
+    moving: Cutter,
+    fixed: Cutter,
     pub index: usize,
     pub tune: f32,
 }
@@ -47,25 +77,17 @@ impl Island {
             }),
         };
         let chamber = Object::Union(Box::new(sphere(INNER)), Box::new(tunnel));
-        let translate = params.alloc_vec3(Vec3::ZERO);
-        let lens = params.alloc_scalar(-1.);
-        let window = Object::Fractal {
-            fold: Fold::ScaleTranslate {
-                scale: ScalarValue::Const(1.),
-                shift: Vec3Value::Param(translate),
-            },
-            base: Box::new(Object::Sphere {
-                radius: ScalarValue::Param(lens),
-            }),
-        };
-        let voids = Object::Union(Box::new(chamber), Box::new(window));
+        let (moving, lens) = Cutter::new(&mut params);
+        let (fixed, cut) = Cutter::new(&mut params);
+        let cutters = Object::Union(Box::new(lens), Box::new(cut));
+        let voids = Object::Union(Box::new(chamber), Box::new(cutters));
         let tree = Object::Difference(Box::new(clipped), Box::new(voids));
         let mut island = Self {
             tree,
             params,
             fold,
-            translate,
-            lens,
+            moving,
+            fixed,
             index,
             tune: 0.,
         };
@@ -96,11 +118,16 @@ impl Island {
     }
 
     pub fn phase(&mut self, position: Vec3, radius: f32) {
-        self.params
-            .set_vec3(self.translate, CENTRES[self.index] - position);
-        // A disabled cutter must not leave a zero-distance point.
-        self.params
-            .set_scalar(self.lens, if radius > 0. { radius } else { -1. });
+        self.moving
+            .set(&mut self.params, position - CENTRES[self.index], radius);
+    }
+    pub fn carve(&mut self, local: Vec3, radius: f32) {
+        self.fixed
+            .set(&mut self.params, local, radius.clamp(0., BOUND));
+    }
+    pub fn excavation(&self) -> Vec4 {
+        let local = -self.params.vec3(self.fixed.shift);
+        local.extend(self.params.scalar(self.fixed.size).max(0.))
     }
     pub fn de(&self, p: Vec3) -> f32 {
         self.tree

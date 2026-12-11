@@ -23,11 +23,12 @@ fn validate_full_ray_marcher() {
     .validate(&module)
     .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
     for (i, b) in me.islands.iter().enumerate() {
-        // These two fields are also used by the colouring pass.
+        // These fields are also used by the colouring pass.
         let slots = b.params.slots();
-        assert_eq!(slots.len(), 8);
+        assert_eq!(slots.len(), 10);
         assert_eq!(slots[5].x, [11., 8., 13., 9.][i]);
         assert_eq!(slots[7].x, -1.);
+        assert_eq!(slots[9].x, -1.);
         assert!(src.contains(&generate_scene_functions(&b.tree)));
     }
 }

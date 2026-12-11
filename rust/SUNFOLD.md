@@ -51,6 +51,16 @@ from the actual shader.
 
 Follow-up from the first browser playtest
 
-* [ ] Leave a spherical excavation in each island. Make its size adjustable
+* [x] Leave a spherical excavation in each island. Make its size adjustable
   from the marble's position, keep it in shared views, and make it reversible.
   This lets the player fly back and inspect a cross section from outside.
+
+## Art revision after the first atlas preview
+
+The first sky competed for attention with the islands. Give the player time
+to look. Set the folds against a quiet field of air and let the direction of
+light, the scale of the grain and the shadows in a cut explain the shape.
+Use a smaller, tangible marble for scale. Keep a single discovery audible
+and let the player choose when to approach it. Simplify the instruments,
+especially prompts over the image. Compare the same landings and excavations
+in the revised light before publishing new photographs.
