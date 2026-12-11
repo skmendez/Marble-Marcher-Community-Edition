@@ -78,10 +78,10 @@ impl Island {
         // Related to the fold families in the original .lvl files. Keeping
         // the scale fixed makes the dial change topology without zooming.
         let (s, a, b, shift, depth) = match self.index {
-            0 => (1.66, 1.52, 0.19, vec3(-3.83, -1.94, -1.09), 14),
-            1 => (1.91, -9.83, -1.16, vec3(-3.648, -3.353, 3.335), 12),
-            2 => (1.473, 0., 0., vec3(-1.85, 0.59, -0.342), 16),
-            _ => (1.88, 1.52, 4.91, vec3(-4.54, -1.26, 0.1), 12),
+            0 => (1.66, 1.52, 0.19, vec3(-3.83, -1.94, -1.09), 11),
+            1 => (1.91, -9.83, -1.16, vec3(-2.39, -2.20, 2.19), 8),
+            2 => (1.473, 0., 0., vec3(-1.85, 0.59, -0.342), 13),
+            _ => (1.88, 1.52, 4.91, vec3(-3.84, -1.06, 0.1), 9),
         };
         scenes::set_fractal_params(
             &mut self.params,

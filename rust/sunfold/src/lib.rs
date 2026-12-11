@@ -1,6 +1,8 @@
 //! Sunfold. Freely explore one continuous space at many scales.
 #[cfg(target_arch = "wasm32")]
 mod gpu;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod shader;
 mod space;
 
 use glam::{vec3, Vec3};
@@ -46,17 +48,17 @@ impl Explorer {
         if index >= COUNT {
             return;
         }
-        let (offset, yaw, pitch) = match index {
-            0 => (vec3(1., 2.8, 4.65), -0.18, -0.34),
-            1 => (vec3(-2.6, 2., 4.7), 0.49, -0.31),
-            2 => (vec3(3.9, 1.6, 3.6), -0.84, -0.3),
-            _ => (vec3(0.45, 0.66, 5.25), -0.14, -0.16),
+        let (offset, yaw, pitch, scale) = match index {
+            0 => (vec3(0., 0., 3.54), 0., 0., -1.),
+            1 => (vec3(-1., 2.85, 1.6), 0.38, 0.05, -2.),
+            2 => (vec3(1.5, 0.9, 3.8), -0.25, -0.13, -1.),
+            _ => (vec3(0.15, 0.28, 4.2), -0.11, 0.1, -1.),
         };
         self.pos = CENTRES[index] + offset;
         self.yaw = yaw;
         self.look(0., 0.);
         self.pitch = pitch;
-        self.scale = 0.;
+        self.scale = scale;
         self.phase = false;
         self.halt();
         self.ensure_clearance();
@@ -220,7 +222,11 @@ impl Explorer {
         for island in &self.islands {
             let bound = p.distance(CENTRES[island.index]) - BOUND;
             if bound < d {
-                d = if bound > 1. { bound } else { island.de(p) };
+                d = if bound > 1. {
+                    bound
+                } else {
+                    d.min(island.de(p))
+                };
             }
         }
         d
@@ -282,7 +288,7 @@ impl Explorer {
             return self.pos;
         }
         let [_, up, fwd] = self.axes();
-        let away = (up * 0.24 - fwd).normalize();
+        let away = (up * 0.19 - fwd).normalize();
         let r = self.radius();
         let mut t: f32 = 0.;
         for _ in 0..20 {
@@ -290,8 +296,8 @@ impl Explorer {
             if d < r * 0.01 {
                 break;
             }
-            t = (t + d).min(r * 7.8);
-            if t >= r * 7.8 {
+            t = (t + d).min(r * 10.6);
+            if t >= r * 10.6 {
                 break;
             }
         }
@@ -309,6 +315,7 @@ mod tests {
             me.visit(i);
             assert!(!me.phased());
             me.pos = *c + Vec3::Z * 5.;
+            me.scale = 0.;
             me.pitch = 0.;
             me.yaw = 0.;
             for _ in 0..800 {

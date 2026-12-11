@@ -461,7 +461,7 @@ fn bindings() -> String {
 /// `fmodulo`/`mod_fold` pair (port of `FoldModulo`'s `fmodulo`) and
 /// `rot_xy`/`rot_yz`/`rot_zx` (replacing GLSL's in-place `p.xy *= mat`,
 /// which WGSL's no-swizzle-assignment rule forbids).
-const HELPERS: &str = "\
+pub const HELPERS: &str = "\
 fn de_sphere(p: vec4<f32>, r: f32) -> f32 {
     return (length(p.xyz) - r) / p.w;
 }
@@ -612,7 +612,7 @@ fn mesh_grid_binding(binding: u32) -> String {
 /// (`COARSE_MARCHER`) and the fine pass (`MARCHER`) -- both call
 /// `march_scene` with their own starting `t`/`pixel_angle`; only what happens
 /// before (ray setup) and after (miss sentinel vs. full shading) differs.
-const MARCH_CORE: &str = "\
+pub const MARCH_CORE: &str = "\
 const MAX_STEPS: i32 = 256;
 // The fine pass's own *default* step budget (distinct from `MAX_STEPS`,
 // which the coarse/shadow passes still use unchanged for their own

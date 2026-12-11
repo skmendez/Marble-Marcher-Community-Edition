@@ -1,217 +1,245 @@
-// Display RGB. Fixed palette per course, shared by sky, fog and stone.
-struct Frame {
-    eye: vec4f,     // xyz + seconds
-    ball: vec4f,    // xyz + boost
-    lens: vec4f,    // aspect, zoom, pitch, horizontal shift
-    state: vec4f,   // course, landing pulse, title camera, dive
+// The prelude is produced by marble-csg. Positions passed to march_scene,
+// map, col_scene and the normal probes are in the chosen island's frame.
+struct Body {
+    sphere:vec4f,
+    slots:Slots,
 }
-@group(0) @binding(0) var<uniform> f: Frame;
-const zenith = array<vec3f,6>(
-    vec3f(.042,.134,.34), vec3f(.13,.15,.43), vec3f(.018,.28,.36),
-    vec3f(.095,.065,.30), vec3f(.38,.095,.34), vec3f(.018,.035,.14));
-const air = array<vec3f,6>(
-    vec3f(.17,.70,.87), vec3f(.81,.55,.90), vec3f(.31,.88,.79),
-    vec3f(.31,.41,.88), vec3f(1.,.51,.43), vec3f(.36,.21,.63));
-const mist = array<vec3f,6>(
-    vec3f(1.,.73,.54), vec3f(1.,.71,.56), vec3f(1.,.94,.69),
-    vec3f(.98,.55,.68), vec3f(1.,.83,.47), vec3f(.94,.39,.45));
-const brass=vec3f(1.,.686,.24);
-const flame=vec3f(1.,.32,.11);
-const mint=vec3f(.37,1.,.95);
+struct Field {
+    eye:vec4f,       // xyz, focal length
+    right:vec4f,     // xyz, aspect
+    up:vec4f,        // xyz, pixel angle
+    forward:vec4f,   // xyz, still-frame quality
+    pearl:vec4f,     // xyz, visible radius
+    light:vec4f,     // sun angle, wave, phase radius, voices
+    worlds:array<Body,N>,
+}
+@group(0) @binding(0) var<uniform> f: Field;
 
-fn hash(p:vec2f)->f32 {
-    var p3=fract(p.xyx*vec3f(.1031,.103,.0973));
-    p3+=dot(p3,p3.yzx+33.33);
-    return fract((p3.x+p3.y)*p3.z);
-}
-fn value_noise(p:vec2f)->f32 {
-    let a=floor(p);
-    let b=fract(p);
-    let h=b*b*(3.-2.*b);
-    return mix(mix(hash(a),hash(a+vec2f(1,0)),h.x),
-               mix(hash(a+vec2f(0,1)),hash(a+1.),h.x),h.y);
-}
-fn clouds(p:vec2f)->f32 {
-    return value_noise(p)*.57+value_noise(p*2.7)*.29+value_noise(p*6.8)*.14;
-}
-struct Sky {
+struct Screen {
     @builtin(position) clip:vec4f,
-    @location(0) uv:vec2f
+    @location(0) uv:vec2f,
 }
-@vertex fn sky_vertex(@builtin(vertex_index) id:u32)->Sky {
-    let p=vec2f(f32(id & 1u),f32(id >> 1u))*4.-1.;
-    return Sky(vec4f(p,1.,1.),p);
-}
-fn stroke(d:f32,w:f32)->f32 {
-    return 1.-smoothstep(w,w+.0025,abs(d));
-}
-@fragment fn sky_fragment(in:Sky)->@location(0) vec4f {
-    let k=u32(f.state.x);
-    let t=f.eye.w;
-    let q=vec2f((in.uv.x-f.lens.w)*f.lens.x,in.uv.y);
-    let h=q.y-f.lens.y*tan(f.lens.z);
-    let night=k==5u;
-    var c=mix(mist[k],air[k],smoothstep(-.06,.39,h));
-    c=mix(c,zenith[k],smoothstep(.2,.82,h));
-    let p=q-vec2f(0.,.61-f.state.z*.125);
-    let radius=.235*min(1.,f.lens.x*1.65);
-    let d=length(p);
-    let sun=vec3f(1.,.92,.59);
-    c=mix(c,sun,.44*exp(-2.2*d));
-    c+=vec3f(1.,.57,.14)*.37*exp(-8.*abs(d-radius));
-    let stars=q*39.;
-    let st=hash(floor(stars));
-    c+=vec3f(.9,.95,1.)*smoothstep(.5,.8,h+.34)*step(.81,st)*
-       (1.-smoothstep(.02,.105,length(fract(stars)-.5)))*(.6+.4*sin(st*134.+t*1.6));
-    // Golden instrument floating in front of the sun.
-    let a=atan2(p.y,p.x+.00001)+t*.024;
-    let tick=abs(fract(a*22.9183+.5)-.5);
-    let orbit=radius+.103;
-    let line=stroke(d-orbit,.001)+stroke(d-radius-.022,.0008)+
-        stroke(d-orbit-.116,.0005)*.49+
-        step(tick,.045)*step(orbit-.021,d)*step(d,orbit);
-    c=mix(c,vec3f(1.,.95,.72),min(.9,line*.91));
-    let disk=mix(vec3f(1.,.63,.19),vec3f(1.,1.,.88),smoothstep(-radius,radius*.45,p.y));
-    c=mix(c,select(disk,zenith[k],night),1.-smoothstep(radius-.003,radius,d));
-    c+=sun*stroke(d-radius,.002);
-    let m=a-t*.09;
-    let moon=length(vec2f(cos(m),sin(m))*d-vec2f(-orbit,0.));
-    c=mix(c,zenith[k],1.-smoothstep(.029,.033,moon));
-    c+=sun*stroke(moon-.033,.001);
-    // Stretched cloud layers and gold dust above, a sea of mist below.
-    let v=vec2f(q.x*2.+t*.012,h*9.);
-    let cloud=clouds(v);
-    c=mix(c,vec3f(1.,.91,.79),smoothstep(.55,.78,cloud)*.57*smoothstep(-.04,.16,h));
-    if h < .075 {
-        let water=1./max(.12,-h+.09);
-        let uv=vec2f(q.x*water*3.,water*3.+f.eye.z*.026+t*.04);
-        let waves=clouds(uv);
-        let sea=mix(zenith[k]*.83,air[k],clamp(.65+h*.5+waves*.42,0.,1.));
-        let sheen=exp(-abs(q.x)*5.)*smoothstep(.42,.78,waves);
-        let fog=mix(sea,mist[k],.8*exp(h*3.1));
-        c=mix(c,fog+sun*sheen*.48,1.-smoothstep(-.25,.075,h));
-    }
-    let vignette=1.-.1*dot(in.uv,in.uv);
-    return vec4f(c*vignette+(hash(in.clip.xy)-.5)*.016,1.);
+@vertex fn vertex(@builtin(vertex_index) i:u32)->Screen{
+    let p=vec2f(f32(i&1u),f32(i>>1u))*4.-1.;
+    return Screen(vec4f(p,0.,1.),p);
 }
 
-struct Pixel {
-    @builtin(position) clip: vec4f,
-    @location(0) p: vec3f,
-    @location(1) n: vec3f,
-    @location(2) id: vec2f,
+const moss=array<vec3f,4>(vec3f(.015,.125,.12),vec3f(.21,.09,.18),vec3f(.075,.105,.28),vec3f(.28,.071,.04));
+const stone=array<vec3f,4>(vec3f(.74,.49,.25),vec3f(.85,.37,.22),vec3f(.36,.77,.94),vec3f(.94,.58,.33));
+const fire=array<vec3f,4>(vec3f(1.,.43,.074),vec3f(.98,.19,.28),vec3f(.10,.82,1.),vec3f(1.,.74,.22));
+const gold=vec3f(1.,.63,.24);
+
+fn hash(q:vec2f)->f32{
+    var t=fract(q.xyx*vec3f(.1031,.103,.0973));
+    t+=dot(t,t.yzx+33.33);
+    return fract((t.x+t.y)*t.z);
 }
-@vertex fn world_vertex(@location(0) pos:vec3f,@location(1) normal:vec3f,@location(2) id:vec2f)->Pixel {
-    var p=pos;
-    if id.x==9. {
-        p.z+=id.y*(.29*sin(id.y*10.-f.eye.w*3.+p.x)-.48);
-        p.x+=id.y*(.28*sin(id.y*5.-f.eye.w*2.)+.48);
-    }
-    // Bend course space gently around the local tangent. Keep the physics
-    // and road inlay coordinates in metres along the track. Zero slope at
-    // the marble, then stronger banks in the later trials.
-    let meters=clamp(p.z-f.ball.z,0.,90.);
-    let bend=sin(f.ball.z*.049+f.state.x*1.7);
-    let sweep=meters*meters/(meters+32.);
-    let offset=sweep*(.23+f.state.x*.036)*bend*(1.-f.state.z);
-    let v=p+vec3f(offset,-sweep*.052,0.)-f.eye.xyz;
-    let cs=cos(f.lens.z);
-    let sn=sin(f.lens.z);
-    let z=v.z*cs-v.y*sn;
-    let y=v.y*cs+v.z*sn;
-    let clip=vec4f(v.x*f.lens.y/f.lens.x+z*f.lens.w,y*f.lens.y,z-.09,z);
-    return Pixel(clip,p,normal,id);
+fn noise(q:vec2f)->f32{
+    let p=floor(q);
+    let b=fract(q);
+    let s=b*b*(3.-2.*b);
+    return mix(mix(hash(p),hash(p+vec2f(1,0)),s.x),
+               mix(hash(p+vec2f(0,1)),hash(p+1.),s.x),s.y);
+}
+fn dust(p:vec2f)->f32{
+    return .55*noise(p)+.25*noise(p*2.35)+.14*noise(p*5.6)+.06*noise(p*14.);
+}
+fn stars(q:vec2f)->f32{
+    let seed=hash(floor(q));
+    let offset=fract(vec2f(5.43,9.97)*seed);
+    let p=fract(q)-.18-.64*offset;
+    return step(.84,seed)*(.05+.95*pow(seed,18.))*exp(-130.*dot(p,p));
 }
 
-fn road(p:vec3f,v:vec3f,aa:f32)->vec3f {
-    let k=u32(f.state.x);
-    let delta=p.xz-f.ball.xz;
-    let d=length(delta);
-    let uv=vec2f(p.x+1.5,p.z)/3.;
-    let edge=abs(fract(uv)-.5);
-    let seam=.5-max(edge.x,edge.y);
-    let stone=hash(floor(uv));
-    var c=mix(vec3f(.053,.102,.19),zenith[k],.28+stone*.24);
-    let along=abs(fract(uv.x)-.5);
-    let reflected=normalize(vec3f(-v.x,v.y,-v.z));
-    let shine=pow(max(0.,dot(reflected,normalize(vec3f(0.,.27,1.)))),12.);
-    c+=air[k]*.105+mist[k]*shine*(.21+stone*.11);
-    let engrave=abs(fract(uv.x+uv.y)-.5);
-    c+=vec3f(.05,.07,.092)*(1.-smoothstep(0.,.009+aa,engrave));
-    c+=brass*.26*(1.-smoothstep(.001,.006+aa,abs(seam-.034)));
-    c=mix(c,vec3f(.025,.061,.14),.87*(1.-smoothstep(.001,.006+aa,seam)));
-    let trace=(1.-smoothstep(.003,.011+aa,abs(along-.466)))*step(.12,edge.y);
-    c+=vec3f(.31,.57,.72)*trace*.45;
-    // Reflected light in the inlay, contact shadow, speed wake, landing wave.
-    c+=mint*.27*exp(-4.*abs(abs(p.x)-4.24));
-    let wake=exp(-abs(delta.x)*4.5-abs(delta.y)*.27)*step(delta.y,0.);
-    c+=vec3f(.96,.24,.055)*wake*(.34+f.ball.w);
-    c+=mint*stroke(d-1.6+1.4*f.state.y,.035)*f.state.y;
-    let contact=delta+vec2f(.28,.28);
-    c*=1.-.44*exp(-dot(contact,contact)*1.7/max(.7,f.ball.y));
-    c*=1.-.94*exp(-d*d*3./max(.52,f.ball.y));
-    c+=brass*stroke(d-.61,.024)*smoothstep(.6,1.8,f.ball.y);
-    return c;
-}
-fn enamel(n:vec3f,v:vec3f,stripe:f32)->vec3f {
-    let r=reflect(-v,n);
-    let edge=1.-max(0.,dot(n,v));
-    let l=normalize(vec3f(-.5,.76,.4));
-    let diffuse=dot(l,n);
-    var c=mix(vec3f(.48,.015,.07),vec3f(1.,.22,.066),diffuse*.5+.5);
-    c=mix(c,vec3f(1.,.94,.77),1.-smoothstep(.117,.136,abs(stripe)));
-    c=mix(c,brass,1.-smoothstep(.018,.026,abs(abs(stripe)-.207)));
-    c*=.64+.36*max(0.,n.y)+diffuse*.19;
-    c+=vec3f(.25,.32,.52)*smoothstep(.065,.65,r.y);
-    let skyline=.18+.23*step(.5,fract(atan2(r.x,r.z)*2.8));
-    c*=1.-.33*step(.02,r.y)*step(r.y,skyline);
-    c+=vec3f(1.,.58,.22)*pow(edge,2.4)*1.4;
-    c+=vec3f(.96,.98,1.)*pow(max(0.,dot(r,normalize(vec3f(-.5,.76,-.55)))),32.)*1.6;
-    c+=vec3f(.52,.92,1.)*pow(max(0.,dot(r,vec3f(.8,.6,0.))),18.)*.64;
-    c+=f.ball.w*brass*pow(edge,1.5)+mint*f.state.w*edge;
-    return c;
-}
-@fragment fn world_fragment(in:Pixel)->@location(0) vec4f {
-    let k=u32(f.state.x);
-    let p=in.p;
-    let n=normalize(in.n);
-    let m=u32(in.id.x+.5);
-    let v=normalize(f.eye.xyz-p);
-    let light=normalize(vec3f(-.65,.85,-.35));
-    let lambert=max(0.,dot(light,n));
-    let aa=min(.014,fwidth(p.z)*.11);
-    var c=vec3f(0.);
-    switch m {
-        case 0u: { c=road(p,v,aa); }
-        case 1u: { c=zenith[k]*.36+vec3f(.026,.039,.08)+.15*lambert; }
-        case 2u: { c=mix(vec3f(.62,.27,.11),brass,.3+lambert)+.19*pow(1.-abs(dot(v,n)),3.); }
-        case 3u: { c=mint; }
-        case 4u: {
-            let outer=in.id.y;
-            let block=hash(floor(p.xz*1.2)+floor(p.y));
-            let base=mix(zenith[k]*.49,air[k]*.58,lambert);
-            c=base*(.36+.52*outer+block*.17);
-            c+=mist[k]*outer*lambert*.5;
-            c+=vec3f(.37,.37,.31)*max(n.y,0.);
+fn sky(rd:vec3f,sun:vec3f)->vec3f{
+    let h=rd.y;
+    let rise=smoothstep(-.3,.25,sun.y);
+    let peach=mix(vec3f(.21,.076,.25),vec3f(.95,.44,.20),rise);
+    let horizon=exp(-abs(h)*4.1);
+    var c=mix(vec3f(.008,.025,.089),vec3f(.037,.23,.32),rise*horizon+.21);
+    c=mix(c,peach,horizon*horizon);
+    let q=rd.xy+rd.z*vec2f(.43,.14)+vec2f(.77,.48);
+    let neb=dust(q*vec2f(2.4,6.1)+dust(q*2.4+.34)*1.3);
+    let band=exp(-abs(h-.45*rd.x-.33)*4.);
+    c+=mix(vec3f(.08,.47,.52),vec3f(.36,.12,.37),neb)*neb*neb*band;
+    c+=vec3f(1.,.91,.73)*(stars(q*90.)+stars(q*210.)*.61+stars(q*36.)*.4)*(1.-horizon);
+    let glint=length(rd-sun);
+    c+=vec3f(1.,.49,.18)*(.078/(.035+glint*glint)+1.2*exp(-glint*14.));
+    c+=vec3f(8.,6.,3.)*(1.-smoothstep(.043,.047,glint));
+    // A distant moon and a narrow dust ring, fixed in world space.
+    let axis=normalize(vec3f(.36,.28,-1.));
+    let x=normalize(cross(axis,vec3f(-.22,1.,.09)));
+    let st=vec2f(dot(rd,x),dot(rd,cross(x,axis)));
+    let radius=.155;
+    let r=length(st);
+    if dot(rd,axis)>0. {
+        let orbit=length(st*vec2f(1.,6.2));
+        let halo=exp(-abs(r-radius)*90.);
+        let z=sqrt(max(0.,radius*radius-r*r));
+        let lit=max(0.,dot(vec3f(st,z)/radius,normalize(vec3f(-.96,.28,-.48))));
+        let moon=vec3f(.021,.055,.11)+peach*(lit*.87+.28*halo);
+        c=mix(c,moon,1.-smoothstep(radius-.001,radius+.001,r));
+        c+=peach*halo*.33;
+        if r>radius || st.y<0. {
+            c+=peach*(smoothstep(.205,.217,orbit)-smoothstep(.254,.265,orbit))*(.2+.22*noise(st*130.));
+            c+=gold*.33*exp(-abs(orbit-.284)*440.);
         }
-        case 5u: { c=mix(air[k]*.67,vec3f(1.,.91,.72),lambert+.22); }
-        case 6u: { c=vec3f(1.,.51,.045)+.16*sin(p.z*2.-f.eye.w*7.); }
-        case 7u: { return vec4f(enamel(n,v,in.id.y),1.); }
-        case 8u: {
-            c=mix(vec3f(.95,.18,.006),vec3f(1.,1.,.65),lambert+.22);
-            c+=vec3f(.1,.33,.1)*pow(1.-abs(dot(v,n)),2.);
-        }
-        case 9u: {
-            c=mix(vec3f(.73,.05,.1),flame,.62+.35*sin(in.id.y*10.-f.eye.w*3.+p.x));
-            c=mix(c,brass,step(.92,in.id.y));
-        }
-        case 12u: { c=mint; }
-        case 10u: { c=mix(vec3f(.48,.032,.17),vec3f(1.,.38,.21),lambert); }
-        default: { c=vec3f(1.,.98,.77); }
     }
-    let range=length(p-f.eye.xyz);
-    let haze=1.-exp(-.00032*range*range);
-    let horizon=mix(air[k],mist[k],smoothstep(-.21,.06,v.y));
-    let far=mix(c,horizon,haze*select(.98,.45,m==0u || m==1u || m==8u));
-    return vec4f(mix(far,horizon,smoothstep(78.,97.,range)),1.);
+    if h<.18 {
+        let cloud=dust(rd.xz/(abs(h)+.07)*vec2f(2.4,4.));
+        c=mix(c,peach+vec3f(.33,.31,.3),smoothstep(.46,.79,cloud)*(1.-smoothstep(.08,.18,h))*exp(-abs(h+.12)*6.)*.56);
+        c=mix(c,vec3f(.008,.029,.056),smoothstep(.14,.83,-h));
+    }
+    return c;
+}
+
+fn normal(p:vec3f,h:f32)->vec3f{
+    let k=vec2f(1.,-1.);
+    let n=k.xyy*map(p+k.xyy*h)+k.yyx*map(p+k.yyx*h)
+         +k.yxy*map(p+k.yxy*h)+k.xxx*map(p+k.xxx*h);
+    return n*inverseSqrt(max(1.e-20,dot(n,n)));
+}
+fn visibility(p:vec3f,n:vec3f,light:vec3f,h:f32)->f32{
+    var t=h*3.;
+    var v=1.;
+    let start=p+n*h*2.;
+    let steps=select(7,18,f.forward.w>.5);
+    for(var i=0;i<steps;i++){
+        let d=map(start+light*t);
+        v=min(v,10.*d/t);
+        t+=max(d,h);
+        if v<.02 || t>2.8 {break;}
+    }
+    return clamp(v,0.,1.);
+}
+
+fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
+    let h=max(.000018,t*f.up.w*.77);
+    let n=normal(p,h*1.65);
+    // Only the first folds set the pigment. The full orbit contains
+    // subpixel features that otherwise glitter with every camera movement.
+    let count=params[5].x;
+    params[5].x=4.;
+    let orbit=col_scene(vec4f(p,1.)).xyz;
+    params[5].x=count;
+    let pigment=dot(orbit,vec3f(.7,.47,.58));
+    let vein=.5+.5*cos(pigment*6.+.73*p.y);
+    let ridge=pow(vein,14.);
+    let mineral=smoothstep(.15,.83,vein);
+    let base=mix(moss[k],stone[k],min(.96,mineral*.77+.2*abs(n.y)));
+    let lamp=f.pearl.xyz-f.worlds[k].sphere.xyz-p;
+    let dist=length(lamp);
+    let seam=select(0.,1.-smoothstep(1.7*h,6.*h,abs(dist-f.light.z)),f.light.z>0.);
+    let polyp=length(p);
+    let inner=1.-smoothstep(.96,.97,polyp);
+    let trap=abs(length(p.xy)-.31);
+    let cut=max(inner,1.-smoothstep(.001,.006,trap));
+    let strata=.5+.5*sin(p.y*49.+p.x*21.+5.*sin(p.z*7.));
+    var albedo=mix(base,stone[k]*.66+strata*fire[k]*.49,cut);
+    var contour=0.;
+    if seam>0. {
+        // Sample the rock before the phase subtraction. Each contour is
+        // a depth inside the original folded solid, in marble radii.
+        let radius=params[7].x;
+        params[7].x=-1.;
+        let depth=max(0.,-map(p))/radius;
+        params[7].x=radius;
+        let bands=.5+.5*cos(depth*51.);
+        contour=pow(bands,8.);
+        albedo=mix(albedo,mix(base,moss[k],.26)+fire[k]*bands*.19,seam);
+    }
+
+    // Occlusion at three physical scales plus the local convergence rate.
+    let a=max(.008,4.*h);
+    let occ=clamp(.39*map(p+n*a)/a+.33*map(p+n*a*4.)/(4.*a)+.28*map(p+n*a*16.)/(16.*a),0.,1.);
+    let ao=pow(.14+.86*occ,1.8)*exp(-.009*steps);
+    let facing=max(0.,dot(n,sun));
+    var shadow=0.;
+    if facing>.001 {shadow=visibility(p,n,sun,h);}
+    let skyLight=vec3f(.26,.55,.72)*(.25+.75*max(0.,n.y));
+    let warm=vec3f(1.,.72,.46)*1.28*max(.16,sun.y+.51);
+    let diffuse=(skyLight+vec3f(.16,.095,.15))*ao+warm*facing*shadow*(.42+.58*ao);
+    let point=fire[k]*(.5+.5*dot(n,-p/max(.0001,polyp)))*.56/(.33+polyp*polyp);
+    let pearlLight=vec3f(.32,.89,1.)*min(1.7,30.*f.pearl.w*f.pearl.w/max(.00001,dist*dist))*max(.08,dot(n,lamp/max(.0001,dist)));
+    var c=albedo*(diffuse+point+pearlLight);
+    let fres=pow(1.-clamp(dot(n,-rd),0.,1.),3.);
+    let gloss=pow(max(0.,dot(reflect(rd,n),sun)),28.);
+    c+=warm*shadow*gloss*.43+vec3f(.15,.4,.49)*ao*fres;
+    c+=fire[k]*ridge*ridge*(.017+max(0.,1.-ao)*.08);
+    c+=seam*vec3f(.11,.64,.74)*(.11+.42*contour);
+    let haze=1.-exp(-.022*t-.0017*t*t);
+    let fog=mix(vec3f(.10,.27,.39),vec3f(.8,.41,.27),pow(max(0.,dot(rd,sun)),6.));
+    return mix(c,fog,haze);
+}
+fn ball(rd:vec3f,n:vec3f,sun:vec3f)->vec3f{
+    let r=reflect(rd,n);
+    let edge=1.-clamp(dot(n,-rd),0.,1.);
+    let halo=vec3f(.14,.89,1.);
+    let line=pow(max(0.,1.-abs(n.y+.18*n.z+.08*n.x)*10.),2.);
+    var c=mix(vec3f(.007,.03,.071),vec3f(.15,.6,.75),smoothstep(.02,.85,r.y));
+    c+=sky(r,sun)*vec3f(.09,.32,.45);
+    let latitude=abs(n.y+.18*n.z+.08*n.x);
+    c+=gold*(line*2.3+.68*exp(-abs(latitude-.14)*120.))+halo*pow(edge,2.4)*1.32;
+    c+=vec3f(.3,.95,.95)*pow(max(0.,dot(n,-rd)),9.)*.21;
+    c+=vec3f(3.)*pow(max(0.,dot(r,normalize(vec3f(-.5,.7,.5)))),65.);
+    return c+gold*3.*pow(max(0.,dot(r,sun)),14.);
+}
+fn film(c:vec3f)->vec3f{
+    let x=max(c*.74,vec3f(0.));
+    return pow(clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),vec3f(0.),vec3f(1.)),vec3f(.4545));
+}
+
+@fragment fn fragment(in:Screen)->@location(0) vec4f{
+    let uv=in.uv;
+    let ro=f.eye.xyz;
+    let rd=normalize(f.forward.xyz*f.eye.w+f.right.xyz*(uv.x*f.right.w)+f.up.xyz*uv.y);
+    let sun=normalize(vec3f(sin(f.light.x),.39+.32*sin(f.light.x*1.6),-cos(f.light.x)));
+    let full=f.forward.w>.5;
+    let angle=f.up.w*select(.98,.56,full);
+    var nearest=MAX_DIST;
+    var selected=N;
+    var steps=0.;
+    var result=vec3f(0.);
+    let marble=ray_sphere_clip(ro,rd,f.pearl.xyz,max(.00001,f.pearl.w));
+    if f.pearl.w>0. && marble.x>0. && marble.x<marble.y {
+        nearest=marble.x;
+        result=ball(rd,normalize(ro+rd*nearest-f.pearl.xyz),sun);
+    }
+    for(var i=0u;i<N;i++){
+        let body=f.worlds[i].sphere;
+        let range=ray_sphere_clip(ro,rd,body.xyz,body.w+.01);
+        let end=min(nearest,range.y);
+        if range.x>=end {continue;}
+        params=f.worlds[i].slots;
+        let hit=march_scene(ro-body.xyz,rd,range.x,angle,end,select(76,156,full));
+        if hit.hit && hit.t<nearest {
+            nearest=hit.t;
+            selected=i;
+            steps=f32(hit.iters);
+        }
+    }
+    if selected<N {
+        params=f.worlds[selected].slots;
+        result=surface(selected,ro-f.worlds[selected].sphere.xyz+rd*nearest,rd,nearest,sun,steps);
+    } else if nearest>=MAX_DIST {
+        result=sky(rd,sun);
+    }
+    // Analytic light sources, occluded by the marched surface.
+    for(var i=0u;i<N;i++){
+        let to=f.worlds[i].sphere.xyz-ro;
+        let t=dot(rd,to);
+        if t<0. || t>nearest+.08 {continue;}
+        let d=length(to-t*rd);
+        let lit=(u32(f.light.w)&(1u<<i))!=0u;
+        let color=select(fire[i],vec3f(.21,.88,1.),lit);
+        result+=color*(.015/(.003+d*d)+exp(-abs(d-.23)*180.)*.81);
+        result+=vec3f(2.)*(1.-smoothstep(.089,.105,d));
+    }
+    if f.pearl.w>0. {
+        let to=f.pearl.xyz-ro;
+        let d=length(to-dot(rd,to)*rd)/f.pearl.w;
+        result+=vec3f(.13,.66,1.)*.145*exp(-abs(d-1.)*3.);
+        result+=vec3f(.49,.8,1.)*f.light.y*exp(-abs(d-1.-(1.-f.light.y)*3.)*13.);
+    }
+    return vec4f(film(result*(1.-.14*dot(uv,uv)))+(hash(in.clip.xy)-.5)*.008,1.);
 }

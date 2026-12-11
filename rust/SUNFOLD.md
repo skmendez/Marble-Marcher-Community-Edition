@@ -27,7 +27,7 @@ and multiplayer experiment remain available separately.
 1. [x] Build a continuous Rust simulation with scale-relative collision and
    camera clearance against the existing marble-csg trees. Verify traversal,
    reshaping, changing size and reaching every core.
-2. [ ] Run the fork's generated WGSL distance and orbit-trap functions and
+2. [x] Run the fork's generated WGSL distance and orbit-trap functions and
    over-relaxed sphere tracer on WebGPU. Bound each island analytically.
    Use contact occlusion, directional shadows, a light from the marble and
    layered atmospheric scattering to show the relief. Tune with actual frames.

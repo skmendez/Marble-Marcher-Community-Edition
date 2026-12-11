@@ -1,9 +1,12 @@
-//! Browser WebGPU path. One depth attachment, one opaque pass, no texture
-//! fetches. The sky is last to skip work behind opaque geometry.
-use crate::{mesh::Mesh, race::Race};
+//! One fullscreen triangle, a uniform block and the fork's WGSL ray marcher.
+use crate::{
+    shader,
+    space::{BOUND, CENTRES, COUNT},
+    Explorer,
+};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
-use wgpu::{util::DeviceExt, *};
+use wgpu::*;
 
 #[wasm_bindgen]
 pub struct Renderer {
@@ -11,50 +14,17 @@ pub struct Renderer {
     device: Device,
     queue: Queue,
     config: SurfaceConfiguration,
-    depth: TextureView,
     scene: RenderPipeline,
-    sky: RenderPipeline,
     group: BindGroup,
     frame: Buffer,
-    world: Buffer,
-    level: usize,
-    starts: Mesh,
-    objects: Buffer,
-    dynamic: Mesh,
 }
-
-fn depth_target(device: &Device, config: &SurfaceConfiguration) -> TextureView {
-    device
-        .create_texture(&TextureDescriptor {
-            label: Some("depth"),
-            size: Extent3d {
-                width: config.width,
-                height: config.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: TextureDimension::D2,
-            format: TextureFormat::Depth24Plus,
-            usage: TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        })
-        .create_view(&Default::default())
-}
-
-fn bake(device: &Device, race: &Race) -> (Buffer, Mesh) {
-    let mut world = Mesh::world(race);
-    let buffer = device.create_buffer_init(&util::BufferInitDescriptor {
-        label: Some("observatory"),
-        contents: bytemuck::cast_slice(&world.data),
-        usage: BufferUsages::VERTEX,
-    });
-    world.data = Vec::new();
-    (buffer, world)
-}
+const VECTORS: usize = 6 + COUNT * 9;
 
 #[wasm_bindgen]
-pub async fn create_renderer(canvas: HtmlCanvasElement, race: &Race) -> Result<Renderer, JsValue> {
+pub async fn create_renderer(
+    canvas: HtmlCanvasElement,
+    explorer: &Explorer,
+) -> Result<Renderer, JsValue> {
     let instance = Instance::new(&InstanceDescriptor {
         backends: Backends::BROWSER_WEBGPU,
         ..Default::default()
@@ -80,10 +50,10 @@ pub async fn create_renderer(canvas: HtmlCanvasElement, race: &Race) -> Result<R
     config.format = config.format.remove_srgb_suffix();
     config.alpha_mode = CompositeAlphaMode::PreMultiplied;
     surface.configure(&device, &config);
-    let depth = depth_target(&device, &config);
+
     let frame = device.create_buffer(&BufferDescriptor {
         label: Some("frame"),
-        size: 64,
+        size: (VECTORS * 16) as u64,
         usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -114,72 +84,42 @@ pub async fn create_renderer(canvas: HtmlCanvasElement, race: &Race) -> Result<R
         push_constant_ranges: &[],
     });
     device.push_error_scope(ErrorFilter::Validation);
-    let shader = device.create_shader_module(include_wgsl!("sun.wgsl"));
-    let vertices = [VertexBufferLayout {
-        array_stride: 32,
-        step_mode: VertexStepMode::Vertex,
-        attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x2],
-    }];
-    let pipeline = |sky: bool| {
-        device.create_render_pipeline(&RenderPipelineDescriptor {
-            label: None,
-            layout: Some(&layout),
-            vertex: VertexState {
-                module: &shader,
-                entry_point: Some(if sky { "sky_vertex" } else { "world_vertex" }),
-                compilation_options: Default::default(),
-                buffers: if sky { &[] } else { &vertices },
-            },
-            fragment: Some(FragmentState {
-                module: &shader,
-                entry_point: Some(if sky {
-                    "sky_fragment"
-                } else {
-                    "world_fragment"
-                }),
-                compilation_options: Default::default(),
-                targets: &[Some(config.format.into())],
-            }),
-            depth_stencil: Some(DepthStencilState {
-                format: TextureFormat::Depth24Plus,
-                depth_write_enabled: !sky,
-                depth_compare: CompareFunction::LessEqual,
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            primitive: Default::default(),
-            multisample: Default::default(),
-            multiview: None,
-            cache: None,
-        })
-    };
-    let scene = pipeline(false);
-    let sky = pipeline(true);
+    let shader = device.create_shader_module(ShaderModuleDescriptor {
+        label: Some("Sunfold"),
+        source: ShaderSource::Wgsl(shader::source(explorer).into()),
+    });
+    let scene = device.create_render_pipeline(&RenderPipelineDescriptor {
+        label: Some("Atlas"),
+        layout: Some(&layout),
+        vertex: VertexState {
+            module: &shader,
+            entry_point: Some("vertex"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(FragmentState {
+            module: &shader,
+            entry_point: Some("fragment"),
+            compilation_options: Default::default(),
+            targets: &[Some(config.format.into())],
+        }),
+        depth_stencil: None,
+        primitive: Default::default(),
+        multisample: Default::default(),
+        multiview: None,
+        cache: None,
+    });
     if let Some(err) = device.pop_error_scope().await {
         return Err(err.to_string().into());
     }
-    let (world, starts) = bake(&device, race);
-    let objects = device.create_buffer(&BufferDescriptor {
-        label: Some("moving geometry"),
-        size: 12000 * 32,
-        usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
     Ok(Renderer {
         surface,
         device,
         queue,
         config,
-        depth,
         scene,
-        sky,
         group,
         frame,
-        world,
-        starts,
-        level: race.index,
-        objects,
-        dynamic: Mesh::default(),
     })
 }
 
@@ -189,13 +129,15 @@ impl Renderer {
         self.config.width = width.max(1);
         self.config.height = height.max(1);
         self.surface.configure(&self.device, &self.config);
-        self.depth = depth_target(&self.device, &self.config);
     }
-    pub fn draw(&mut self, race: &Race, time: f32, menu: f32) -> Result<bool, JsValue> {
-        if self.level != race.index {
-            (self.world, self.starts) = bake(&self.device, race);
-            self.level = race.index;
-        }
+    pub fn draw(
+        &mut self,
+        me: &Explorer,
+        detail: bool,
+        quiet: bool,
+        sun: f32,
+        pulse: f32,
+    ) -> Result<bool, JsValue> {
         let target = match self.surface.get_current_texture() {
             Ok(frame) => frame,
             Err(SurfaceError::Lost | SurfaceError::Outdated) => {
@@ -207,39 +149,40 @@ impl Renderer {
         };
         let view = target.texture.create_view(&Default::default());
         let aspect = self.config.width as f32 / self.config.height as f32;
-        let p = race.pos;
-        let portrait = (1.35 - aspect).clamp(0., 1.);
-        let pitch = 0.215 - menu * 0.095;
-        let shift = 0.36 * menu * ((aspect - 0.8) * 2.).clamp(0., 1.);
-        let zoom = 1.86 - portrait * 0.54 - race.turbo * 0.09;
-        let camera_x =
-            p.x.clamp(-4., 4.) * (0.6 + 0.32 * portrait) + menu * (0.45 * time.sin() - 0.7);
-        let camera_y =
-            3.48 + portrait * 1.5 + (p.y - 0.52).max(0.) * 0.27 - menu * (1.85 + portrait * 0.9);
-        let camera_z = p.z - 5.8 - portrait * 2.7 + menu * (2.45 + portrait * 1.2);
-        let uniform = [
-            camera_x,
-            camera_y,
-            camera_z,
-            time,
-            p.x,
-            p.y,
-            p.z,
-            race.turbo,
-            aspect,
-            zoom,
-            pitch,
-            shift,
-            race.index as f32,
-            race.pulse,
-            menu,
-            if race.diving { 1. } else { 0. },
+        let eye = me.camera(quiet);
+        let [right, up, forward] = me.axes();
+        let focal = 1.65 * aspect.clamp(0.65, 1.);
+        let r = me.radius();
+        let mut frame = [[0f32; 4]; VECTORS];
+        frame[0] = eye.extend(focal).to_array();
+        frame[1] = right.extend(aspect).to_array();
+        frame[2] = up
+            .extend(1. / (self.config.height as f32 * focal))
+            .to_array();
+        frame[3] = forward.extend(if detail { 1. } else { 0. }).to_array();
+        frame[4] = me
+            .pos
+            .extend(if eye.distance(me.pos) > r * 2.7 {
+                r
+            } else {
+                0.
+            })
+            .to_array();
+        frame[5] = [
+            sun,
+            pulse,
+            if me.phase { 11. * r } else { 0. },
+            me.awake as f32,
         ];
+        for (i, island) in me.islands.iter().enumerate() {
+            let k = 6 + 9 * i;
+            frame[k] = CENTRES[i].extend(BOUND).to_array();
+            for (dst, slot) in frame[k + 1..k + 9].iter_mut().zip(island.params.slots()) {
+                *dst = slot.to_array();
+            }
+        }
         self.queue
-            .write_buffer(&self.frame, 0, bytemuck::cast_slice(&uniform));
-        self.dynamic.dynamic(race, time);
-        self.queue
-            .write_buffer(&self.objects, 0, bytemuck::cast_slice(&self.dynamic.data));
+            .write_buffer(&self.frame, 0, bytemuck::cast_slice(&frame));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -252,23 +195,11 @@ impl Renderer {
                         store: StoreOp::Store,
                     },
                 })],
-                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
-                    view: &self.depth,
-                    depth_ops: Some(Operations {
-                        load: LoadOp::Clear(1.),
-                        store: StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
-                }),
+                depth_stencil_attachment: None,
                 ..Default::default()
             });
             pass.set_bind_group(0, &self.group, &[]);
             pass.set_pipeline(&self.scene);
-            pass.set_vertex_buffer(0, self.objects.slice(..));
-            pass.draw(0..self.dynamic.data.len() as u32, 0..1);
-            pass.set_vertex_buffer(0, self.world.slice(..));
-            pass.draw(self.starts.visible(p.z), 0..1);
-            pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
         }
         self.queue.submit([encoder.finish()]);
