@@ -121,13 +121,16 @@ of the host's real-time rendering speed.
 
 ## Stillness
 
-* [ ] Leave the view free of text. Keep tools behind one small mark, with
+* [x] Leave the view free of text. Keep tools behind one small mark, with
   their names available to assistive technology. Let the atlas be a set of
   photographs.
-* [ ] Let a touch travel through the mineral veins of the surface. Let a
+* [x] Let a touch travel through the mineral veins of the surface. Let a
   discovered voice leave a trace in both the landscape and the marble.
 * [ ] Revisit the live phone view, idle rendering and saved compositions.
-* [ ] Replace the flat banded cut faces with a material that belongs to
+* [x] Replace the flat banded cut faces with a material that belongs to
   the fold. Check phase, chamber, through-cut and excavation together.
-* [ ] Let size change the marble's apparent diameter. Use occlusion,
+* [x] Let size change the marble's apparent diameter. Use occlusion,
   reflections and cast shadows to reveal its clearance from the surface.
+* [ ] Round the reflection planes in the fold itself and replace the sharp
+  terminal block. Test surface continuity, scale and the matching CPU and
+  GPU paths. Retain the original hard folds for the workshop.

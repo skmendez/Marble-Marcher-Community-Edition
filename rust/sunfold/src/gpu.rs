@@ -196,12 +196,7 @@ impl Renderer {
                 0.
             })
             .to_array();
-        frame[5] = [
-            sun,
-            pulse,
-            if me.phase { crate::LENS * r } else { 0. },
-            me.awake as f32,
-        ];
+        frame[5] = [sun, pulse, me.phase as u8 as f32, me.awake as f32];
         frame[6] = me.pivot.extend(touch).to_array();
         for (i, island) in me.islands.iter().enumerate() {
             let k = 7 + BODY * i;

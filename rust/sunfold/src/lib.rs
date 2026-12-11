@@ -13,7 +13,8 @@ use wasm_bindgen::prelude::*;
 
 const DT: f32 = 1. / 120.;
 const RADIUS: f32 = 0.052;
-const LENS: f32 = 15.;
+// Clearance ahead of the marble, in radii, while tunnelling.
+const TIP: f32 = 2.45;
 const LIMIT: f32 = 21.;
 
 #[wasm_bindgen]
@@ -131,8 +132,30 @@ impl Explorer {
             return;
         }
         let old = self.radius();
+        let gap = self.clearance(self.pos);
         self.scale = (self.scale + delta).clamp(-5., 1.);
-        self.velocity *= self.radius() / old;
+        let r = self.radius();
+        self.velocity *= r / old;
+        // A marble growing against a surface rolls up out of it. Do not
+        // excavate a cavity unless the available space really is too small.
+        if !self.phase && r > gap {
+            let start = self.pos;
+            for _ in 0..8 {
+                let d = self.clearance(self.pos);
+                if d >= r {
+                    break;
+                }
+                let push = self.outward(self.pos, old * 0.06);
+                let next = self.pos + push * (r * 1.005 - d);
+                if next.length() > LIMIT || next.distance(start) > r * 1.6 {
+                    break;
+                }
+                self.pos = next;
+            }
+            if self.clearance(self.pos) < r {
+                self.pos = start;
+            }
+        }
         self.ensure_clearance();
     }
     pub fn toggle_phase(&mut self) -> bool {
@@ -144,6 +167,9 @@ impl Explorer {
         if dx.is_finite() && dy.is_finite() {
             self.yaw = (self.yaw + dx).rem_euclid(std::f32::consts::TAU);
             self.pitch = (self.pitch + dy).clamp(-1.56, 1.56);
+            if self.phase {
+                self.sync_phase();
+            }
         }
     }
     pub fn centre(&mut self) {
@@ -335,10 +361,28 @@ impl Explorer {
         let right = vec3(c, 0., s);
         [right, right.cross(forward), forward]
     }
+    fn boom(&self) -> Vec3 {
+        let [_, up, fwd] = self.axes();
+        // Let growth outpace the boom. A fixed number of marble radii
+        // would pin the silhouette to the same size at every scale.
+        let radii = (12.7 * (-0.235 * (self.scale + 2.)).exp2()).clamp(7.6, 21.);
+        (up * 0.19 - fwd).normalize() * (self.radius() * radii)
+    }
     fn sync_phase(&mut self) {
-        let radius = if self.phase { self.radius() * LENS } else { 0. };
+        // Enclose the eye and the marble. The exposed face stays close
+        // enough to the marble to receive its shadow, even at small scales.
+        let half = if self.phase {
+            self.boom() * 0.5
+        } else {
+            Vec3::ZERO
+        };
+        let radius = if self.phase {
+            half.length() + TIP * self.radius()
+        } else {
+            0.
+        };
         for island in &mut self.islands {
-            island.phase(self.pos, radius);
+            island.phase(self.pos + half, radius);
         }
     }
     fn ensure_clearance(&mut self) {
@@ -361,6 +405,15 @@ impl Explorer {
             }
         }
         d
+    }
+    fn outward(&self, point: Vec3, h: f32) -> Vec3 {
+        let sample = |v: Vec3| self.clearance(point + v) - self.clearance(point - v);
+        vec3(
+            sample(Vec3::X * h),
+            sample(Vec3::Y * h),
+            sample(Vec3::Z * h),
+        )
+        .normalize_or_zero()
     }
     fn step(&mut self, wish: Vec3, fast: bool) {
         let radius = self.radius();
@@ -391,14 +444,7 @@ impl Explorer {
             if !self.phase {
                 let d = self.clearance(next);
                 if d < radius {
-                    let sample = |v: Vec3| self.clearance(next + v) - self.clearance(next - v);
-                    let h = radius * 0.06;
-                    let n = vec3(
-                        sample(Vec3::X * h),
-                        sample(Vec3::Y * h),
-                        sample(Vec3::Z * h),
-                    )
-                    .normalize_or_zero();
+                    let n = self.outward(next, radius * 0.06);
                     self.velocity -= n * self.velocity.dot(n).min(0.);
                     next += n * (radius * 1.005 - d);
                     if self.clearance(next) < radius || next.length() > LIMIT {
@@ -420,13 +466,13 @@ impl Explorer {
         if first_person {
             return self.pos;
         }
-        let [_, up, fwd] = self.axes();
-        let away = (up * 0.19 - fwd).normalize();
+        let boom = self.boom();
+        if self.phase {
+            return self.pos + boom;
+        }
+        let limit = boom.length();
+        let away = boom / limit;
         let r = self.radius();
-        // Let growth outpace the boom. A fixed number of marble radii
-        // would pin the silhouette to the same size at every scale.
-        let boom = (12.7 * (-0.235 * (self.scale + 2.)).exp2()).clamp(7.6, 21.);
-        let limit = r * boom;
         let mut t: f32 = 0.;
         for _ in 0..32 {
             let d = self.clearance(self.pos + away * t) - r * 0.24;
@@ -492,7 +538,7 @@ mod tests {
             .unwrap();
         me.pos = p;
         assert!(me.toggle_phase());
-        assert!((me.clearance(p) - LENS * me.radius()).abs() < 1e-5);
+        assert!(me.clearance(p) >= TIP * me.radius() - 1e-5);
         assert!(me.toggle_phase());
         me.resize(-4.);
         assert!(me.clearance(me.camera(false)) > 0.);

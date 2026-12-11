@@ -10,7 +10,7 @@ struct Field {
     up:vec4f,        // xyz, pixel angle
     forward:vec4f,   // xyz, still-frame quality
     pearl:vec4f,     // xyz, visible radius
-    light:vec4f,     // sun angle, wave, phase radius, voices
+    light:vec4f,     // sun angle, wave, phase, voices
     touch:vec4f,     // last picked point and remaining resonance
     worlds:array<Body,N>,
 }
@@ -28,6 +28,7 @@ struct Screen {
 // Two layers of pigment and the colour of the underlying material.
 const moss=array<vec3f,4>(vec3f(.035,.154,.145),vec3f(.161,.059,.067),vec3f(.054,.11,.14),vec3f(.20,.052,.025));
 const stone=array<vec3f,4>(vec3f(.61,.55,.34),vec3f(.77,.428,.208),vec3f(.44,.67,.67),vec3f(.80,.51,.24));
+const core=array<vec3f,4>(vec3f(.047,.23,.21),vec3f(.051,.22,.21),vec3f(.044,.17,.29),vec3f(.193,.050,.042));
 const fire=array<vec3f,4>(vec3f(1.,.51,.19),vec3f(.89,.38,.17),vec3f(.27,.75,.76),vec3f(1.,.69,.27));
 
 fn hash(q:vec2f)->f32{
@@ -102,11 +103,13 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     // On the exposed faces the colour still comes from the original orbit.
     // Grain runs through the lip. A narrow, polished edge catches the light.
     let buried=max(0.,-de_stone(vec4f(p,1.)));
-    let inside=smoothstep(h*.8,h*3.+.0002,buried);
+    let inside=smoothstep(h*.64,h*2.35+.0002,buried);
     let polish=inside*exp(-buried*130.);
     let fibre=.5+.5*cos(pigment*6.+1.8*grain+buried*91.);
-    let interior=mix(moss[k],stone[k],.17+.54*fibre);
-    let albedo=mix(base,interior,inside*.84);
+    let jade=core[k]*(.82+.6*grain);
+    let band=smoothstep(.34,.98,fibre)*.57+.12*grain;
+    let interior=mix(jade,stone[k],band);
+    let albedo=mix(base,interior,inside);
 
     // Occlusion at three physical scales plus the local convergence rate.
     let a=max(.006,4.*h);
@@ -130,17 +133,21 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     let inv=1./max(.000001,dist);
     let below=max(0.,lamp.y*inv);
     let gap=r*inv;
-    let foot=length(lamp.xz)/(r+.18*dist+.000001);
-    let shadeBelow=exp(-foot*foot)*smoothstep(.055,.32,gap)*below;
-    let contact=clamp(1.-.86*gap*gap-.66*shadeBelow,.065,1.);
+    let foot=length(lamp.xz+sun.xz*max(0.,lamp.y)*.18)/(r+.14*dist+.000001);
+    let shadeBelow=exp(-foot*foot)*smoothstep(.035,.25,gap)*below;
+    let contact=clamp(1.-.86*gap*gap-.84*shadeBelow,.065,1.);
     let diffuse=(hemi*ao+warm*facing*shadow*(.47+.53*ao));
     let point=fire[k]*(.5+.5*dot(n,-p/max(.0001,polyp)))*.21/(.33+polyp*polyp);
-    let bounce=vec3f(.33,.51,.51)*min(.32,4.*gap*gap)*max(.08,dot(n,lamp*inv));
+    let bounce=vec3f(.22,.48,.5)*min(.35,4.*gap*gap)*max(.08,dot(n,lamp*inv));
     var c=albedo*(diffuse+point+bounce+.052)*contact;
     let fres=pow(1.-clamp(dot(n,-rd),0.,1.),3.);
     let gloss=pow(max(0.,dot(reflect(rd,n),sun)),28.);
     c+=warm*shadow*gloss*(.10+.17*inside)+hemi*ao*fres*(.086+.19*polish);
-    c+=stone[k]*polish*.087;
+    c+=stone[k]*polish*.064;
+    // A little of the sun comes through the inlay as a warm caustic.
+    let plane=length(lamp-sun*along)/(r+h);
+    let rim=(plane-.72)*5.;
+    c+=vec3f(1.,.61,.19)*exp(-rim*rim)*facing*smoothstep(.12,.52,gap)*.32;
 
     // A touch picks out the same mineral seam from different viewpoints.
     let awake=(u32(f.light.w)&(1u<<k))!=0u;
@@ -152,6 +159,8 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     let warmth=select(vec3f(.98,.65,.23),vec3f(.57,.84,.83),k==2u);
     let trace=select(0.,.16,awake);
     c+=warmth*(glint*trace+echo*(.084+glint*.93+polish*.24));
+    let incidence=max(0.,dot(n,lamp*inv));
+    c+=vec3f(.98,.48,.12)*albedo*min(1.4,gap*gap*5.)*incidence*f.light.z*contact;
     let haze=1.-exp(-.021*t-.0036*t*t);
     return mix(c,sky(rd,sun),haze);
 }
@@ -188,12 +197,18 @@ fn ball(rd:vec3f,n:vec3f,sun:vec3f)->vec3f{
         }
     }
     let band=noise((n.xy+.1*n.z)*3.6);
+    let polar=smoothstep(.71,.74,abs(lat));
     let glaze=mix(vec3f(.003,.031,.038),vec3f(.026,.135,.144),band);
-    let pigment=mix(glaze,vec3f(.84,.57,.23),inlay);
-    let key=.24+max(0.,dot(n,sun));
+    // A warm pearl is the visual cue that the marble can enter matter.
+    let copper=mix(vec3f(.26,.061,.018),vec3f(.79,.40,.10),band);
+    let shell=mix(glaze,copper,f.light.z);
+    inlay+=f.light.z*.85*(polar-smoothstep(.76,.79,abs(lat)));
+    let metal=vec3f(.84,.63,.31);
+    let pigment=mix(shell,metal,inlay);
+    let key=.24+max(0.,dot(n,sun))+f.light.z*.19*max(0.,n.y+.2);
     let gleam=pow(max(0.,dot(r,sun)),126.);
     let env=reflection(f.pearl.xyz+n*f.pearl.w,r,sun);
-    return pigment*key+env*(.16+.62*pow(edge,3.))+vec3f(2.4,2.,1.5)*gleam;
+    return pigment*key+env*(.16+.21*f.light.z+.62*pow(edge,3.))+vec3f(2.4,2.,1.5)*gleam+vec3f(.19,.16,.12)*pow(edge,4.);
 }
 fn film(c:vec3f)->vec3f{
     let x=max(c*.74,vec3f(0.));
