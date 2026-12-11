@@ -49,7 +49,10 @@ on browser input, audio, storage and presentation. No runtime asset service.
   Fixed-step runs finish all six with every shard in 16.32–27.18 seconds.
   The tests caught an unreachable steering line after the last long jump in
   Totality and a par that was too tight in High Tide.
-- [ ] Mesh the grids and render the observatory, marble and motion cues. Inspect real frames.
+- [x] Mesh the grids and render the observatory, marble and motion cues.
+  Inspected title, portrait and chase views via WebGPU texture readback.
+  Switched to a dark enamel deck to separate it from the bright sky. Adjacent
+  faces inside the folded towers are merged into rectangles before upload.
 - [ ] Ship touch and keyboard play, course selection, audio, saves and results.
 - [ ] Play through, tune, measure the browser build, capture desktop and
   phone views, and publish the branch and tailnet preview.
