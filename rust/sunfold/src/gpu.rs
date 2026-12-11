@@ -21,7 +21,7 @@ pub struct Renderer {
     frame: Buffer,
 }
 const BODY: usize = 11; // bounding sphere + ten parameter slots
-const VECTORS: usize = 6 + COUNT * BODY;
+const VECTORS: usize = 7 + COUNT * BODY;
 
 #[wasm_bindgen]
 pub async fn create_renderer(
@@ -155,6 +155,7 @@ impl Renderer {
         quiet: bool,
         sun: f32,
         pulse: f32,
+        touch: f32,
     ) -> Result<bool, JsValue> {
         let mut target = None;
         let texture = if let Some(output) = &self.readback {
@@ -201,8 +202,9 @@ impl Renderer {
             if me.phase { crate::LENS * r } else { 0. },
             me.awake as f32,
         ];
+        frame[6] = me.pivot.extend(touch).to_array();
         for (i, island) in me.islands.iter().enumerate() {
-            let k = 6 + BODY * i;
+            let k = 7 + BODY * i;
             frame[k] = CENTRES[i].extend(BOUND).to_array();
             for (dst, slot) in frame[k + 1..k + BODY].iter_mut().zip(island.params.slots()) {
                 *dst = slot.to_array();

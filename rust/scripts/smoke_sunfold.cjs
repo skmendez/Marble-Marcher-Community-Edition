@@ -41,13 +41,17 @@ async function main() {
     const memory = () => page.evaluate(() => JSON.parse(localStorage.getItem('sunfold.atlas1')))
     const control = id => page.locator('#'+id)
     const pressed = id => control(id).getAttribute('aria-pressed')
-    const tap = id => page.tap('#'+id)
+    const tap = async id => {
+      if (await control(id).evaluate(el=>el.closest('#tools')?.hidden)) await page.tap('#open')
+      await page.tap('#'+id)
+    }
     const dial = (id, value) => control(id).evaluate((el,n) => {
       el.value = n
       el.dispatchEvent(new Event('input'))
     },value)
     await ready()
-    assert.equal(await control('place').innerText(),'Bloom Sea')
+    assert.equal(await control('hud').innerText(),'')
+    assert.equal(await control('tools').isVisible(),false)
     await page.waitForFunction(()=>window.draws>=2)
     const n = await page.evaluate(()=>window.draws)
     await page.waitForTimeout(1000)
@@ -81,7 +85,7 @@ async function main() {
     await tap('atlas')
     await tap('land2')
     await page.touchscreen.tap(188,310)
-    await page.waitForSelector('#guide')
+    await page.waitForSelector('#seek[aria-pressed=true]',{state:'attached'})
     assert.equal(await pressed('seek'),'true')
     await page.mouse.move(182,350)
     await page.mouse.down()
@@ -91,7 +95,7 @@ async function main() {
     const orbited = (await memory()).pins[0].view
     assert.ok(Math.abs(orbited[0]-10.5)>.01, 'surface orbit did not change position')
     await page.touchscreen.tap(195,300)
-    await page.waitForSelector('#guide',{state:'hidden'})
+    await page.waitForSelector('#seek[aria-pressed=false]',{state:'attached'})
     await tap('hide')
     assert.ok(!await control('hud').isVisible())
     await page.touchscreen.tap(120,400)
@@ -105,7 +109,7 @@ async function main() {
     await tap('atlas')
     await tap('land0')
     await page.keyboard.press('Space')
-    await page.waitForSelector('#phase[aria-pressed=true]')
+    await page.waitForSelector('#phase[aria-pressed=true]',{state:'attached'})
     // Fly the opening stretch on the touch pad, finish with keyboard.
     const pad = await control('stick').boundingBox()
     const cdp = await page.context().newCDPSession(page)
@@ -123,7 +127,7 @@ async function main() {
     await page.reload()
     await ready()
     await tap('atlas')
-    assert.equal(await control('voices').textContent(),'1 of 4 voices')
+    assert.equal(await page.locator('#land0 [aria-label=Awake]').count(),1)
     assert.equal(await page.locator('.saved').count(),4)
     await page.goto(origin+'/#view='+saved.join(','))
     await page.waitForSelector('#hud')

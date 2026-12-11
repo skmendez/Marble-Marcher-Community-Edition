@@ -2055,6 +2055,18 @@ fn mesh_helper(g: crate::trimesh::GridSpec, fn_name: &str, pos_expr: &str) -> St
 }
 
 fn generate_scene_functions_with_divisor(obj: &Object, divisor: i32) -> String {
+    named_scene(obj, divisor, "scene")
+}
+
+/// Compile a subtree as a pair of named functions so a caller can reuse
+/// intermediate distances in both the marcher and the material pass.
+/// Names must be WGSL identifiers. As with the default generator, a shader
+/// can bind at most one baked field.
+pub fn generate_named_scene_functions(obj: &Object, name: &str) -> String {
+    named_scene(obj, 1, name)
+}
+
+fn named_scene(obj: &Object, divisor: i32, name: &str) -> String {
     let mut w = CodeWriter::new();
     w.iteration_divisor = divisor;
 
@@ -2072,7 +2084,7 @@ fn generate_scene_functions_with_divisor(obj: &Object, divisor: i32) -> String {
     }
 
     w.color_pass = false;
-    w.writeln("fn de_scene(p_in: vec4<f32>) -> f32 {");
+    w.writeln(&format!("fn de_{name}(p_in: vec4<f32>) -> f32 {{"));
     w.indent();
     w.writeln("var p = p_in;");
     w.writeln("var d = 1e20;");
@@ -2083,7 +2095,7 @@ fn generate_scene_functions_with_divisor(obj: &Object, divisor: i32) -> String {
     w.writeln("");
 
     w.color_pass = true;
-    w.writeln("fn col_scene(p_in: vec4<f32>) -> vec4<f32> {");
+    w.writeln(&format!("fn col_{name}(p_in: vec4<f32>) -> vec4<f32> {{"));
     w.indent();
     w.writeln("var p = p_in;");
     w.writeln("var d = 1e20;");

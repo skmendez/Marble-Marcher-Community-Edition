@@ -9,6 +9,10 @@ use std::f32::consts::FRAC_PI_2;
 
 pub const COUNT: usize = 4;
 pub const BOUND: f32 = 4.5;
+// Form the negative imprint of the same fold inside the opening.
+// Taking the maximum with a convex combination of two signed distances
+// preserves the unit Lipschitz bound and never blocks the original bore.
+pub const RELIEF: f32 = 0.46;
 pub const INNER: f32 = 0.96;
 pub const CENTRES: [Vec3; COUNT] = [
     Vec3::ZERO,
@@ -48,7 +52,8 @@ impl Cutter {
 }
 
 pub struct Island {
-    pub tree: Object,
+    pub stone: Object,
+    pub cuts: Object,
     pub params: Params,
     fold: ClassicHandles,
     moving: Cutter,
@@ -81,9 +86,9 @@ impl Island {
         let (fixed, cut) = Cutter::new(&mut params);
         let cutters = Object::Union(Box::new(lens), Box::new(cut));
         let voids = Object::Union(Box::new(chamber), Box::new(cutters));
-        let tree = Object::Difference(Box::new(clipped), Box::new(voids));
         let mut island = Self {
-            tree,
+            stone: clipped,
+            cuts: voids,
             params,
             fold,
             moving,
@@ -130,7 +135,9 @@ impl Island {
         local.extend(self.params.scalar(self.fixed.size).max(0.))
     }
     pub fn de(&self, p: Vec3) -> f32 {
-        self.tree
-            .de((p - CENTRES[self.index]).extend(1.), &self.params)
+        let local = (p - CENTRES[self.index]).extend(1.);
+        let stone = self.stone.de(local, &self.params);
+        let cut = self.cuts.de(local, &self.params);
+        stone.max(-cut).max(-(cut * (1. - RELIEF) + stone * RELIEF))
     }
 }

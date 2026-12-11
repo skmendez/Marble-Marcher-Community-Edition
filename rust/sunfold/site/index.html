@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
   <meta name="theme-color" content="#0c1a29">
-  <title>Sunfold · A living atlas</title>
+  <title>Sunfold</title>
   <link rel="icon" href="sun.svg">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="game.js"></script>
 </head>
 <body>
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <svg style="position:absolute; width:0; height:0" aria-hidden="true">
     <defs>
       <g id="rose">
         <circle cx="12" cy="12" r="8.5"/><path d="M12 0v5m0 14v5M0 12h5m14 0h5"/>
@@ -25,76 +25,59 @@
       <g id="pin"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4zM9 10h6m-3-3v6"/></g>
       <g id="close"><path d="M5 5l14 14m0-14L5 19"/></g>
       <g id="compass"><circle cx="12" cy="12" r="9"/><path d="m16.7 7.3-3 6.4-6.4 3 3-6.4z"/><path d="m10.5 10.5 3 3"/></g>
+      <g id="tick"><path d="m4 12 5 5L20 6"/></g>
+      <g id="keys"><circle cx="12" cy="12" r="9"/><path d="M9.3 9a2.8 2.8 0 1 1 4.4 2.2Q12 12 12 13.6m0 3.2v.1"/></g>
       <g id="share"><path d="M9 8v-1a4 4 0 0 1 4-4h3q5 0 5 5v1a5 5 0 0 1-5 5m-1 2v1a4 4 0 0 1-4 4H8q-5 0-5-5v-1a5 5 0 0 1 5-5M8 16l8-8"/></g>
     </defs>
   </svg>
   <canvas id="world" width="320" height="180" aria-label="Fractal sky"></canvas>
   <div id="hud" hidden>
-    <header>
-      <div class="location">
-        <svg><use href="#rose"/></svg>
-        <div><small>Sunfold</small><h1 id="place"></h1></div>
-      </div>
-      <nav>
-        <button id="atlas" title="Atlas (M)"><svg><use href="#map"/></svg>Atlas</button>
-        <button id="audio" aria-label="Sound" title="Sound (F)" aria-pressed="false"><svg><use href="#muted"/></svg></button>
-        <button id="hide" aria-label="Quiet view" title="Quiet view (H)"><svg><use href="#frame"/></svg></button>
-        <button id="help" aria-label="Field guide" title="Field guide (?)">?</button>
-      </nav>
-    </header>
-    <div id="guide" hidden></div>
-    <div id="hint"></div>
-    <footer>
-      <div id="stick" aria-label="Drag to fly"><i></i></div>
-      <div id="size"><button id="smaller" aria-label="Shrink">−</button><output id="scale"></output><button id="larger" aria-label="Grow">+</button></div>
-      <div id="tools">
-        <button id="phase" title="Carve a window in the rock (Space)" aria-pressed="false"><svg><use href="#cutter"/></svg>Phase</button>
-        <button id="tune" title="Sculpt the folds and light (T)"><svg><use href="#dial"/></svg>Tune</button>
-        <button id="seek" title="Orbit the nearest island (C)" aria-pressed="false"><svg><use href="#compass"/></svg>Orbit</button>
-        <button id="pinView" title="Save this view (P)"><svg><use href="#pin"/></svg>Pin</button>
-      </div>
-    </footer>
+    <div id="stick" aria-label="Fly"><i></i></div>
+    <button id="open" aria-label="Tools" aria-controls="tools" aria-expanded="false" title="Tools"><svg viewBox="0 0 24 24"><use href="#rose"/></svg></button>
+    <nav id="tools" aria-label="Tools" hidden>
+      <button id="atlas" aria-label="Atlas" title="Atlas (M)"><svg viewBox="0 0 24 24"><use href="#map"/></svg></button>
+      <button id="seek" aria-label="Orbit" title="Orbit (C)" aria-pressed="false"><svg viewBox="0 0 24 24"><use href="#compass"/></svg></button>
+      <button id="phase" aria-label="Phase" title="Phase (Space)" aria-pressed="false"><svg viewBox="0 0 24 24"><use href="#cutter"/></svg></button>
+      <button id="tune" aria-label="Tune" title="Tune (T)"><svg viewBox="0 0 24 24"><use href="#dial"/></svg></button>
+      <button id="pinView" aria-label="Pin" title="Pin (P)"><svg viewBox="0 0 24 24"><use href="#pin"/></svg></button>
+      <button id="audio" aria-label="Sound" title="Sound (F)" aria-pressed="false"><svg viewBox="0 0 24 24"><use href="#muted"/></svg></button>
+      <button id="hide" aria-label="Quiet view" title="Quiet view (H)"><svg viewBox="0 0 24 24"><use href="#frame"/></svg></button>
+      <button id="help" aria-label="Controls" title="Controls (?)"><svg viewBox="0 0 24 24"><use href="#keys"/></svg></button>
+    </nav>
   </div>
   <div id="shade" hidden>
-    <section id="chart" hidden>
-      <small>Sunfold &nbsp; / &nbsp; <span id="voices"></span></small>
-      <h2>Atlas</h2>
-      <p>These four islands share one sky. Each has a hollow centre with a different note.</p>
+    <section id="chart" aria-label="Atlas" hidden>
       <div id="islands"></div>
-      <h3>Pinned views</h3>
-      <div id="pins"></div>
+      <div id="pins" aria-label="Pins"></div>
     </section>
-    <section id="studio" hidden>
-      <small id="subject"></small>
-      <h2>Tune the world</h2>
-      <label>Fold angle<input id="fold" type="range" min="-1" max="1" step=".001"></label>
-      <label>Carve here<input id="cut" type="range" min="0" max="4.5" step=".005"></label>
-      <label>Sun orbit<input id="sun" type="range" min="-3.142" max="3.142" step=".001"></label>
-      <label>Marble size<input id="radius" type="range" min="-5" max="1" step=".05"></label>
-      <div class="actions"><button id="breathe" aria-pressed="false">Animate folds</button><button id="reset">Reset</button></div>
+    <section id="studio" aria-label="Tune" hidden>
+      <label>Fold<input id="fold" type="range" min="-1" max="1" step=".001"></label>
+      <label>Carve<input id="cut" type="range" min="0" max="4.5" step=".005"></label>
+      <label>Light<input id="sun" type="range" min="-3.142" max="3.142" step=".001"></label>
+      <label>Size<input id="radius" type="range" min="-5" max="1" step=".05"><output id="scale" for="radius"></output></label>
+      <div class="actions"><button id="breathe" aria-pressed="false">Animate</button><button id="reset">Reset</button></div>
     </section>
-    <section id="manual" hidden>
-      <small>Sunfold &nbsp; / &nbsp; Field guide</small>
-      <h2>Into the folds</h2>
-      <p>Follow a ridge until it becomes a mountain range. Shrink to move slowly enough to see the smallest details.</p>
+    <section id="manual" aria-label="Controls" hidden>
       <dl>
-        <dt>Fly</dt><dd>Drag the sky to look. Use the pad or WASD to fly. Q and E descend and climb. Hold Shift to speed up.</dd>
-        <dt>Scale</dt><dd>Pinch, scroll or use + and − to change size and speed together.</dd>
-        <dt>Phase</dt><dd>Cut through matter with Space. The bubble stays open until you’re clear of the rock.</dd>
-        <dt>Tune</dt><dd>T reshapes the nearest island. Carve here sets a hollow around you that stays when you move. One per island. Slide to zero to heal it.</dd>
-        <dt>Orbit</dt><dd>Tap a surface to study it, or press C to face the nearest centre. Drag to orbit and pinch or scroll to move closer. Tap the scene again to release.</dd>
-        <dt>Listen</dt><dd>F toggles sound. Each centre you reach adds its note to the others. Try Orbit, Phase, then fly forward.</dd>
-        <dt>Pin</dt><dd>P saves the view and all four shapes. Return or share a link from the atlas (M).</dd>
-        <dt>Quiet</dt><dd>H or the viewfinder enters the marble. Tap or press H again to come back.</dd>
+        <dt>Fly</dt><dd class="touch">Thumb pad</dd><dd class="keys">W A S D</dd>
+        <dt class="keys">Rise / descend</dt><dd class="keys">E / Q</dd>
+        <dt>Look</dt><dd>Drag</dd>
+        <dt>Orbit / release</dt><dd class="touch">Tap a surface</dd><dd class="keys">Click a surface</dd>
+        <dt>Size / zoom</dt><dd class="touch">Pinch</dd><dd class="keys">Scroll</dd>
+        <dt><svg viewBox="0 0 24 24"><use href="#map"/></svg> Atlas</dt><dd class="keys">M</dd><dd class="touch">Travel</dd>
+        <dt><svg viewBox="0 0 24 24"><use href="#compass"/></svg> Orbit</dt><dd class="keys">C</dd><dd class="touch">Find centre</dd>
+        <dt><svg viewBox="0 0 24 24"><use href="#cutter"/></svg> Phase</dt><dd class="keys">Space</dd><dd class="touch">Pass through</dd>
+        <dt><svg viewBox="0 0 24 24"><use href="#dial"/></svg> Tune</dt><dd class="keys">T</dd><dd class="touch">Reshape</dd>
+        <dt><svg viewBox="0 0 24 24"><use href="#pin"/></svg> Pin</dt><dd class="keys">P</dd><dd class="touch">Save view</dd>
+        <dt><svg viewBox="0 0 24 24"><use href="#speaker"/></svg> Sound</dt><dd class="keys">F</dd><dd class="touch">Listen</dd>
+        <dt><svg viewBox="0 0 24 24"><use href="#frame"/></svg> Quiet view</dt><dd class="keys">H</dd><dd class="touch">Tap to exit</dd>
       </dl>
     </section>
-    <button id="dismiss" aria-label="Close"><svg><use href="#close"/></svg></button>
+    <button id="dismiss" aria-label="Close"><svg viewBox="0 0 24 24"><use href="#close"/></svg></button>
   </div>
-  <div id="toast" role="status"></div>
-  <main id="loading"><svg><use href="#rose"/></svg><small>Sunfold</small></main>
+  <div id="error" role="alert" hidden></div>
+  <main id="loading"><svg viewBox="0 0 24 24"><use href="#rose"/></svg></main>
   <main id="gallery" hidden>
-    <small>Sunfold &nbsp; / &nbsp; Field photographs</small>
-    <h2>A living atlas</h2>
     <p id="reason"></p>
     <video id="film" preload="none" playsinline controls aria-label="Four short studies"></video>
     <div id="photos"></div>

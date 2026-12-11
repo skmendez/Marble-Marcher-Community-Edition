@@ -11,6 +11,15 @@ export class Choir {
     this.mix = ctx.createGain()
     this.mix.gain.value = 0
     this.mix.connect(ctx.destination)
+    // Let high partials come forward as the space between stone and
+    // marble closes. The envelope moves with the player's scale.
+    this.bridge = ctx.createGain()
+    this.bridge.gain.value = 0
+    this.bridge.connect(this.mix)
+    const overtone = ctx.createOscillator()
+    overtone.frequency.value = 146.83 * 4
+    overtone.connect(this.bridge)
+    overtone.start()
     this.parts = notes.map((frequency, index) => {
       const part = ctx.createGain()
       part.gain.value = 0
@@ -41,12 +50,29 @@ export class Choir {
   listen(me) {
     if (!this.enabled) return
     const t = this.ctx.currentTime
+    const contact = 1 / (1 + me.clearance_in_radii() ** 2)
+    this.bridge.gain.setTargetAtTime(.052 * contact, t, .14)
     this.mix.gain.setTargetAtTime(.29, t, .45)
     this.parts.forEach((volume, i) => {
       const echo = me.nearest() === i ? .044 : .003
       const gain = (me.voices() & (1 << i) ? .054 : 0) + echo + .087 / (1 + me.distance(i) ** 2)
       volume.setTargetAtTime(gain, t, .32)
     })
+  }
+
+  touch(index, distance) {
+    if (!this.enabled) return
+    const ctx = this.ctx
+    const t = ctx.currentTime
+    const pluck = ctx.createOscillator()
+    const envelope = ctx.createGain()
+    pluck.frequency.value = notes[index] * (distance < .8 ? 2 : 1)
+    envelope.gain.setValueAtTime(0,t)
+    envelope.gain.linearRampToValueAtTime(.12,t+.074)
+    envelope.gain.exponentialRampToValueAtTime(.0001,t+2.3)
+    pluck.connect(envelope).connect(this.mix)
+    pluck.start(t)
+    pluck.stop(t+2.3)
   }
 
   chime(index) {

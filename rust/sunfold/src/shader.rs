@@ -1,13 +1,28 @@
-use crate::{space::COUNT, Explorer};
-use marble_csg::codegen::{generate_scene_functions, HELPERS, MARCH_CORE};
+use crate::{
+    space::{COUNT, RELIEF},
+    Explorer,
+};
+use marble_csg::codegen::{generate_named_scene_functions, HELPERS, MARCH_CORE};
 
 /// All four param tables share one tree. Select a table once per intersected
 /// bounding sphere and run the very same tracer as the Bevy scene browser.
 pub(crate) fn source(explorer: &Explorer) -> String {
     let island = &explorer.islands[0];
     let slots = island.params.slots().len();
-    let scene = generate_scene_functions(&island.tree);
-    format!("const N:u32={COUNT}u;\nalias Slots=array<vec4f,{slots}>;\nvar<private> params: Slots;\n{HELPERS}\n{scene}\n{MARCH_CORE}\n{}",include_str!("sun.wgsl"))
+    let stone = generate_named_scene_functions(&island.stone, "stone");
+    let cuts = generate_named_scene_functions(&island.cuts, "cuts");
+    let material = include_str!("sun.wgsl");
+    format!(
+        "const N:u32={COUNT}u;
+const RELIEF:f32={RELIEF};
+alias Slots=array<vec4f,{slots}>;
+var<private> params: Slots;
+{HELPERS}
+{stone}
+{cuts}
+{MARCH_CORE}
+{material}"
+    )
 }
 
 #[test]
@@ -29,6 +44,7 @@ fn validate_full_ray_marcher() {
         assert_eq!(slots[5].x, [11., 8., 13., 9.][i]);
         assert_eq!(slots[7].x, -1.);
         assert_eq!(slots[9].x, -1.);
-        assert!(src.contains(&generate_scene_functions(&b.tree)));
+        assert!(src.contains(&generate_named_scene_functions(&b.stone, "stone")));
+        assert!(src.contains(&generate_named_scene_functions(&b.cuts, "cuts")));
     }
 }

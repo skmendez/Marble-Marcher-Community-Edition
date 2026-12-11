@@ -1,14 +1,14 @@
 :root {
   color-scheme: dark;
   --gold: #ffda98;
-  --glass: #081426ad;
-  --line: 1px solid #ecf7ff42;
-  --pad: clamp(18px, 3.5vw, 52px);
-  --top: max(18px, env(safe-area-inset-top));
-  --foot: max(22px, env(safe-area-inset-bottom));
-  font: 15px/1.48 system-ui, sans-serif;
+  --glass: #12201fda;
+  --line: 1px solid #ecf7ff38;
+  --left: max(20px, env(safe-area-inset-left));
+  --right: max(20px, env(safe-area-inset-right));
+  --base: max(20px, env(safe-area-inset-bottom));
+  font: 14px/1.5 system-ui, sans-serif;
   color: #fffbf2;
-  background: #0c1928;
+  background: #192526;
 }
 [hidden] {display:none!important}
 * {box-sizing:border-box; -webkit-tap-highlight-color:transparent}
@@ -16,142 +16,103 @@ body {margin:0; overflow:hidden; user-select:none; overscroll-behavior:none}
 canvas, #hud, #shade, main {position:absolute; inset:0; width:100%; height:100%}
 canvas {touch-action:none; cursor:grab}
 canvas:active {cursor:grabbing}
-svg {width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.55; stroke-linejoin:round; stroke-linecap:round}
+svg {width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.55; stroke-linejoin:round; stroke-linecap:round}
 .star {stroke:none; fill:currentColor}
 button {
   background:transparent; color:inherit; border:none; cursor:pointer; padding:0;
   display:inline-flex; align-items:center; justify-content:center; gap:9px;
-  min-width:42px; min-height:42px; font:inherit; font-weight:520; border-radius:30px;
-  touch-action:manipulation; transition:background .15s, color .15s;
+  min-width:46px; min-height:46px; font:inherit; border-radius:30px;
+  touch-action:manipulation; transition:background .25s, color .25s;
 }
 button:focus-visible {outline:2px solid var(--gold)}
 button[aria-pressed=true] {color:var(--gold); background:#ffbe5022}
 button:active {background:#fff3}
 @media (hover:hover) {button:hover {background:#fff2; color:var(--gold)}}
-small, h3 {text-transform:uppercase; font-weight:650; letter-spacing:.24em; font-size:11px; color:var(--gold)}
-h1, h2 {margin:0; font:normal 32px/1.12 Georgia,serif; letter-spacing:-.03em}
-h2 {font-size:38px; margin:6px 0 14px}
-h3 {margin:26px 0 12px}
-p, dd {color:#ced9e3; margin:0 0 18px}
-#hud {
-  pointer-events:none; text-shadow:0 1px 5px #071323aa;
-  background:linear-gradient(#121a2459,transparent 19%,transparent 77%,#10152185);
+#hud {pointer-events:none}
+#hud>* {pointer-events:auto; position:absolute; bottom:var(--base)}
+#open, #dismiss {
+  width:50px; height:50px; border-radius:50%; right:var(--right);
+  background:#10212138; backdrop-filter:blur(10px); border:1px solid #fff6;
+  box-shadow:0 2px 12px #0516190c; transition:opacity .6s,background .3s;
 }
-header,footer {
-  display:flex; align-items:center; justify-content:space-between; gap:8px;
-  position:absolute; left:max(var(--pad), env(safe-area-inset-left)); right:max(var(--pad), env(safe-area-inset-right));
+#open svg {width:31px; height:31px; stroke-width:1; filter:drop-shadow(0 1px 3px #1f201f60)}
+#open[aria-expanded=true], #dismiss, #open:hover {background:var(--glass)}
+#open[aria-expanded=false]:not(:hover,:focus-visible) {opacity:.68}
+#hud #tools {
+  right:var(--right); bottom:calc(var(--base) + 60px);
+  display:grid; grid-template-columns:repeat(4,1fr); gap:4px;
+  border-radius:26px; padding:8px;
 }
-header {top:calc(var(--top) + 1vw)}
-.location, nav, #size, #tools, .actions, .saved {display:flex; align-items:center}
-.location {gap:14px}
-.location svg, #loading svg {width:44px; height:44px; color:var(--gold); stroke-width:.72}
-.location small {letter-spacing:.42em}
-nav, #size, #tools, #stick {pointer-events:auto}
-nav {gap:5px}
-#tools button,#size button,nav button {text-shadow:0 1px 5px #08101b}
-#tools svg,nav svg {filter:drop-shadow(0 1px 2px #131c2a99)}
-#tools button[aria-pressed=true],nav button[aria-pressed=true] {background:#0e202e70}
-@media (hover:hover) {
-  #tools button:hover,nav button:hover,#size button:hover {background:#12203038}
+#tools, section, #error {
+  background:var(--glass); border:var(--line); backdrop-filter:blur(22px);
+  box-shadow:0 8px 36px #07151220;
 }
-#atlas {padding:0 19px; font-size:14px}
-#help {font:22px Georgia,serif}
-footer {bottom:calc(var(--foot) + 1vw)}
-#guide, #toast {
-  border:var(--line); background:var(--glass); border-radius:40px;
-  box-shadow:0 5px 22px #02102620; backdrop-filter:blur(14px);
+#stick {
+  display:none; touch-action:none; width:100px; height:100px; left:var(--left);
+  border-radius:50%; align-items:center; justify-content:center; border:1px solid #fffc;
+  opacity:.30; box-shadow:inset 0 0 12px #09252a60; transition:opacity .36s;
 }
-#size button {font-size:20px; font-weight:300; min-width:36px}
-output {min-width:60px; text-align:center; font-variant-numeric:tabular-nums; font-size:13px}
-#tools {padding:4px; gap:2px}
-#tools button {flex-direction:column; gap:4px; min-width:64px; height:57px; font-size:11px}
-#stick {display:none; touch-action:none; width:104px; height:104px; position:relative; border-radius:50%; background:#18243240; border:1px solid #fffc; backdrop-filter:blur(14px)}
-#stick:before {content:''; position:absolute; inset:11px; border:1px dashed #fff6; border-radius:50%}
-#stick i {width:40px; height:40px; background:#fff4; border:1px solid #fff9; border-radius:50%; box-shadow:0 1px 6px #0004}
-#guide,#toast,#hint {position:absolute; left:50%; transform:translateX(-50%); pointer-events:none; white-space:nowrap; padding:10px 18px; font-size:13px; letter-spacing:.02em; text-align:center}
-#guide {top:calc(var(--top) + 90px); color:var(--gold)}
-#hint {border-radius:40px; background:#17252e77; backdrop-filter:blur(14px); bottom:calc(var(--foot) + 1vw + 10px); animation:fade 10s both}
-#toast {top:23%; opacity:0; transition:opacity .28s}
-#toast.open {opacity:1}
-@keyframes fade {0%,75% {opacity:1} 100% {opacity:0}}
-#shade {background:#15202133; display:grid; justify-items:end; padding:12px; --gap:28px}
-section {
-  position:relative; padding:var(--gap); width:min(440px,100%); background:#182528f5;
-  border:var(--line); border-radius:24px; align-self:stretch; min-height:0;
-  backdrop-filter:blur(23px); overflow:auto; overscroll-behavior:contain;
+#stick i {width:34px; height:34px; background:#fff3; border:1px solid #fff; border-radius:50%; box-shadow:0 1px 6px #0005}
+#stick:active {opacity:.94}
+#shade {
+  display:grid; justify-items:end; align-items:end;
+  padding:max(10px,env(safe-area-inset-top)) var(--right) calc(var(--base) + 60px) var(--left);
 }
-#shade:has(#studio:not([hidden])) {background:none}
-#studio {align-self:end; width:min(352px,100%); max-height:100%}
-#studio h2 {font-size:28px}
-#dismiss {position:absolute; top:28px; right:28px; background:#fff1}
-#studio:not([hidden]) ~ #dismiss {background:#091728b3}
-#islands {display:grid; grid-template-columns:repeat(2,1fr); gap:10px 16px}
-#islands p {font-size:13px; line-height:1.35; margin:6px 3px 12px}
-#islands button {border-radius:8px; position:relative; overflow:hidden; aspect-ratio:1.44; border:var(--line); width:100%}
+section {min-height:0; max-height:100%; overflow:auto; overscroll-behavior:contain; border-radius:24px; padding:18px}
+#dismiss {position:absolute; bottom:var(--base)}
+#chart {width:min(440px,100%); padding:10px}
+#islands {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px}
+#islands button {border-radius:15px; position:relative; overflow:hidden; aspect-ratio:1.27; width:100%}
 #islands img {width:100%; height:100%; object-fit:cover}
-#islands span {position:absolute; inset:auto 0 0; padding:28px 4px 11px; background:linear-gradient(transparent,#071221df); font:20px Georgia,serif}
-#islands b {position:absolute; top:10px; right:10px; color:var(--gold); font-size:20px; text-shadow:0 0 6px #000}
-.saved {border-top:var(--line); padding:7px 0; gap:6px}
-.saved button:first-child {margin-right:auto; border-radius:9px; text-align:left; font-size:14px}
+#islands span {position:absolute; inset:auto 0 0; padding:34px 3px 11px; background:linear-gradient(transparent,#112125d4); font:19px Georgia,serif}
+#islands b {position:absolute; top:10px; right:10px; color:var(--gold); font-size:17px; text-shadow:0 0 6px #000}
+#pins:not(:empty) {margin-top:12px}
+.saved {display:flex; align-items:center; border-top:var(--line); padding:7px 0; gap:4px}
+.saved button:first-child {margin-right:auto; border-radius:9px; text-align:left}
 .saved svg {width:18px}
-.saved img {width:56px; height:44px; object-fit:cover; border-radius:5px}
-@media(max-width:375px) {.saved img {width:38px; height:38px}}
-label {display:flex; gap:12px; align-items:center; justify-content:space-between; height:47px; font-size:14px}
-input[type=range] {width:58%; accent-color:var(--gold); height:36px; margin:0}
-.actions {gap:8px; margin-top:18px}
-.actions button {border:var(--line); flex:auto; font-size:14px}
-dl {display:grid; grid-template-columns:auto 1fr; gap:15px; margin:0}
-dt {color:var(--gold)}
-dd {margin:0; font-size:14px}
-main {background:radial-gradient(ellipse at 55% 0%, #233d54, #071424 70%)}
-#loading {display:flex; align-items:center; justify-content:center; flex-direction:column; gap:20px}
-#loading svg {animation:turn 18s linear infinite}
-@keyframes turn {to {transform:rotate(360deg)}}
-#gallery {overflow:auto; padding:7vh var(--pad); text-align:center}
-#gallery p {max-width:480px; margin:0 auto 30px}
+.saved img {width:56px; height:44px; object-fit:cover; border-radius:8px}
+#studio, #manual {width:min(330px,100%)}
+label {display:grid; grid-template-columns:56px 1fr 46px; gap:6px; align-items:center; height:44px}
+input[type=range] {width:100%; grid-column:2/-1; accent-color:var(--gold); height:36px; margin:0}
+#radius {grid-column:2}
+output {font-size:12px; text-align:right; font-variant-numeric:tabular-nums}
+.actions {display:flex; gap:8px; margin-top:12px}
+.actions button {border:var(--line); flex:auto}
+dl {display:grid; grid-template-columns:auto 1fr; gap:13px; margin:0}
+dt {display:flex; align-items:center; gap:10px}
+dt svg {color:var(--gold); width:18px; height:18px}
+dd {text-align:right; margin:0; color:#d5dedb}
+#error {position:absolute; bottom:var(--base); left:50%; transform:translateX(-50%); padding:8px 12px; border-radius:16px; pointer-events:none}
+main {background:linear-gradient(#717f82,#c9bfad)}
+#loading {display:grid; place-items:center}
+#loading svg {width:42px; height:42px; stroke-width:1; animation:turn 18s linear infinite}
+#gallery {overflow:auto; padding:6vh var(--right) 6vh var(--left); text-align:center; background:#1b2929}
 #photos {max-width:1024px; display:grid; margin:auto; gap:24px}
 #film {width:min(1024px,100%); aspect-ratio:16/9; margin-bottom:24px; border-radius:12px}
 #photos img {display:block; width:100%; border-radius:12px}
+.touch {display:none}
 @media (pointer:coarse) {
-  #stick {display:flex; align-items:center; justify-content:center}
-  #size {display:none}
-  #hint {bottom:calc(var(--foot) + 130px)}
-  footer {align-items:end}
-}
-@media(max-width:980px) {#hint {bottom:calc(var(--foot) + 132px)}}
-@media(max-width:600px) {
-  :root {font-size:14px; --pad:14px}
-  .location {gap:7px}
-  .location svg {display:none}
-  .location small {font-size:9px; letter-spacing:.35em}
-  h1 {font-size:23px}
-  nav {gap:0}
-  nav button {min-height:44px}
-  #atlas {padding:0 12px; margin:0; gap:6px; font-size:13px}
-  nav button {min-width:36px; background:none}
-  nav svg {width:19px}
-  #help {font-size:19px; min-width:34px}
-  #tools button {min-width:clamp(43px,13.8vw,60px); height:54px}
-  #stick {width:clamp(78px,25vw,100px); height:clamp(78px,25vw,100px)}
-  #size button {min-width:30px}
-  output {min-width:40px}
-  #toast,#hint,#guide {font-size:12px; padding:9px 14px}
-  #shade {--gap:21px; padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom))}
-  #dismiss {top:calc(var(--top) + 3px); right:18px}
-  #islands span {font-size:18px}
-  #studio {width:100%}
+  #stick {display:flex}
+  .keys {display:none}
+  .touch {display:block}
 }
 @media(max-height:500px) {
-  :root {--foot:10px; --top:5px}
-  #hint {display:none}
-  h1 {font-size:21px}
-  #guide {top:25px}
-  #shade {--gap:18px}
-  #studio {width:320px}
-  label {height:32px}
-  .actions {margin-top:8px}
+  :root {--base:max(8px,env(safe-area-inset-bottom))}
+  label {height:35px}
+  .actions {margin-top:6px}
 }
-@media(min-width:601px) {
-  #size {margin-left:-10px}
-  #tools {margin-right:-14px}
+@media(max-width:365px) {
+  :root {--left:10px; --right:10px}
+  .saved img {width:36px; height:36px}
+  #stick {width:82px; height:82px}
+}
+@keyframes turn {to {transform:rotate(360deg)}}
+@keyframes rise {from {opacity:0; transform:translateY(7px)}}
+@keyframes acknowledge {30% {color:var(--gold); transform:scale(1.3)}}
+@media (prefers-reduced-motion:no-preference) {
+  section, #tools {animation:rise .28s ease-out}
+  .ack svg {animation:acknowledge .7s ease}
+}
+@media (prefers-reduced-motion:reduce) {
+  * {animation:none!important; transition:none!important}
 }

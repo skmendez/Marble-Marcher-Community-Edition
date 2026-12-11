@@ -55,7 +55,7 @@ impl Explorer {
         }
         let (offset, yaw, pitch, scale) = match index {
             0 => (vec3(0., 0., 3.54), 0., 0., -1.),
-            1 => (vec3(-1., 2.85, 1.6), 0.38, 0.05, -2.),
+            1 => (vec3(-0.87, 2.4784, 1.98), 0.36, 0.06, -1.6),
             2 => (vec3(1.5, 0.9, 3.8), -0.25, -0.13, -1.),
             _ => (vec3(0.15, 0.28, 4.2), -0.11, 0.1, -1.),
         };
@@ -75,16 +75,22 @@ impl Explorer {
         self.remainder = 0.;
     }
     pub fn nearest(&self) -> usize {
+        Self::nearest_to(self.pos)
+    }
+    fn nearest_to(point: Vec3) -> usize {
         (0..COUNT)
             .min_by(|&a, &b| {
-                self.pos
+                point
                     .distance_squared(CENTRES[a])
-                    .total_cmp(&self.pos.distance_squared(CENTRES[b]))
+                    .total_cmp(&point.distance_squared(CENTRES[b]))
             })
             .unwrap()
     }
     pub fn distance(&self, i: usize) -> f32 {
         self.pos.distance(CENTRES[i])
+    }
+    pub fn clearance_in_radii(&self) -> f32 {
+        (self.clearance(self.pos) / self.radius() - 1.).max(0.)
     }
     pub fn scale(&self) -> f32 {
         self.scale
@@ -171,6 +177,9 @@ impl Explorer {
             }
         }
         false
+    }
+    pub fn picked_island(&self) -> usize {
+        Self::nearest_to(self.pivot)
     }
     pub fn range(&self) -> f32 {
         self.pivot.distance(self.pos)
@@ -414,14 +423,18 @@ impl Explorer {
         let [_, up, fwd] = self.axes();
         let away = (up * 0.19 - fwd).normalize();
         let r = self.radius();
+        // Let growth outpace the boom. A fixed number of marble radii
+        // would pin the silhouette to the same size at every scale.
+        let boom = (12.7 * (-0.235 * (self.scale + 2.)).exp2()).clamp(7.6, 21.);
+        let limit = r * boom;
         let mut t: f32 = 0.;
-        for _ in 0..20 {
+        for _ in 0..32 {
             let d = self.clearance(self.pos + away * t) - r * 0.24;
             if d < r * 0.01 {
                 break;
             }
-            t = (t + d).min(r * (LENS - 0.4));
-            if t >= r * (LENS - 0.4) {
+            t = (t + d).min(limit);
+            if t >= limit {
                 break;
             }
         }

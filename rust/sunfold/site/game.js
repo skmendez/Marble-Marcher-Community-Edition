@@ -3,12 +3,6 @@ import {Choir} from './sound.js'
 
 const $ = id => document.getElementById(id)
 const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']
-const notes = [
-  'Fly down the bore, then look back through the rings.',
-  'Look for small crowns growing under larger ones.',
-  'Move the fold angle just a little to twist the fluting.',
-  'Carve into the wall and see how the cells repeat.'
-]
 const photos = ['choir.jpg', 'bloom.jpg', 'glacier.jpg', 'amber.jpg']
 const canvas = $('world')
 const choir = new Choir()
@@ -18,24 +12,39 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
 const down = new Set()
 const fingers = new Map()
 const stick = {x:0, y:0, id:null}
-const touch = matchMedia('(pointer:coarse)').matches
 const savedKey = 'sunfold.atlas1'
 let me, gpu, sun = homeSun, memory = {pins:[], voices:0}
-let panel, quiet = false, seek = null, breath = null, pulse = 0
+let panel, quiet = false, seek = null, breath = null, pulse = 0, resonance = 0
 let notice, dirty = true, settled = false, lastChange = 0, lastFrame = 0
 let budget = 330000, samples = 0, elapsed = 0, scheduled = false
 
-function toast(text) {
+function warn(message) {
   clearTimeout(notice)
-  $('toast').textContent = text
-  $('toast').classList.add('open')
-  notice = setTimeout(() => $('toast').classList.remove('open'), 2500)
+  $('error').textContent = message
+  $('error').hidden = false
+  notice = setTimeout(() => $('error').hidden = true, 2500)
+}
+function acknowledge(button) {
+  const icon = button.querySelector('use')
+  const original = icon.getAttribute('href')
+  if (original === '#tick') return
+  icon.setAttribute('href','#tick')
+  button.classList.add('ack')
+  setTimeout(() => {
+    icon.setAttribute('href', original)
+    button.classList.remove('ack')
+  }, 950)
+}
+function tools(open) {
+  $('tools').hidden = !open
+  $('open').setAttribute('aria-expanded', String(open))
+  $('open').querySelector('use').setAttribute('href', open ? '#close' : '#rose')
 }
 function persist() {
   try {
     localStorage.setItem(savedKey, JSON.stringify(memory))
   } catch {
-    toast('No storage. Saved for this visit only.')
+    warn('Storage unavailable')
   }
 }
 function valid(view) {
@@ -70,12 +79,12 @@ function thumbnail() {
 function pin() {
   const view = [...me.pose(), sun]
   memory.pins.unshift({place:me.nearest(), view, photo:thumbnail()})
-  toast('Pinned in your atlas')
+  acknowledge($('pinView'))
   persist()
 }
 function restore(view) {
   if (!valid(view) || !me.restore(new Float32Array(view.slice(0,-1)))) {
-    toast('This viewpoint is unavailable')
+    warn('View unavailable')
     return
   }
   sun = clamp(view.at(-1), -Math.PI, Math.PI)
@@ -89,13 +98,11 @@ function iconButton(name, icon, action) {
   const button = document.createElement('button')
   button.title = name
   button.setAttribute('aria-label', name)
-  button.innerHTML = '<svg><use href="#'+icon+'"/></svg>'
+  button.innerHTML = '<svg viewBox="0 0 24 24"><use href="#'+icon+'"/></svg>'
   button.onclick = action
   return button
 }
 function atlas() {
-  const count = places.filter((_,i) => memory.voices & (1<<i)).length
-  $('voices').textContent = count + ' of 4 voices'
   $('islands').replaceChildren()
   for (const i of [1,0,2,3]) {
     const b = document.createElement('button')
@@ -107,19 +114,14 @@ function atlas() {
       sun = homeSun
       arrive()
     }
-    const entry = document.createElement('div')
-    const note = document.createElement('p')
-    note.textContent = notes[i]
-    entry.append(b,note)
-    $('islands').append(entry)
+    $('islands').append(b)
   }
   $('pins').replaceChildren()
-  if (!memory.pins.length) $('pins').textContent = 'Pin a view to keep the light, folds and position.'
   memory.pins.forEach(({place,view,photo}, i) => {
     const row = document.createElement('div')
     row.className = 'saved'
     const jump = document.createElement('button')
-    jump.textContent = places[place]+'  ·  '+(memory.pins.length-i).toString().padStart(2,'0')+'  /  '+scaleLabel(view[5])
+    jump.textContent = places[place]
     if (typeof photo === 'string' && photo.startsWith('data:image/jpeg;base64,')) {
       const tile = new Image()
       tile.alt = ''
@@ -131,9 +133,9 @@ function atlas() {
       const link = location.href.split('#')[0]+'#view='+view.join(',')
       try {
         await navigator.clipboard.writeText(link)
-        toast('View link copied')
+        acknowledge(share)
       } catch {
-        prompt('Copy this link to share your view', link)
+        prompt('Link', link)
       }
     })
     const remove = iconButton('Unpin', 'close', () => {
@@ -152,7 +154,7 @@ function stopBreath() {
 function arrive() {
   stopBreath()
   seek = null
-  pulse = 0
+  pulse = resonance = 0
   setPanel(null)
   change()
 }
@@ -168,14 +170,13 @@ function release() {
 }
 function setPanel(name) {
   release()
+  tools(false)
   panel = name
   for (const id of ['studio','manual','chart']) $(id).hidden = name !== id
   $('shade').hidden = !name
   $('hud').hidden = !!name || quiet
-  $('hint').hidden = true
   if (name === 'chart') atlas()
   if (name === 'studio') {
-    $('subject').textContent = places[me.nearest()]
     $('cut').value = me.excavation()
     $('fold').value = me.tuning()
     $('sun').value = sun
@@ -192,33 +193,22 @@ function scaleLabel(log) {
   return (2**log).toLocaleString('en-US', {maximumSignificantDigits:2})+'×'
 }
 function instruments() {
-  $('place').textContent = places[me.nearest()]
   $('scale').textContent = scaleLabel(me.scale())
   pressed('phase', me.phased())
   pressed('seek', seek !== null)
-  $('guide').hidden = seek === null
-  if (seek !== null) {
-    const status = seek === 'surface' ? 'Tap to release' : 'Centre '+me.range().toFixed(2)+' m'
-    $('guide').textContent = 'Drag to orbit   ·   '+status
-  }
 }
 function quietView() {
   quiet = !quiet
   setPanel(null)
   change()
-  $('toast').classList.remove('open')
-  if (quiet) toast('Tap or press H to return')
 }
 function phase() {
-  const before = me.phased()
-  const after = me.toggle_phase()
-  $('hint').hidden = true
-  if (!quiet && after) toast(before ? 'Fly clear of the rock to close Phase' : 'You can fly through the rock now')
+  me.toggle_phase()
   change()
 }
 function compass() {
-  $('hint').hidden = true
   if (seek === null) {
+    resonance = 0
     me.centre()
     seek = 'centre'
   } else seek = null
@@ -229,6 +219,8 @@ function pick(x,y) {
   if (seek !== null) seek = null
   else if (me.pick(x/innerWidth*2-1, 1-y/innerHeight*2, innerWidth/innerHeight)) {
     seek = 'surface'
+    resonance = 1
+    choir.touch(me.picked_island(), me.range())
   }
   change()
 }
@@ -254,7 +246,7 @@ function audio() {
     $('audio').querySelector('use').setAttribute('href', enabled ? '#speaker' : '#muted')
     choir.listen(me)
   } catch {
-    toast('Sound is unavailable in this browser')
+    warn('Sound unavailable')
   }
 }
 function slide(id, fn) {
@@ -264,6 +256,7 @@ function slide(id, fn) {
   }
 }
 function bindUI() {
+  $('open').onclick = () => tools($('tools').hidden)
   $('atlas').onclick = () => setPanel('chart')
   $('help').onclick = () => setPanel('manual')
   $('tune').onclick = () => setPanel('studio')
@@ -274,8 +267,6 @@ function bindUI() {
   $('hide').onclick = quietView
   $('phase').onclick = phase
   $('seek').onclick = compass
-  $('smaller').onclick = () => resize(-1)
-  $('larger').onclick = () => resize(1)
   slide('fold', v => { stopBreath(); me.tune(v) })
   slide('cut', v => me.carve(v))
   slide('sun', v => { sun = v })
@@ -295,6 +286,7 @@ function bindUI() {
     me.carve(0)
     me.resize(-me.scale())
     setPanel('studio')
+    change()
   }
 }
 
@@ -319,15 +311,15 @@ function bindFlight() {
     if (stick.id !== null) return
     pad.setPointerCapture(e.pointerId)
     stick.id = e.pointerId
-    $('hint').hidden = true
+    tools(false)
     steer(e)
   }
   pad.onpointermove = steer
   pad.onlostpointercapture = e => { if (stick.id === e.pointerId) resetPad() }
   canvas.onpointerdown = e => {
     if (panel) return
+    tools(false)
     canvas.setPointerCapture(e.pointerId)
-    $('hint').hidden = true
     for (const f of fingers.values()) f.tap = false
     fingers.set(e.pointerId, {x:e.clientX, y:e.clientY, tap:!fingers.size, drag:0})
   }
@@ -354,7 +346,6 @@ function bindFlight() {
   canvas.onwheel = e => {
     e.preventDefault()
     zoom(-clamp(e.deltaY * (e.deltaMode ? .05 : .004), -.6,.6))
-    $('hint').hidden = true
   }
   const commands = {Space:phase, KeyP:pin, KeyT:$('tune').onclick, KeyM:$('atlas').onclick,
     KeyF:audio, Slash:$('help').onclick, KeyC:compass, KeyH:quietView,
@@ -365,7 +356,8 @@ function bindFlight() {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const code = e.code
     if (code === 'Escape') {
-      if (panel) setPanel(null)
+      if (!$('tools').hidden) tools(false)
+      else if (panel) setPanel(null)
       else if (quiet) quietView()
       else { seek = null; stopBreath(); release(); change() }
       return
@@ -379,8 +371,8 @@ function bindFlight() {
       if (!e.repeat) commands[code]()
     } else if (flying.includes(code)) {
       e.preventDefault()
+      tools(false)
       down.add(code)
-      $('hint').hidden = true
       wake()
     }
   }
@@ -422,7 +414,6 @@ function fly(dt) {
     memory.voices = me.voices()
     choir.chime(i)
     pulse = 1
-    if (!quiet) toast(places[i]+'  ·  '+['D','A','F♯','B'][i])
     persist()
   }
   if (moving) {
@@ -468,7 +459,7 @@ function render(detail) {
     target.height = height
     gpu.resize(width,height)
   }
-  return gpu.draw(me,detail,quiet,sun,pulse)
+  return gpu.draw(me,detail,quiet,sun,pulse,resonance)
 }
 function frame(now) {
   scheduled = false
@@ -478,6 +469,10 @@ function frame(now) {
   const dt = clamp(ms/1000,.001,.16)
   const flying = !panel && fly(dt)
   sculpt(dt)
+  if (resonance > 0) {
+    resonance = Math.max(0,resonance-dt*.72)
+    dirty = true
+  }
   if (pulse > 0) {
     pulse = Math.max(0,pulse-dt*1.25)
     dirty = true
@@ -508,9 +503,7 @@ function gallery(error) {
   $('gallery').hidden = false
   $('film').poster = photos[1]
   $('film').src = 'studies.mp4'
-  $('reason').textContent = isSecureContext ?
-    'This browser could not start WebGPU. Open in a WebGPU browser to fly through these islands.' :
-    'Open over HTTPS in a WebGPU browser to fly. These four views were captured in the game.'
+  $('reason').textContent = isSecureContext ? 'WebGPU unavailable' : 'HTTPS required for WebGPU'
   for (const i of [1,0,2,3]) {
     const a = document.createElement('a')
     a.href = photos[i]
@@ -535,8 +528,6 @@ async function start() {
   bindUI()
   bindFlight()
   $('hud').hidden = false
-  $('hint').textContent = touch ? 'Pad to fly  ·  Drag to look  ·  Tap a fold to orbit' :
-    'WASD to fly  ·  Drag to look  ·  Click a fold to orbit'
   openLink()
   $('loading').hidden = true
   document.body.dataset.ready = 'true'
