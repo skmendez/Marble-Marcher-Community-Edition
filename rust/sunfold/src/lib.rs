@@ -3,6 +3,8 @@
 mod gpu;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod shader;
+#[cfg(target_arch = "wasm32")]
+mod software;
 mod space;
 
 use glam::{vec3, Vec3};
@@ -19,6 +21,7 @@ pub struct Explorer {
     islands: [Island; COUNT],
     pos: Vec3,
     velocity: Vec3,
+    pivot: Vec3,
     yaw: f32,
     pitch: f32,
     scale: f32,
@@ -35,6 +38,7 @@ impl Explorer {
             islands: std::array::from_fn(Island::new),
             pos: Vec3::ZERO,
             velocity: Vec3::ZERO,
+            pivot: Vec3::ZERO,
             yaw: 0.,
             pitch: 0.,
             scale: 0.,
@@ -136,11 +140,97 @@ impl Explorer {
             self.pitch = (self.pitch + dy).clamp(-1.56, 1.56);
         }
     }
-    /// Direction to an optional target in the camera basis.
-    pub fn bearing(&self, index: usize) -> Vec<f32> {
+    pub fn centre(&mut self) {
+        self.halt();
+        self.pivot = CENTRES[self.nearest()];
+    }
+    /// Pick the visible surface with the render camera, in clip coordinates.
+    /// No depth readback. A miss leaves the previous pivot untouched.
+    pub fn pick(&mut self, x: f32, y: f32, aspect: f32) -> bool {
+        if !x.is_finite() || !y.is_finite() || !(0.05..=20.).contains(&aspect) {
+            return false;
+        }
         let [right, up, forward] = self.axes();
-        let delta = CENTRES[index] - self.pos;
-        vec![delta.dot(right), delta.dot(up), delta.dot(forward)]
+        let ray = (forward * Self::focal(aspect) + right * x * aspect + up * y).normalize();
+        let eye = self.camera(false);
+        let mut t: f32 = 0.;
+        for _ in 0..192 {
+            let at = eye + t * ray;
+            let gap = self.clearance(at);
+            if gap < 0.00001 + t * 0.00045 {
+                if at.distance(self.pos) < self.radius() * 1.05 {
+                    return false;
+                }
+                self.halt();
+                self.pivot = at;
+                return true;
+            }
+            t += gap;
+            if t > 2. * LIMIT {
+                break;
+            }
+        }
+        false
+    }
+    pub fn range(&self) -> f32 {
+        self.pivot.distance(self.pos)
+    }
+    /// Steer the view onto a detail along the shortest angular path.
+    pub fn face(&mut self, factor: f32) -> bool {
+        if !factor.is_finite() || self.range() < 1e-6 {
+            return false;
+        }
+        let v = self.pivot - self.pos;
+        let delta = v.x.atan2(-v.z) - self.yaw;
+        let yaw = delta.sin().atan2(delta.cos());
+        let pitch = v.y.atan2(v.x.hypot(v.z)).clamp(-1.56, 1.56) - self.pitch;
+        if yaw.abs() + pitch.abs() < 0.0005 {
+            return false;
+        }
+        self.look(yaw * factor, pitch * factor);
+        true
+    }
+    /// Walk the arc conservatively. Restrict angular travel by the local
+    /// free distance, even for long, coalesced touch events.
+    pub fn orbit(&mut self, dx: f32, dy: f32, zoom: f32) {
+        if !dx.is_finite() || !dy.is_finite() || !zoom.is_finite() {
+            return;
+        }
+        self.halt();
+        self.face(1.);
+        let distance = self.range();
+        let r = self.radius();
+        let travel = distance * (zoom.clamp(-1., 1.).exp2() - 1.);
+        let arc = distance * (dx.abs() + dy.abs()) * 2. + travel.abs();
+        let (yaw, pitch) = (self.yaw, self.pitch);
+        let mut fraction = 0.;
+        for _ in 0..48 {
+            let safe = if self.phase {
+                arc
+            } else {
+                (self.clearance(self.pos) - r).max(0.3 * r)
+            };
+            fraction = (fraction + safe / arc.max(1e-7)).min(1.);
+            let angle = yaw + fraction * dx;
+            let tilt = (pitch + fraction * dy).clamp(-1.56, 1.56);
+            let dir = vec3(
+                angle.sin() * tilt.cos(),
+                tilt.sin(),
+                -angle.cos() * tilt.cos(),
+            );
+            let next = self.pivot - dir * (distance + fraction * travel);
+            if next.length() > LIMIT || (!self.phase && self.clearance(next) < r) {
+                break;
+            }
+            self.pos = next;
+            if fraction >= 1. {
+                break;
+            }
+        }
+        if self.phase {
+            self.sync_phase();
+        }
+        self.face(1.);
     }
     pub fn pose(&self) -> Vec<f32> {
         let mut out = vec![
@@ -313,8 +403,10 @@ impl Explorer {
             self.sync_phase();
         }
     }
+    fn focal(aspect: f32) -> f32 {
+        1.65 * aspect.clamp(0.65, 1.)
+    }
     // Keep the eye on this side of even a thin folded wall.
-    #[cfg(any(test, target_arch = "wasm32"))]
     fn camera(&self, first_person: bool) -> Vec3 {
         if first_person {
             return self.pos;
@@ -340,6 +432,24 @@ impl Explorer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pick_and_follow_a_detail_across_an_orbit() {
+        let mut me = Explorer::new();
+        me.visit(2);
+        assert!(me.pick(0., 0., 1.5));
+        assert!(me.clearance(me.pivot).abs() < 0.005);
+        let d = me.range();
+        let start = me.pos;
+        me.orbit(-0.25, 0.12, 0.);
+        assert!((d - me.range()).abs() < 0.0001);
+        assert!(start.distance(me.pos) > 0.01);
+        assert!(me.axes()[2].dot((me.pivot - me.pos).normalize()) > 0.999);
+        for _ in 0..32 {
+            me.orbit(-0.48, -0.01, -0.12);
+            assert!(me.clearance(me.pos) >= me.radius());
+        }
+        assert!(!me.pick(0., 0., f32::NAN));
+    }
     #[test]
     fn each_pole_is_an_open_route_to_a_voice() {
         let mut me = Explorer::new();

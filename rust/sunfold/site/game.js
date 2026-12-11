@@ -3,9 +3,16 @@ import {Choir} from './sound.js'
 
 const $ = id => document.getElementById(id)
 const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']
+const notes = [
+  'Fly down the bore, then look back through the rings.',
+  'Look for small crowns growing under larger ones.',
+  'Move the fold angle just a little to twist the fluting.',
+  'Carve into the wall and see how the cells repeat.'
+]
 const photos = ['choir.jpg', 'bloom.jpg', 'glacier.jpg', 'amber.jpg']
 const canvas = $('world')
 const choir = new Choir()
+let target = canvas
 const homeSun = -1.86
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
 const down = new Set()
@@ -28,7 +35,7 @@ function persist() {
   try {
     localStorage.setItem(savedKey, JSON.stringify(memory))
   } catch {
-    toast('Storage is full or unavailable. Changes last this visit.')
+    toast('No storage. Saved for this visit only.')
   }
 }
 function valid(view) {
@@ -44,9 +51,25 @@ function load() {
     }
   } catch { /* Private browsing can disable storage. */ }
 }
+// Request a fresh texture only when pinning. Take its thumbnail before the
+// browser presents the canvas. The numeric pose alone is enough for replay.
+function thumbnail() {
+  try {
+    if (canvas === target && !render(true)) return
+    const tile = document.createElement('canvas')
+    tile.width = 160
+    tile.height = 120
+    const ctx = tile.getContext('2d')
+    const fit = Math.max(tile.width/canvas.width, tile.height/canvas.height)
+    const w = canvas.width*fit, h = canvas.height*fit
+    ctx.drawImage(canvas,(tile.width-w)/2,(tile.height-h)/2,w,h)
+    if (!ctx.getImageData(80,60,1,1).data[3]) return
+    return tile.toDataURL('image/jpeg',.78)
+  } catch { return }
+}
 function pin() {
   const view = [...me.pose(), sun]
-  memory.pins.unshift({place:me.nearest(), view})
+  memory.pins.unshift({place:me.nearest(), view, photo:thumbnail()})
   toast('Pinned in your atlas')
   persist()
 }
@@ -55,7 +78,7 @@ function restore(view) {
     toast('This viewpoint is unavailable')
     return
   }
-  sun = clamp(view[11], -Math.PI, Math.PI)
+  sun = clamp(view.at(-1), -Math.PI, Math.PI)
   arrive()
 }
 function openLink() {
@@ -84,15 +107,25 @@ function atlas() {
       sun = homeSun
       arrive()
     }
-    $('islands').append(b)
+    const entry = document.createElement('div')
+    const note = document.createElement('p')
+    note.textContent = notes[i]
+    entry.append(b,note)
+    $('islands').append(entry)
   }
   $('pins').replaceChildren()
   if (!memory.pins.length) $('pins').textContent = 'Pin a view to keep the light, folds and position.'
-  memory.pins.forEach(({place,view}, i) => {
+  memory.pins.forEach(({place,view,photo}, i) => {
     const row = document.createElement('div')
     row.className = 'saved'
     const jump = document.createElement('button')
     jump.textContent = places[place]+'  ·  '+(memory.pins.length-i).toString().padStart(2,'0')+'  /  '+scaleLabel(view[5])
+    if (typeof photo === 'string' && photo.startsWith('data:image/jpeg;base64,')) {
+      const tile = new Image()
+      tile.alt = ''
+      tile.src = photo
+      jump.prepend(tile)
+    }
     jump.onclick = () => restore(view)
     const share = iconButton('Copy link', 'share', async () => {
       const link = location.href.split('#')[0]+'#view='+view.join(',')
@@ -150,7 +183,7 @@ function setPanel(name) {
   }
   if (name) $('dismiss').focus({preventScroll:true})
   else document.activeElement?.blur()
-  change()
+  if (breath || seek) wake()
 }
 function pressed(id, state) {
   $(id).setAttribute('aria-pressed', String(state))
@@ -165,30 +198,50 @@ function instruments() {
   pressed('seek', seek !== null)
   $('guide').hidden = seek === null
   if (seek !== null) {
-    const d = me.distance(seek)
-    $('guide').textContent = places[seek]+'   ·   '+d.toFixed(2)+' m'+(me.phased() ? '' : '   ·   Phase through rock')
+    const status = seek === 'surface' ? 'Tap to release' : 'Centre '+me.range().toFixed(2)+' m'
+    $('guide').textContent = 'Drag to orbit   ·   '+status
   }
 }
 function quietView() {
   quiet = !quiet
   setPanel(null)
+  change()
   $('toast').classList.remove('open')
   if (quiet) toast('Tap or press H to return')
 }
 function phase() {
   const before = me.phased()
   const after = me.toggle_phase()
-  toast(after ? before ? 'Fly clear of the rock to close Phase' : 'Phase open  ·  Fly through matter' : 'Phase closed')
+  $('hint').hidden = true
+  if (!quiet && after) toast(before ? 'Fly clear of the rock to close Phase' : 'You can fly through the rock now')
   change()
 }
 function compass() {
-  seek = seek === null ? me.nearest() : null
-  if (seek !== null) {
-    $('hint').hidden = true
-    me.halt()
-    if (!me.phased()) toast('Fly forward or open Phase to dig through')
+  $('hint').hidden = true
+  if (seek === null) {
+    me.centre()
+    seek = 'centre'
+  } else seek = null
+  change()
+}
+function pick(x,y) {
+  if (quiet) return quietView()
+  if (seek !== null) seek = null
+  else if (me.pick(x/innerWidth*2-1, 1-y/innerHeight*2, innerWidth/innerHeight)) {
+    seek = 'surface'
   }
   change()
+}
+function look(x,y) {
+  if (seek !== null) me.orbit(-x,-y,0)
+  else me.look(x,y)
+  change()
+}
+function zoom(delta) {
+  if (seek !== null) {
+    me.orbit(0,0,delta)
+    change()
+  } else resize(delta)
 }
 function resize(delta) {
   me.resize(delta)
@@ -287,22 +340,20 @@ function bindFlight() {
     f.x += x
     f.y += y
     f.drag += Math.hypot(x,y)
-    if (zooming) return resize(-Math.log2(span()/before)*2.5)
+    if (zooming) return zoom(-Math.log2(span()/before)*2.5)
     if (fingers.size === 1 && f.drag > 2) {
-      seek = null
       const gain = Math.PI / Math.max(420, Math.min(900, innerWidth))
-      me.look(x*gain, -y*gain)
-      change()
+      look(x*gain, -y*gain)
     }
   }
   canvas.onpointerup = e => {
     const f = fingers.get(e.pointerId)
-    if (quiet && f?.tap && f.drag < 6) quietView()
+    if (f?.tap && f.drag < 4) pick(f.x,f.y)
   }
   canvas.onlostpointercapture = e => fingers.delete(e.pointerId)
   canvas.onwheel = e => {
     e.preventDefault()
-    resize(-clamp(e.deltaY * (e.deltaMode ? .05 : .004), -.6,.6))
+    zoom(-clamp(e.deltaY * (e.deltaMode ? .05 : .004), -.6,.6))
     $('hint').hidden = true
   }
   const commands = {Space:phase, KeyP:pin, KeyT:$('tune').onclick, KeyM:$('atlas').onclick,
@@ -355,26 +406,15 @@ function change() {
 function axis(positive, negative) {
   return Number(down.has(positive)) - Number(down.has(negative))
 }
-function steerToCore(dt) {
-  if (me.distance(seek) < .72) {
-    seek = null
-    release()
-    return true
-  }
-  const [x,y,z] = me.bearing(seek)
-  if (z > 0 && Math.hypot(x,y) < .001*z) return false
-  const factor = 1 - Math.exp(-7*dt)
-  me.look(Math.atan2(x, z)*factor, Math.atan2(y, Math.hypot(x,z))*factor)
-  return true
-}
 function fly(dt) {
   const turn = axis('ArrowRight','ArrowLeft'), tilt = axis('ArrowUp','ArrowDown')
-  if (turn || tilt) {
+  if (turn || tilt) look(turn*dt*1.72,tilt*dt*1.48)
+  if (seek === 'centre' && me.range()<.72) {
     seek = null
-    me.look(turn*dt*1.72,tilt*dt*1.48)
+    release()
     dirty = true
   }
-  if (seek !== null && steerToCore(dt)) dirty = true
+  if (seek && me.face(1-Math.exp(-7*dt))) dirty = true
   const moving = me.advance(dt, axis('KeyD','KeyA')+stick.x, axis('KeyE','KeyQ'),
     axis('KeyW','KeyS')-stick.y, down.has('ShiftLeft') || down.has('ShiftRight'))
   if (memory.voices !== me.voices()) {
@@ -382,10 +422,15 @@ function fly(dt) {
     memory.voices = me.voices()
     choir.chime(i)
     pulse = 1
-    toast(memory.voices === 15 ? 'All four voices are singing' : places[i]+'  ·  Voice awakened')
+    if (!quiet) toast(places[i]+'  ·  '+['D','A','F♯','B'][i])
     persist()
   }
-  if (moving) dirty = true
+  if (moving) {
+    // Let travel leave a picked detail behind. Centre guidance stays
+    // engaged so the player can fly into a chamber by feel.
+    if (seek === 'surface') seek = null
+    dirty = true
+  }
   return moving || down.size || stick.id !== null
 }
 function sculpt(dt) {
@@ -414,13 +459,13 @@ function adapt(ms) {
 }
 function render(detail) {
   const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1
-  const maxPixels = detail ? 2150000 : budget
+  const maxPixels = detail ? (target === canvas ? 2150000 : 560000) : budget
   const ratio = Math.min(4096/Math.max(w,h), Math.sqrt(maxPixels/(w*h)),
                          detail ? Math.max(devicePixelRatio,1.3) : devicePixelRatio)
   const width = Math.max(1, Math.round(w * ratio)), height = Math.max(1, Math.round(h * ratio))
-  if (width !== canvas.width || height !== canvas.height) {
-    canvas.width = width
-    canvas.height = height
+  if (width !== target.width || height !== target.height) {
+    target.width = width
+    target.height = height
     gpu.resize(width,height)
   }
   return gpu.draw(me,detail,quiet,sun,pulse)
@@ -438,14 +483,14 @@ function frame(now) {
     dirty = true
   }
   if (dirty) {
-    adapt(ms)
+    if (target === canvas) adapt(ms)
     instruments()
     choir.listen(me)
     lastChange = now
     settled = false
   }
   const refine = !settled && now-lastChange >= 220
-  if (dirty || refine) {
+  if ((dirty || refine) && !gpu.busy()) {
     try {
       dirty = !render(refine)
       settled = refine && !dirty
@@ -461,6 +506,8 @@ function gallery(error) {
   if (error) console.warn('WebGPU unavailable', error)
   $('loading').hidden = $('hud').hidden = $('shade').hidden = true
   $('gallery').hidden = false
+  $('film').poster = photos[1]
+  $('film').src = 'studies.mp4'
   $('reason').textContent = isSecureContext ?
     'This browser could not start WebGPU. Open in a WebGPU browser to fly through these islands.' :
     'Open over HTTPS in a WebGPU browser to fly. These four views were captured in the game.'
@@ -477,12 +524,19 @@ async function start() {
   me = new Explorer()
   me.visit(1)
   load()
-  gpu = await create_renderer(canvas, me)
+  // SwiftShader can lack the browser's shared swapchain. Let Rust
+  // present the same WGSL frame through a staging buffer in that case.
+  const info = (await navigator.gpu.requestAdapter())?.info
+  if (info?.isFallbackAdapter || info?.architecture === 'swiftshader') {
+    target = document.createElement('canvas')
+    budget = 100000
+  }
+  gpu = await create_renderer(target, me, target === canvas ? undefined : canvas.getContext('2d'))
   bindUI()
   bindFlight()
   $('hud').hidden = false
-  $('hint').textContent = touch ? 'Drag to look  ·  Pad to fly  ·  Pinch to shrink' :
-    'Drag to look  ·  WASD to fly  ·  Scroll to change size'
+  $('hint').textContent = touch ? 'Pad to fly  ·  Drag to look  ·  Tap a fold to orbit' :
+    'WASD to fly  ·  Drag to look  ·  Click a fold to orbit'
   openLink()
   $('loading').hidden = true
   document.body.dataset.ready = 'true'

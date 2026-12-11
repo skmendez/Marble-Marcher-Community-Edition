@@ -16,7 +16,7 @@ wasm-bindgen = "0.2"
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bytemuck = "1"
 wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "CanvasRenderingContext2d", "ImageData"] }
 wgpu = { version = "24", default-features = false, features = ["webgpu", "wgsl"] }
 
 [dev-dependencies]

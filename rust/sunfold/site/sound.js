@@ -29,7 +29,6 @@ export class Choir {
     if (!this.ctx) this.start()
     this.enabled = !this.enabled
     this.focus(!document.hidden)
-    if (this.enabled) this.chime(0)
     return this.enabled
   }
 
@@ -42,7 +41,7 @@ export class Choir {
   listen(me) {
     if (!this.enabled) return
     const t = this.ctx.currentTime
-    this.mix.gain.setTargetAtTime(.42, t, .45)
+    this.mix.gain.setTargetAtTime(.29, t, .45)
     this.parts.forEach((volume, i) => {
       const echo = me.nearest() === i ? .044 : .003
       const gain = (me.voices() & (1 << i) ? .054 : 0) + echo + .087 / (1 + me.distance(i) ** 2)

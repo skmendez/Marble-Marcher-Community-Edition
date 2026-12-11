@@ -50,7 +50,7 @@
       <div id="tools">
         <button id="phase" title="Carve a window in the rock (Space)" aria-pressed="false"><svg><use href="#cutter"/></svg>Phase</button>
         <button id="tune" title="Sculpt the folds and light (T)"><svg><use href="#dial"/></svg>Tune</button>
-        <button id="seek" title="Face the nearest core (C)" aria-pressed="false"><svg><use href="#compass"/></svg>Seek</button>
+        <button id="seek" title="Orbit the nearest island (C)" aria-pressed="false"><svg><use href="#compass"/></svg>Orbit</button>
         <button id="pinView" title="Save this view (P)"><svg><use href="#pin"/></svg>Pin</button>
       </div>
     </footer>
@@ -58,8 +58,8 @@
   <div id="shade" hidden>
     <section id="chart" hidden>
       <small>Sunfold &nbsp; / &nbsp; <span id="voices"></span></small>
-      <h2>Sky atlas</h2>
-      <p>Choose an approach or fly between islands. Each hollow heart adds a voice to the music.</p>
+      <h2>Atlas</h2>
+      <p>These four islands share one sky. Each has a hollow centre with a different note.</p>
       <div id="islands"></div>
       <h3>Pinned views</h3>
       <div id="pins"></div>
@@ -82,7 +82,8 @@
         <dt>Scale</dt><dd>Pinch, scroll or use + and − to change size and speed together.</dd>
         <dt>Phase</dt><dd>Cut through matter with Space. The bubble stays open until you’re clear of the rock.</dd>
         <dt>Tune</dt><dd>T reshapes the nearest island. Carve here sets a hollow around you that stays when you move. One per island. Slide to zero to heal it.</dd>
-        <dt>Seek</dt><dd>Press C to face the nearest heart, then fly towards it. Try Phase to dive straight through. F toggles sound.</dd>
+        <dt>Orbit</dt><dd>Tap a surface to study it, or press C to face the nearest centre. Drag to orbit and pinch or scroll to move closer. Tap the scene again to release.</dd>
+        <dt>Listen</dt><dd>F toggles sound. Each centre you reach adds its note to the others. Try Orbit, Phase, then fly forward.</dd>
         <dt>Pin</dt><dd>P saves the view and all four shapes. Return or share a link from the atlas (M).</dd>
         <dt>Quiet</dt><dd>H or the viewfinder enters the marble. Tap or press H again to come back.</dd>
       </dl>
@@ -95,6 +96,7 @@
     <small>Sunfold &nbsp; / &nbsp; Field photographs</small>
     <h2>A living atlas</h2>
     <p id="reason"></p>
+    <video id="film" preload="none" playsinline controls aria-label="Four short studies"></video>
     <div id="photos"></div>
   </main>
 </body>

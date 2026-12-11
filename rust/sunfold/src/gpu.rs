@@ -1,6 +1,7 @@
 //! One fullscreen triangle, a uniform block and the fork's WGSL ray marcher.
 use crate::{
     shader,
+    software::Readback,
     space::{BOUND, CENTRES, COUNT},
     Explorer,
 };
@@ -10,6 +11,7 @@ use wgpu::*;
 
 #[wasm_bindgen]
 pub struct Renderer {
+    readback: Option<Readback>,
     surface: Surface<'static>,
     device: Device,
     queue: Queue,
@@ -25,6 +27,7 @@ const VECTORS: usize = 6 + COUNT * BODY;
 pub async fn create_renderer(
     canvas: HtmlCanvasElement,
     explorer: &Explorer,
+    software: Option<web_sys::CanvasRenderingContext2d>,
 ) -> Result<Renderer, JsValue> {
     let instance = Instance::new(&InstanceDescriptor {
         backends: Backends::BROWSER_WEBGPU,
@@ -50,7 +53,13 @@ pub async fn create_renderer(
     // The palette is specified in display RGB.
     config.format = config.format.remove_srgb_suffix();
     config.alpha_mode = CompositeAlphaMode::PreMultiplied;
-    surface.configure(&device, &config);
+    let readback = if let Some(context) = software {
+        config.format = TextureFormat::Rgba8Unorm;
+        Some(Readback::new(&device, &config, context))
+    } else {
+        surface.configure(&device, &config);
+        None
+    };
 
     let frame = device.create_buffer(&BufferDescriptor {
         label: Some("frame"),
@@ -114,6 +123,7 @@ pub async fn create_renderer(
         return Err(err.to_string().into());
     }
     Ok(Renderer {
+        readback,
         surface,
         device,
         queue,
@@ -129,7 +139,14 @@ impl Renderer {
     pub fn resize(&mut self, width: u32, height: u32) {
         self.config.width = width.max(1);
         self.config.height = height.max(1);
-        self.surface.configure(&self.device, &self.config);
+        if let Some(output) = &mut self.readback {
+            output.resize(&self.device, &self.config);
+        } else {
+            self.surface.configure(&self.device, &self.config);
+        }
+    }
+    pub fn busy(&self) -> bool {
+        self.readback.as_ref().is_some_and(|o| o.pending.get())
     }
     pub fn draw(
         &mut self,
@@ -139,20 +156,29 @@ impl Renderer {
         sun: f32,
         pulse: f32,
     ) -> Result<bool, JsValue> {
-        let target = match self.surface.get_current_texture() {
-            Ok(frame) => frame,
-            Err(SurfaceError::Lost | SurfaceError::Outdated) => {
-                self.surface.configure(&self.device, &self.config);
+        let mut target = None;
+        let texture = if let Some(output) = &self.readback {
+            if output.pending.get() {
                 return Ok(false);
             }
-            Err(SurfaceError::Timeout) => return Ok(false),
-            Err(e) => return Err(e.to_string().into()),
+            &output.texture
+        } else {
+            let frame = match self.surface.get_current_texture() {
+                Ok(frame) => frame,
+                Err(SurfaceError::Lost | SurfaceError::Outdated) => {
+                    self.surface.configure(&self.device, &self.config);
+                    return Ok(false);
+                }
+                Err(SurfaceError::Timeout) => return Ok(false),
+                Err(e) => return Err(e.to_string().into()),
+            };
+            &target.insert(frame).texture
         };
-        let view = target.texture.create_view(&Default::default());
+        let view = texture.create_view(&Default::default());
         let aspect = self.config.width as f32 / self.config.height as f32;
         let eye = me.camera(quiet);
         let [right, up, forward] = me.axes();
-        let focal = 1.65 * aspect.clamp(0.65, 1.);
+        let focal = Explorer::focal(aspect);
         let r = me.radius();
         let mut frame = [[0f32; 4]; VECTORS];
         frame[0] = eye.extend(focal).to_array();
@@ -203,8 +229,15 @@ impl Renderer {
             pass.set_pipeline(&self.scene);
             pass.draw(0..3, 0..1);
         }
+        if let Some(output) = &self.readback {
+            output.copy(&mut encoder);
+        }
         self.queue.submit([encoder.finish()]);
-        target.present();
+        if let Some(output) = &self.readback {
+            output.present();
+        } else if let Some(frame) = target {
+            frame.present();
+        }
         Ok(true)
     }
 }
