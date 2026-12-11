@@ -3,7 +3,7 @@ name = "sunfold"
 version = "0.1.0"
 license.workspace = true
 edition.workspace = true
-description = "Marble Marcher time trials above the clouds"
+description = "Explore and reshape a sky of ray-marched fractals"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

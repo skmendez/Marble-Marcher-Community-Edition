@@ -24,7 +24,7 @@ and multiplayer experiment remain available separately.
 
 ## Engineering and milestones
 
-1. [ ] Build a continuous Rust simulation with scale-relative collision and
+1. [x] Build a continuous Rust simulation with scale-relative collision and
    camera clearance against the existing marble-csg trees. Verify traversal,
    reshaping, changing size and reaching every core.
 2. [ ] Run the fork's generated WGSL distance and orbit-trap functions and

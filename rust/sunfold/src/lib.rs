@@ -1,20 +1,370 @@
-//! Sunfold. Positions are in course metres (+z forward, +y up).
-mod course;
+//! Sunfold. Freely explore one continuous space at many scales.
 #[cfg(target_arch = "wasm32")]
 mod gpu;
-#[cfg(any(test, target_arch = "wasm32"))]
-mod mesh;
-mod race;
+mod space;
 
-#[test]
-fn validate_shader() {
-    let src = include_str!("sun.wgsl");
-    let shader =
-        naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
-    naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::empty(),
-    )
-    .validate(&shader)
-    .unwrap();
+use glam::{vec3, Vec3};
+use space::{Island, BOUND, CENTRES, COUNT};
+use wasm_bindgen::prelude::*;
+
+const DT: f32 = 1. / 120.;
+const RADIUS: f32 = 0.052;
+const LIMIT: f32 = 21.;
+
+#[wasm_bindgen]
+pub struct Explorer {
+    islands: [Island; COUNT],
+    pos: Vec3,
+    velocity: Vec3,
+    yaw: f32,
+    pitch: f32,
+    scale: f32,
+    phase: bool,
+    awake: u32,
+    remainder: f32,
+}
+
+#[wasm_bindgen]
+impl Explorer {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        let mut me = Self {
+            islands: std::array::from_fn(Island::new),
+            pos: Vec3::ZERO,
+            velocity: Vec3::ZERO,
+            yaw: 0.,
+            pitch: 0.,
+            scale: 0.,
+            phase: false,
+            awake: 0,
+            remainder: 0.,
+        };
+        me.visit(0);
+        me
+    }
+    pub fn visit(&mut self, index: usize) {
+        if index >= COUNT {
+            return;
+        }
+        let (offset, yaw, pitch) = match index {
+            0 => (vec3(1., 2.8, 4.65), -0.18, -0.34),
+            1 => (vec3(-2.6, 2., 4.7), 0.49, -0.31),
+            2 => (vec3(3.9, 1.6, 3.6), -0.84, -0.3),
+            _ => (vec3(0.45, 0.66, 5.25), -0.14, -0.16),
+        };
+        self.pos = CENTRES[index] + offset;
+        self.yaw = yaw;
+        self.look(0., 0.);
+        self.pitch = pitch;
+        self.scale = 0.;
+        self.phase = false;
+        self.halt();
+        self.ensure_clearance();
+    }
+    pub fn halt(&mut self) {
+        self.velocity = Vec3::ZERO;
+        self.remainder = 0.;
+    }
+    pub fn nearest(&self) -> usize {
+        (0..COUNT)
+            .min_by(|&a, &b| {
+                self.pos
+                    .distance_squared(CENTRES[a])
+                    .total_cmp(&self.pos.distance_squared(CENTRES[b]))
+            })
+            .unwrap()
+    }
+    pub fn distance(&self, i: usize) -> f32 {
+        self.pos.distance(CENTRES[i])
+    }
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+    pub fn phased(&self) -> bool {
+        self.phase
+    }
+    pub fn voices(&self) -> u32 {
+        self.awake
+    }
+    pub fn restore_voices(&mut self, mask: u32) {
+        self.awake = mask & ((1 << COUNT) - 1)
+    }
+    pub fn tuning(&self) -> f32 {
+        self.islands[self.nearest()].tune
+    }
+    pub fn tune(&mut self, value: f32) {
+        if value.is_finite() {
+            let i = self.nearest();
+            self.islands[i].reshape(value);
+            self.ensure_clearance();
+        }
+    }
+    pub fn resize(&mut self, delta: f32) {
+        if !delta.is_finite() {
+            return;
+        }
+        let old = self.radius();
+        self.scale = (self.scale + delta).clamp(-5., 1.);
+        self.velocity *= self.radius() / old;
+        self.ensure_clearance();
+    }
+    pub fn toggle_phase(&mut self) -> bool {
+        self.phase = !self.phase;
+        self.ensure_clearance();
+        self.phase
+    }
+    pub fn look(&mut self, dx: f32, dy: f32) {
+        if dx.is_finite() && dy.is_finite() {
+            self.yaw = (self.yaw + dx).rem_euclid(std::f32::consts::TAU);
+            self.pitch = (self.pitch + dy).clamp(-1.56, 1.56);
+        }
+    }
+    /// Direction to an optional target in the camera basis.
+    pub fn bearing(&self, index: usize) -> Vec<f32> {
+        let [right, up, forward] = self.axes();
+        let delta = CENTRES[index] - self.pos;
+        vec![delta.dot(right), delta.dot(up), delta.dot(forward)]
+    }
+    pub fn pose(&self) -> Vec<f32> {
+        let mut out = vec![
+            self.pos.x,
+            self.pos.y,
+            self.pos.z,
+            self.yaw,
+            self.pitch,
+            self.scale,
+            self.phase as u8 as f32,
+        ];
+        out.extend(self.islands.iter().map(|b| b.tune));
+        out
+    }
+    /// A bookmark records geometry as well as coordinates, but never
+    /// rolls back discoveries. Ignore invalid or incompatible saves.
+    pub fn restore(&mut self, v: &[f32]) -> bool {
+        if v.len() != 7 + COUNT || !v.iter().all(|n| n.is_finite()) {
+            return false;
+        }
+        let p = Vec3::from_slice(v);
+        if p.length() > LIMIT + 0.001 {
+            return false;
+        }
+        self.halt();
+        self.pos = p;
+        self.yaw = v[3];
+        self.pitch = v[4];
+        self.look(0., 0.);
+        self.scale = v[5].clamp(-5., 1.);
+        self.phase = v[6] > 0.;
+        for (island, &value) in self.islands.iter_mut().zip(&v[7..]) {
+            island.reshape(value);
+        }
+        self.ensure_clearance();
+        true
+    }
+
+    pub fn advance(&mut self, seconds: f32, side: f32, lift: f32, thrust: f32, fast: bool) -> bool {
+        let [right, up, forward] = self.axes();
+        let wish = (right * side + up * lift + forward * thrust).clamp_length_max(1.);
+        if !wish.is_finite() || !seconds.is_finite() {
+            return false;
+        }
+        let old = self.pos;
+        self.remainder += seconds.clamp(0., 0.2);
+        while self.remainder >= DT {
+            self.remainder -= DT;
+            if self.velocity == Vec3::ZERO && wish == Vec3::ZERO {
+                self.remainder = 0.;
+                break;
+            }
+            self.step(wish, fast);
+        }
+        let i = self.nearest();
+        if self.distance(i) < 0.72 {
+            self.awake |= 1 << i;
+        }
+        old != self.pos
+    }
+}
+
+impl Default for Explorer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Explorer {
+    fn radius(&self) -> f32 {
+        RADIUS * self.scale.exp2()
+    }
+    fn axes(&self) -> [Vec3; 3] {
+        let (s, c) = self.yaw.sin_cos();
+        let (a, b) = self.pitch.sin_cos();
+        let forward = vec3(s * b, a, -c * b);
+        let right = vec3(c, 0., s);
+        [right, right.cross(forward), forward]
+    }
+    fn sync_phase(&mut self) {
+        let radius = if self.phase { self.radius() * 11. } else { 0. };
+        for island in &mut self.islands {
+            island.phase(self.pos, radius);
+        }
+    }
+    fn ensure_clearance(&mut self) {
+        self.sync_phase();
+        if !self.phase && self.clearance(self.pos) < self.radius() {
+            self.phase = true;
+            self.sync_phase();
+        }
+    }
+    fn clearance(&self, p: Vec3) -> f32 {
+        let mut d = 100.;
+        for island in &self.islands {
+            let bound = p.distance(CENTRES[island.index]) - BOUND;
+            if bound < d {
+                d = if bound > 1. { bound } else { island.de(p) };
+            }
+        }
+        d
+    }
+    fn step(&mut self, wish: Vec3, fast: bool) {
+        let radius = self.radius();
+        let dist = self.clearance(self.pos);
+        let speed = (radius * 18. + (dist - radius).clamp(0., 3.) * 0.94).min(radius * 70.);
+        let target = wish * speed * if fast { 2.8 } else { 1. };
+        self.velocity = self
+            .velocity
+            .lerp(target, if wish == Vec3::ZERO { 0.17 } else { 0.09 });
+        if self.velocity.length_squared() < radius * radius * 0.0001 {
+            self.velocity = Vec3::ZERO;
+        }
+        // Split a fast glide into conservative steps. At contact remove the
+        // inward component and slide along the local distance gradient.
+        let mut travel = self.velocity * DT;
+        for _ in 0..5 {
+            let len = travel.length();
+            if len < 1e-8 {
+                break;
+            }
+            let amount = if self.phase {
+                len
+            } else {
+                len.min(radius * 0.5)
+            };
+            let mut next = (self.pos + travel * (amount / len)).clamp_length_max(LIMIT);
+            travel *= 1. - amount / len;
+            if !self.phase {
+                let d = self.clearance(next);
+                if d < radius {
+                    let sample = |v: Vec3| self.clearance(next + v) - self.clearance(next - v);
+                    let h = radius * 0.06;
+                    let n = vec3(
+                        sample(Vec3::X * h),
+                        sample(Vec3::Y * h),
+                        sample(Vec3::Z * h),
+                    )
+                    .normalize_or_zero();
+                    self.velocity -= n * self.velocity.dot(n).min(0.);
+                    next += n * (radius * 1.005 - d);
+                    if self.clearance(next) < radius || next.length() > LIMIT {
+                        break;
+                    }
+                }
+            }
+            self.pos = next;
+        }
+        if self.phase {
+            self.sync_phase();
+        }
+    }
+    // Keep the eye on this side of even a thin folded wall.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    fn camera(&self, first_person: bool) -> Vec3 {
+        if first_person {
+            return self.pos;
+        }
+        let [_, up, fwd] = self.axes();
+        let away = (up * 0.24 - fwd).normalize();
+        let r = self.radius();
+        let mut t: f32 = 0.;
+        for _ in 0..20 {
+            let d = self.clearance(self.pos + away * t) - r * 0.24;
+            if d < r * 0.01 {
+                break;
+            }
+            t = (t + d).min(r * 7.8);
+            if t >= r * 7.8 {
+                break;
+            }
+        }
+        self.pos + away * t
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn each_pole_is_an_open_route_to_a_voice() {
+        let mut me = Explorer::new();
+        for (i, c) in CENTRES.iter().enumerate() {
+            me.visit(i);
+            assert!(!me.phased());
+            me.pos = *c + Vec3::Z * 5.;
+            me.pitch = 0.;
+            me.yaw = 0.;
+            for _ in 0..800 {
+                me.advance(DT, 0., 0., 1., false);
+                if me.voices() & (1 << i) != 0 {
+                    break;
+                }
+            }
+            assert!(me.distance(i) < 0.72, "island {i}");
+        }
+        assert_eq!(me.voices(), 15);
+    }
+    #[test]
+    fn phase_opens_a_real_cavity_and_will_not_close_on_the_player() {
+        let mut me = Explorer::new();
+        let p = (-400..=400)
+            .map(|k| vec3(0.681, k as f32 * 0.01, 2.528))
+            .find(|&p| me.clearance(p) < 0.)
+            .unwrap();
+        me.pos = p;
+        assert!(me.toggle_phase());
+        assert!((me.clearance(p) - 11. * me.radius()).abs() < 1e-5);
+        assert!(me.toggle_phase());
+        me.resize(-4.);
+        assert!(me.clearance(me.camera(false)) > 0.);
+        me.pos = Vec3::ZERO;
+        assert!(!me.toggle_phase());
+    }
+    #[test]
+    fn flight_and_camera_respect_folded_walls() {
+        let mut me = Explorer::new();
+        for i in 0..COUNT {
+            me.visit(i);
+            for tick in 0..480 {
+                me.look(0.002, 0.);
+                me.advance(DT * 2., if tick > 120 { 0.3 } else { 0. }, 0., 1., true);
+                assert!(me.clearance(me.pos) >= me.radius());
+                assert!(me.clearance(me.camera(false)) > 0.);
+                assert!(me.pos.is_finite());
+            }
+        }
+    }
+    #[test]
+    fn bookmarks_preserve_the_geometry_and_never_erase_progress() {
+        let mut me = Explorer::new();
+        me.tune(-0.7);
+        me.resize(-3.);
+        me.toggle_phase();
+        let v = me.pose();
+        me.visit(2);
+        me.restore_voices(7);
+        me.tune(0.52);
+        assert!(me.restore(&v));
+        assert_eq!(me.pose(), v);
+        assert_eq!(me.voices(), 7);
+        assert!(!me.restore(&[f32::NAN; 11]));
+        assert!(!me.restore(&[]));
+    }
 }
