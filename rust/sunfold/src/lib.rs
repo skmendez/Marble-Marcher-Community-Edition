@@ -11,6 +11,7 @@ use wasm_bindgen::prelude::*;
 
 const DT: f32 = 1. / 120.;
 const RADIUS: f32 = 0.052;
+const LENS: f32 = 15.;
 const LIMIT: f32 = 21.;
 
 #[wasm_bindgen]
@@ -236,7 +237,7 @@ impl Explorer {
         [right, right.cross(forward), forward]
     }
     fn sync_phase(&mut self) {
-        let radius = if self.phase { self.radius() * 11. } else { 0. };
+        let radius = if self.phase { self.radius() * LENS } else { 0. };
         for island in &mut self.islands {
             island.phase(self.pos, radius);
         }
@@ -327,8 +328,8 @@ impl Explorer {
             if d < r * 0.01 {
                 break;
             }
-            t = (t + d).min(r * 10.6);
-            if t >= r * 10.6 {
+            t = (t + d).min(r * (LENS - 0.4));
+            if t >= r * (LENS - 0.4) {
                 break;
             }
         }
@@ -368,7 +369,7 @@ mod tests {
             .unwrap();
         me.pos = p;
         assert!(me.toggle_phase());
-        assert!((me.clearance(p) - 11. * me.radius()).abs() < 1e-5);
+        assert!((me.clearance(p) - LENS * me.radius()).abs() < 1e-5);
         assert!(me.toggle_phase());
         me.resize(-4.);
         assert!(me.clearance(me.camera(false)) > 0.);

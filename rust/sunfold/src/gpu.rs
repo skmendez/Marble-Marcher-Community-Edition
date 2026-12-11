@@ -172,7 +172,7 @@ impl Renderer {
         frame[5] = [
             sun,
             pulse,
-            if me.phase { 11. * r } else { 0. },
+            if me.phase { crate::LENS * r } else { 0. },
             me.awake as f32,
         ];
         for (i, island) in me.islands.iter().enumerate() {

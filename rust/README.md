@@ -49,7 +49,8 @@ destination directory to the script to override it. Use a secure browser
 context with WebGPU. On latch, the tailnet HTTP origin can be started with
 `python3 scripts/serve_sunfold.py "${CARGO_TARGET_DIR:-target}/sunfold-site"`.
 It binds only to `100.73.6.61:5185` and accepts the address, `latch` and
-`latch.tail68850f.ts.net`. HTTPS termination is separate. An insecure page
+`latch.tail68850f.ts.net`. The tailnet HTTPS proxy serves
+[the playable preview](https://latch.tail68850f.ts.net:8445/). An insecure page
 or unsupported browser shows a gallery of in-game captures.
 
 For an optional portrait browser test, use Node with `playwright-core`

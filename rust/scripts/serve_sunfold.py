@@ -7,6 +7,7 @@ from pathlib import Path
 BIND = ("100.73.6.61", 5185)
 HOSTS = {"latch", "latch.tail68850f.ts.net", BIND[0]}
 ALLOWED = HOSTS | {f"{host}:{BIND[1]}" for host in HOSTS}
+ALLOWED.update({"latch:8445", "latch.tail68850f.ts.net:8445"})
 FILES = {"index.html", "sun.svg", "style.css", "game.js", "sound.js",
          "sunfold.js", "sunfold_bg.wasm", "choir.jpg", "bloom.jpg",
          "glacier.jpg", "amber.jpg"}

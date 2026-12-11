@@ -6,7 +6,7 @@ const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']
 const photos = ['choir.jpg', 'bloom.jpg', 'glacier.jpg', 'amber.jpg']
 const canvas = $('world')
 const choir = new Choir()
-const homeSun = -2.85
+const homeSun = -1.86
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
 const down = new Set()
 const fingers = new Map()

@@ -24,10 +24,10 @@ struct Screen {
     return Screen(vec4f(p,0.,1.),p);
 }
 
-const moss=array<vec3f,4>(vec3f(.015,.125,.12),vec3f(.21,.09,.18),vec3f(.075,.105,.28),vec3f(.28,.071,.04));
-const stone=array<vec3f,4>(vec3f(.74,.49,.25),vec3f(.85,.37,.22),vec3f(.36,.77,.94),vec3f(.94,.58,.33));
-const fire=array<vec3f,4>(vec3f(1.,.43,.074),vec3f(.98,.19,.28),vec3f(.10,.82,1.),vec3f(1.,.74,.22));
-const gold=vec3f(1.,.63,.24);
+// Two layers of pigment and the colour of the underlying material.
+const moss=array<vec3f,4>(vec3f(.035,.154,.145),vec3f(.161,.059,.067),vec3f(.054,.11,.14),vec3f(.20,.052,.025));
+const stone=array<vec3f,4>(vec3f(.61,.55,.34),vec3f(.77,.428,.208),vec3f(.44,.67,.67),vec3f(.80,.51,.24));
+const fire=array<vec3f,4>(vec3f(1.,.51,.19),vec3f(.89,.38,.17),vec3f(.27,.75,.76),vec3f(1.,.69,.27));
 
 fn hash(q:vec2f)->f32{
     var t=fract(q.xyx*vec3f(.1031,.103,.0973));
@@ -41,56 +41,16 @@ fn noise(q:vec2f)->f32{
     return mix(mix(hash(p),hash(p+vec2f(1,0)),s.x),
                mix(hash(p+vec2f(0,1)),hash(p+1.),s.x),s.y);
 }
-fn dust(p:vec2f)->f32{
-    return .55*noise(p)+.25*noise(p*2.35)+.14*noise(p*5.6)+.06*noise(p*14.);
-}
-fn stars(q:vec2f)->f32{
-    let seed=hash(floor(q));
-    let offset=fract(vec2f(5.43,9.97)*seed);
-    let p=fract(q)-.18-.64*offset;
-    return step(.84,seed)*(.05+.95*pow(seed,18.))*exp(-130.*dot(p,p));
-}
-
+// Skylight and aerial perspective share a horizon. A broad source
+// warms the air toward the light even when the surface is in shadow.
 fn sky(rd:vec3f,sun:vec3f)->vec3f{
     let h=rd.y;
-    let rise=smoothstep(-.3,.25,sun.y);
-    let peach=mix(vec3f(.21,.076,.25),vec3f(.95,.44,.20),rise);
-    let horizon=exp(-abs(h)*4.1);
-    var c=mix(vec3f(.008,.025,.089),vec3f(.037,.23,.32),rise*horizon+.21);
-    c=mix(c,peach,horizon*horizon);
-    let q=rd.xy+rd.z*vec2f(.43,.14)+vec2f(.77,.48);
-    let neb=dust(q*vec2f(2.4,6.1)+dust(q*2.4+.34)*1.3);
-    let band=exp(-abs(h-.45*rd.x-.33)*4.);
-    c+=mix(vec3f(.08,.47,.52),vec3f(.36,.12,.37),neb)*neb*neb*band;
-    c+=vec3f(1.,.91,.73)*(stars(q*90.)+stars(q*210.)*.61+stars(q*36.)*.4)*(1.-horizon);
-    let glint=length(rd-sun);
-    c+=vec3f(1.,.49,.18)*(.078/(.035+glint*glint)+1.2*exp(-glint*14.));
-    c+=vec3f(8.,6.,3.)*(1.-smoothstep(.043,.047,glint));
-    // A distant moon and a narrow dust ring, fixed in world space.
-    let axis=normalize(vec3f(.36,.28,-1.));
-    let x=normalize(cross(axis,vec3f(-.22,1.,.09)));
-    let st=vec2f(dot(rd,x),dot(rd,cross(x,axis)));
-    let radius=.155;
-    let r=length(st);
-    if dot(rd,axis)>0. {
-        let orbit=length(st*vec2f(1.,6.2));
-        let halo=exp(-abs(r-radius)*90.);
-        let z=sqrt(max(0.,radius*radius-r*r));
-        let lit=max(0.,dot(vec3f(st,z)/radius,normalize(vec3f(-.96,.28,-.48))));
-        let moon=vec3f(.021,.055,.11)+peach*(lit*.87+.28*halo);
-        c=mix(c,moon,1.-smoothstep(radius-.001,radius+.001,r));
-        c+=peach*halo*.33;
-        if r>radius || st.y<0. {
-            c+=peach*(smoothstep(.205,.217,orbit)-smoothstep(.254,.265,orbit))*(.2+.22*noise(st*130.));
-            c+=gold*.33*exp(-abs(orbit-.284)*440.);
-        }
-    }
-    if h<.18 {
-        let cloud=dust(rd.xz/(abs(h)+.07)*vec2f(2.4,4.));
-        c=mix(c,peach+vec3f(.33,.31,.3),smoothstep(.46,.79,cloud)*(1.-smoothstep(.08,.18,h))*exp(-abs(h+.12)*6.)*.56);
-        c=mix(c,vec3f(.008,.029,.056),smoothstep(.14,.83,-h));
-    }
-    return c;
+    let light=.5+.5*dot(rd,sun);
+    let mist=vec3f(.92,.86,.72)*(.57+.57*light);
+    let high=vec3f(.11,.246,.34)*(.73+.59*light);
+    let low=vec3f(.09,.165,.175);
+    let gradient=mix(mist,select(low,high,h>0.),1.-exp(-abs(h)*2.46));
+    return gradient+vec3f(.46,.29,.12)*pow(light,7.);
 }
 
 fn normal(p:vec3f,h:f32)->vec3f{
@@ -123,10 +83,10 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     let orbit=col_scene(vec4f(p,1.)).xyz;
     params[5].x=count;
     let pigment=dot(orbit,vec3f(.7,.47,.58));
-    let vein=.5+.5*cos(pigment*6.+.73*p.y);
-    let ridge=pow(vein,14.);
-    let mineral=smoothstep(.15,.83,vein);
-    let base=mix(moss[k],stone[k],min(.96,mineral*.77+.2*abs(n.y)));
+    let grain=noise(p.xz*12.+p.y*6.);
+    let vein=.5+.5*cos(pigment*5.87+.73*p.y+.3*grain);
+    let mineral=smoothstep(.04,.96,vein);
+    let base=mix(moss[k],stone[k],.105+.73*mineral+.125*abs(n.y))*(.92+.12*grain);
     let lamp=f.pearl.xyz-f.worlds[k].sphere.xyz-p;
     let dist=length(lamp);
     let fixed=params[9].x;
@@ -155,39 +115,46 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     }
 
     // Occlusion at three physical scales plus the local convergence rate.
-    let a=max(.008,4.*h);
+    let a=max(.006,4.*h);
     let occ=clamp(.39*map(p+n*a)/a+.33*map(p+n*a*4.)/(4.*a)+.28*map(p+n*a*16.)/(16.*a),0.,1.);
-    let ao=pow(.14+.86*occ,1.8)*exp(-.009*steps);
+    let ao=pow(.08+.92*occ,1.9)*exp(-.009*steps);
     let facing=max(0.,dot(n,sun));
     var shadow=0.;
     if facing>.001 {shadow=visibility(p,n,sun,h);}
-    let skyLight=vec3f(.26,.55,.72)*(.25+.75*max(0.,n.y));
-    let warm=vec3f(1.,.72,.46)*1.28*max(.16,sun.y+.51);
-    let diffuse=(skyLight+vec3f(.16,.095,.15))*ao+warm*facing*shadow*(.42+.58*ao);
-    let point=fire[k]*(.5+.5*dot(n,-p/max(.0001,polyp)))*.56/(.33+polyp*polyp);
-    let pearlLight=vec3f(.32,.89,1.)*min(1.7,30.*f.pearl.w*f.pearl.w/max(.00001,dist*dist))*max(.08,dot(n,lamp/max(.0001,dist)));
-    var c=albedo*(diffuse+point+pearlLight);
+    let r=f.pearl.w;
+    // The marble casts a soft shadow. At small scales it grounds the
+    // marble and shows clearances that would otherwise be hard to judge.
+    let along=max(0.,dot(lamp,sun));
+    let across=length(lamp-sun*along);
+    let penumbra=.135*along+h;
+    let shade=smoothstep(r-penumbra,r+penumbra,across);
+    shadow*=mix(1.,shade,smoothstep(.01,.5,r/penumbra));
+    let hemi=mix(vec3f(.24,.158,.115),vec3f(.42,.56,.73),n.y*.5+.5);
+    let warm=vec3f(1.,.82,.61)*1.46;
+    let contact=1.-.73*r*r/max(.000001,dist*dist);
+    let diffuse=(hemi*ao+warm*facing*shadow*(.47+.53*ao))*contact;
+    let point=fire[k]*(.5+.5*dot(n,-p/max(.0001,polyp)))*.21/(.33+polyp*polyp);
+    let reflected=vec3f(.72,.79,.78)*min(.86,15.*r*r/max(.00001,dist*dist))*max(.08,dot(n,lamp/max(.0001,dist)));
+    var c=albedo*(diffuse+point+reflected+.052);
     let fres=pow(1.-clamp(dot(n,-rd),0.,1.),3.);
     let gloss=pow(max(0.,dot(reflect(rd,n),sun)),28.);
-    c+=warm*shadow*gloss*.43+vec3f(.15,.4,.49)*ao*fres;
-    c+=fire[k]*ridge*ridge*(.017+max(0.,1.-ao)*.08);
-    c+=seam*vec3f(.11,.64,.74)*(.11+.42*contour);
-    let haze=1.-exp(-.022*t-.0017*t*t);
-    let fog=mix(vec3f(.10,.27,.39),vec3f(.8,.41,.27),pow(max(0.,dot(rd,sun)),6.));
-    return mix(c,fog,haze);
+    c+=warm*shadow*gloss*.10+hemi*ao*fres*.086;
+    c+=seam*vec3f(.86,.87,.7)*(.05+.22*contour);
+    let haze=1.-exp(-.021*t-.0036*t*t);
+    return mix(c,sky(rd,sun),haze);
 }
 fn ball(rd:vec3f,n:vec3f,sun:vec3f)->vec3f{
+    // Glazed stone, with an inlaid line that makes turning in space legible.
     let r=reflect(rd,n);
     let edge=1.-clamp(dot(n,-rd),0.,1.);
-    let halo=vec3f(.14,.89,1.);
-    let line=pow(max(0.,1.-abs(n.y+.18*n.z+.08*n.x)*10.),2.);
-    var c=mix(vec3f(.007,.03,.071),vec3f(.15,.6,.75),smoothstep(.02,.85,r.y));
-    c+=sky(r,sun)*vec3f(.09,.32,.45);
     let latitude=abs(n.y+.18*n.z+.08*n.x);
-    c+=gold*(line*2.3+.68*exp(-abs(latitude-.14)*120.))+halo*pow(edge,2.4)*1.32;
-    c+=vec3f(.3,.95,.95)*pow(max(0.,dot(n,-rd)),9.)*.21;
-    c+=vec3f(3.)*pow(max(0.,dot(r,normalize(vec3f(-.5,.7,.5)))),65.);
-    return c+gold*3.*pow(max(0.,dot(r,sun)),14.);
+    let inlay=1.-smoothstep(.025,.056,latitude);
+    let band=noise((n.xy+.1*n.z)*3.6);
+    let glaze=mix(vec3f(.016,.052,.059),vec3f(.038,.145,.162),band);
+    let pigment=mix(glaze,vec3f(.84,.57,.23),inlay);
+    let key=.48+max(0.,dot(n,sun));
+    let gleam=pow(max(0.,dot(r,sun)),126.);
+    return pigment*key+sky(r,sun)*(.095+.59*pow(edge,3.))+vec3f(2.4,2.,1.5)*gleam;
 }
 fn film(c:vec3f)->vec3f{
     let x=max(c*.74,vec3f(0.));
@@ -198,7 +165,7 @@ fn film(c:vec3f)->vec3f{
     let uv=in.uv;
     let ro=f.eye.xyz;
     let rd=normalize(f.forward.xyz*f.eye.w+f.right.xyz*(uv.x*f.right.w)+f.up.xyz*uv.y);
-    let sun=normalize(vec3f(sin(f.light.x),.39+.32*sin(f.light.x*1.6),-cos(f.light.x)));
+    let sun=normalize(vec3f(sin(f.light.x),.6+.34*sin(f.light.x),-cos(f.light.x)));
     let full=f.forward.w>.5;
     let angle=f.up.w*select(.98,.56,full);
     var nearest=MAX_DIST;
@@ -236,15 +203,10 @@ fn film(c:vec3f)->vec3f{
         if t<0. || t>nearest+.08 {continue;}
         let d=length(to-t*rd);
         let lit=(u32(f.light.w)&(1u<<i))!=0u;
-        let color=select(fire[i],vec3f(.21,.88,1.),lit);
-        result+=color*(.015/(.003+d*d)+exp(-abs(d-.23)*180.)*.81);
-        result+=vec3f(2.)*(1.-smoothstep(.089,.105,d));
+        let color=select(fire[i],vec3f(.25,.68,.57),lit);
+        result+=color*(.002/(.002+d*d)+exp(-abs(d-.18)*240.)*.28);
+        result+=vec3f(.93,.85,.67)*(1.-smoothstep(.072,.083,d));
+        result+=color*f.light.y*exp(-abs(d-.18-(1.-f.light.y)*.65)*86.);
     }
-    if f.pearl.w>0. {
-        let to=f.pearl.xyz-ro;
-        let d=length(to-dot(rd,to)*rd)/f.pearl.w;
-        result+=vec3f(.13,.66,1.)*.145*exp(-abs(d-1.)*3.);
-        result+=vec3f(.49,.8,1.)*f.light.y*exp(-abs(d-1.-(1.-f.light.y)*3.)*13.);
-    }
-    return vec4f(film(result*(1.-.14*dot(uv,uv)))+(hash(in.clip.xy)-.5)*.008,1.);
+    return vec4f(film(result*(1.-.042*dot(uv,uv)))+(hash(in.clip.xy)-.5)*.018,1.);
 }
