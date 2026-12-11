@@ -16,6 +16,13 @@ const FALL: u32 = 32;
 const RETURN: u32 = 64;
 const FINISH: u32 = 128;
 
+// A ghost is a sampled trajectory, never part of collision or scoring.
+// 20 Hz, centimetres, capped at 2 min so repeated falls can't grow a save
+// indefinitely. Even the last course is short enough for signed 16-bit z.
+const EVERY: u32 = 6;
+const MAX_TRACE: usize = 3 * 20 * 120;
+const CM: f32 = 100.;
+
 #[wasm_bindgen]
 pub struct Race {
     pub(crate) track: Track,
@@ -35,6 +42,8 @@ pub struct Race {
     pub(crate) respawn: f32,
     falls: u32,
     finished: bool,
+    trace: Vec<i16>,
+    rival: Vec<i16>,
 }
 
 #[wasm_bindgen]
@@ -61,6 +70,22 @@ impl Race {
             respawn: 0.,
             falls: 0,
             finished: false,
+            trace: vec![0, (RADIUS * CM) as i16, (START * CM) as i16],
+            rival: Vec::new(),
+        }
+    }
+
+    pub fn trace(&self) -> Vec<i16> {
+        if self.trace.len() == MAX_TRACE {
+            Vec::new()
+        } else {
+            self.trace.clone()
+        }
+    }
+
+    pub fn race_against(&mut self, data: &[i16]) {
+        if data.len() <= MAX_TRACE && data.len() % 3 == 0 {
+            self.rival = data.to_vec();
         }
     }
 
@@ -88,6 +113,17 @@ impl Race {
     pub fn airborne(&self) -> bool {
         self.grace <= 0. && self.pos.y > RADIUS
     }
+    /// Show the takeoff cue only on the approach, never over a landing.
+    pub fn takeoff(&self) -> bool {
+        if self.grace == 0. || self.respawn > 0. {
+            return false;
+        }
+        let z = self.pos.z.floor() as i32;
+        (z..=z + 3).any(|row| self.track.jump_lip(row))
+    }
+    pub fn course_index(&self) -> usize {
+        self.index
+    }
     pub fn boost(&self) -> f32 {
         self.turbo
     }
@@ -112,12 +148,35 @@ impl Race {
         while self.leftover >= DT && !self.finished {
             self.leftover -= DT;
             events |= self.step(steer.clamp(-1., 1.));
+            if self.ticks % EVERY == 0 && self.trace.len() < MAX_TRACE {
+                self.trace.extend(
+                    (self.pos * CM)
+                        .round()
+                        .as_ivec3()
+                        .to_array()
+                        .map(|n| n as i16),
+                );
+            }
         }
         events
     }
 }
 
 impl Race {
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn ghost(&self) -> Option<Vec3> {
+        let start = 3 * (self.ticks / EVERY) as usize;
+        let points = self.rival.get(start..start + 6)?;
+        let point = |p: &[i16]| vec3(p[0] as f32, p[1] as f32, p[2] as f32) / CM;
+        let a = point(points);
+        let b = point(&points[3..]);
+        // Never draw a streak back to the checkpoint on respawn.
+        if a.distance_squared(b) > 4. {
+            return None;
+        }
+        Some(a.lerp(b, (self.ticks % EVERY) as f32 / EVERY as f32))
+    }
+
     fn step(&mut self, steer: f32) -> u32 {
         self.ticks += 1;
         self.pulse = (self.pulse - DT * 2.8).max(0.);
@@ -216,6 +275,45 @@ impl Race {
 mod tests {
     use super::*;
     use crate::course::{sponge, COURSES};
+
+    #[test]
+    fn ghosts_are_synchronized_and_noninteractive() {
+        let mut a = Race::new(0);
+        let mut b = Race::new(0);
+        for tick in 0..180 {
+            a.advance(DT, 0., tick == 30);
+        }
+        b.race_against(&a.trace());
+        for tick in 0..180 {
+            b.advance(DT, 0., tick == 30);
+            if tick < 179 {
+                assert!(b.ghost().unwrap().distance(b.pos) < 0.12);
+            }
+        }
+        assert_eq!(b.pos, a.pos);
+        assert_eq!(b.collected(), a.collected());
+        assert_eq!(b.ghost(), None);
+    }
+
+    #[test]
+    fn approach_cue_and_coyote_jump_clear_the_first_gap() {
+        let mut r = Race::new(1);
+        assert!(!r.takeoff());
+        while r.pos.z < 28. {
+            r.advance(DT, 0., false);
+        }
+        assert!(r.takeoff());
+        while r.pos.z < 30.3 {
+            r.advance(DT, 0., false);
+        }
+        assert_eq!(r.advance(DT, 0., true) & JUMP, JUMP);
+        assert!(!r.takeoff());
+        while r.pos.z < 39. {
+            r.advance(DT, 0., false);
+        }
+        assert_eq!(r.falls, 0);
+        assert_eq!(r.pos.y, RADIUS);
+    }
 
     #[test]
     fn folds_are_aligned() {

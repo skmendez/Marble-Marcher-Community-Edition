@@ -107,7 +107,14 @@ struct Pixel {
         p.z+=id.y*(.29*sin(id.y*10.-f.eye.w*3.+p.x)-.48);
         p.x+=id.y*(.28*sin(id.y*5.-f.eye.w*2.)+.48);
     }
-    let v=p-f.eye.xyz;
+    // Bend course space gently around the local tangent. Keep the physics
+    // and road inlay coordinates in metres along the track. Zero slope at
+    // the marble, then stronger banks in the later trials.
+    let meters=clamp(p.z-f.ball.z,0.,90.);
+    let bend=sin(f.ball.z*.049+f.state.x*1.7);
+    let sweep=meters*meters/(meters+32.);
+    let offset=sweep*(.23+f.state.x*.036)*bend*(1.-f.state.z);
+    let v=p+vec3f(offset,-sweep*.052,0.)-f.eye.xyz;
     let cs=cos(f.lens.z);
     let sn=sin(f.lens.z);
     let z=v.z*cs-v.y*sn;
@@ -161,7 +168,7 @@ fn enamel(n:vec3f,v:vec3f,stripe:f32)->vec3f {
     c+=vec3f(1.,.58,.22)*pow(edge,2.4)*1.4;
     c+=vec3f(.96,.98,1.)*pow(max(0.,dot(r,normalize(vec3f(-.5,.76,-.55)))),32.)*1.6;
     c+=vec3f(.52,.92,1.)*pow(max(0.,dot(r,vec3f(.8,.6,0.))),18.)*.64;
-    c+=f.ball.w*brass*pow(edge,1.5);
+    c+=f.ball.w*brass*pow(edge,1.5)+mint*f.state.w*edge;
     return c;
 }
 @fragment fn world_fragment(in:Pixel)->@location(0) vec4f {
@@ -198,6 +205,7 @@ fn enamel(n:vec3f,v:vec3f,stripe:f32)->vec3f {
             c=mix(vec3f(.73,.05,.1),flame,.62+.35*sin(in.id.y*10.-f.eye.w*3.+p.x));
             c=mix(c,brass,step(.92,in.id.y));
         }
+        case 12u: { c=mint; }
         case 10u: { c=mix(vec3f(.48,.032,.17),vec3f(1.,.38,.21),lambert); }
         default: { c=vec3f(1.,.98,.77); }
     }

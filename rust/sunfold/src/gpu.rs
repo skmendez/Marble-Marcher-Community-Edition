@@ -191,7 +191,7 @@ impl Renderer {
         self.surface.configure(&self.device, &self.config);
         self.depth = depth_target(&self.device, &self.config);
     }
-    pub fn draw(&mut self, race: &Race, time: f32, menu: f32) -> Result<(), JsValue> {
+    pub fn draw(&mut self, race: &Race, time: f32, menu: f32) -> Result<bool, JsValue> {
         if self.level != race.index {
             (self.world, self.starts) = bake(&self.device, race);
             self.level = race.index;
@@ -200,9 +200,9 @@ impl Renderer {
             Ok(frame) => frame,
             Err(SurfaceError::Lost | SurfaceError::Outdated) => {
                 self.surface.configure(&self.device, &self.config);
-                return Ok(());
+                return Ok(false);
             }
-            Err(SurfaceError::Timeout) => return Ok(()),
+            Err(SurfaceError::Timeout) => return Ok(false),
             Err(e) => return Err(e.to_string().into()),
         };
         let view = target.texture.create_view(&Default::default());
@@ -273,6 +273,6 @@ impl Renderer {
         }
         self.queue.submit([encoder.finish()]);
         target.present();
-        Ok(())
+        Ok(true)
     }
 }

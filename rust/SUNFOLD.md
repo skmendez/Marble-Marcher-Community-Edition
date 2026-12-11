@@ -27,7 +27,7 @@ the main event. The requested preview is the browser game.
 * Finish to unlock the next course. Earn independent marks for finishing,
   collecting every shard and beating par. Show a personal best, route back
   to course select, and a reason to run again. Remember progress locally.
-  Score the ride with synthesized notes, impacts and wind, with a mute option.
+  Score the ride with a synthesized arpeggio and impacts, with a mute option.
 
 ## Engineering
 
@@ -63,3 +63,21 @@ Test real runs through the same simulation the player uses, including failure
 and recovery. Compare transfer size and frame cadence with the original on
 the same browser backend. Report software-renderer limitations separately
 from observations. Only bind the preview to 100.73.6.61 on port 5185.
+
+## Playtest changes
+
+* Input and collision run at 120 Hz. The six steering tests use 60 Hz
+  input. A separate portrait Chromium run cleared First Light in 16.32 s,
+  collected all five shards, reloaded into Cloudbreak and recovered from
+  a missed jump. A short “Jump now” cue now matches the orange lip. Fingers
+  can stay on the steering surface while another thumb jumps.
+* The cyan rival on replay follows the local personal best. Store three
+  centimetre coordinates at 20 Hz and interpolate between samples. Omit
+  teleport segments, overlapping rivals and traces over two minutes.
+* A smooth bend in the distance uses the same forward coordinate as the
+  grid. It has zero displacement and slope under the marble. The effect is
+  strongest on the later trials. Contact remains in straight course space.
+* The browser build throttles the title scene, freezes rendering on pause
+  and scales resolution with sustained frame time. A trial using a GPU
+  completion callback was removed after browser testing exposed an
+  unimplemented function in wgpu 24.

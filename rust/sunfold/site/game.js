@@ -9,7 +9,7 @@ const labels = new Map()
 const two = n => String(n).padStart(2, '0')
 const seconds = t => t.toFixed(2) + ' s'
 let gpu, run, course, records, muted, view = 'boot'
-let last = 0, clock = 0, menu = 1, ready = 0, noticeUntil = 0
+let lastDraw = 0, last = 0, clock = 0, menu = 1, ready = 0, noticeUntil = 0
 let drag, jump, scale = 1, slow = 0, fast = 0
 const keys = new Set()
 
@@ -23,7 +23,9 @@ function load() {
   try { data = JSON.parse(localStorage.getItem(key)) } catch {}
   records = Array.from({length:course_count()}, (_,i) => {
     const record = data?.courses?.[i]
-    return {best: Number.isFinite(record?.best) ? record.best : 0, marks:record?.marks & 7}
+    const trace = record?.trace
+    return {best: Number.isFinite(record?.best) ? record.best : 0, marks:record?.marks & 7,
+      trace: Array.isArray(trace) && trace.length<=7200 ? trace : []}
   })
   muted = data?.muted === true
   const next = records.findIndex(r=>!r.best)
@@ -84,6 +86,7 @@ function start() {
   enable(!muted)
   run.free()
   run = new Race(course)
+  run.race_against(new Int16Array(records[course].trace))
   ready = .88
   last = performance.now()
   label('#where',two(course+1)+' · '+course_name(course))
@@ -105,7 +108,10 @@ function resume() {
 function finish() {
   const time = run.seconds(), record = records[course], marks = run.marks()
   const best = !record.best || time<record.best
-  if (best) record.best = time
+  if (best) {
+    record.best = time
+    record.trace = Array.from(run.trace())
+  }
   record.marks |= marks
   save()
   const final = course === records.length-1
@@ -144,9 +150,11 @@ function updateHUD() {
     'Take the outside line',
     'Chain your landings'
   ]
-  let tip = t<3.6 ? tips[course] : ''
+  let tip = t<3.6 ? (records[course].trace.length ? 'Beat your cyan ghost' : tips[course]) : ''
   if (course===0 && run.progress()>.48 && run.progress()<.67) tip='Pick a side at the fork'
   if (course===1 && t>=4 && t<6.9) tip='Jump again in the air to dive'
+  if (run.takeoff()) tip='Jump now'
+  $('#tip').classList.toggle('urgent',run.takeoff())
   label('#tip',tip)
 }
 function race(dt) {
@@ -233,6 +241,7 @@ function resize() {
     canvas.width=w
     canvas.height=h
     gpu?.resize(w,h)
+    lastDraw = 0
   }
   instructions()
 }
@@ -252,12 +261,19 @@ function frame(now) {
   const title = view==='home' || view==='map'
   const move = dt*2.15
   menu = Math.max(0,Math.min(1,menu+(title?move:-move)))
-  if (view==='running') {
-    race(dt)
-    adapt(dt)
+  if (view==='running') race(dt)
+  // Static pause screen. Let slower ambient movement tick at 30 Hz.
+  const playing = view==='running'
+  if (playing || !lastDraw || (view!=='paused' && now-lastDraw>=32)) {
+    if (gpu.draw(run,clock,menu*menu*(3-2*menu))) {
+      if (playing && lastDraw) adapt((now-lastDraw)*.001)
+      lastDraw = now
+    }
   }
-  gpu.draw(run,clock,menu*menu*(3-2*menu))
-  requestAnimationFrame(frame)
+  requestAnimationFrame(tick)
+}
+function tick(now) {
+  try { frame(now) } catch (e) { fail(e) }
 }
 function fail(error) {
   console.error(error)
@@ -272,9 +288,10 @@ async function boot() {
   load()
   run = new Race(course)
   gpu = await create_renderer(canvas,run)
+  resize()
   bind()
   home()
   last=performance.now()
-  requestAnimationFrame(frame)
+  requestAnimationFrame(tick)
 }
 boot().catch(fail)

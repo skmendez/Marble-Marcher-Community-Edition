@@ -79,6 +79,7 @@ kbd{font:700 .95em system-ui;padding:.1em .45em;border-radius:4px;border:1px sol
   text-shadow:0 2px 6px #00102c;background:#071733ce;border-radius:5px;padding:.7em 1em;
   font-size:clamp(11px,1.75vh,16px);letter-spacing:.08em}
 #tip{bottom:var(--bottom)}
+#tip.urgent{background:var(--gold);color:var(--ink);text-shadow:none}
 #notice{top:21%;color:var(--gold)}
 #notice:empty,#tip:empty{display:none}
 #jump,#drag{display:none}

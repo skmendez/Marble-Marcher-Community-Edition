@@ -18,6 +18,7 @@ const GEM: f32 = 8.;
 const FLAG: f32 = 9.;
 const LEAF: f32 = 10.;
 const SPARK: f32 = 11.;
+const GHOST: f32 = 12.;
 
 #[derive(Default)]
 pub struct Mesh {
@@ -216,7 +217,7 @@ impl Mesh {
         let seed = i * 99 + side as i32 * 41 + theme * 121;
         let z = i as f32 * 9. + 5. + side * 2.;
         // Distant terraced skyline.
-        for j in 0..3 {
+        for j in 0..2 {
             let x = (29. + noise(seed + j) * 58.) * side;
             let h = noise(seed + j + 3) * 21. - 6.;
             let w = 4. + noise(seed - j - 4) * 9.;
@@ -384,6 +385,16 @@ impl Mesh {
                 prev = last[i];
                 last[i] = v;
                 left = v;
+            }
+        }
+        if let Some(p) = race.ghost() {
+            if p.distance_squared(race.pos) > 1.1
+                && p.z > race.pos.z - 0.8
+                && p.z < race.pos.z + 50.
+            {
+                self.ring(p, RADIUS, 0.07, GHOST, 0.);
+                self.ring(p, RADIUS, 0.045, GHOST, time * 3.);
+                self.octa(p, Vec3::splat(0.15), time * 2., GHOST);
             }
         }
         for (i, p) in race.track.shards.iter().enumerate() {
