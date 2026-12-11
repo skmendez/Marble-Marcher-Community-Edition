@@ -53,7 +53,9 @@ on browser input, audio, storage and presentation. No runtime asset service.
   Inspected title, portrait and chase views via WebGPU texture readback.
   Switched to a dark enamel deck to separate it from the bright sky. Adjacent
   faces inside the folded towers are merged into rectangles before upload.
-- [ ] Ship touch and keyboard play, course selection, audio, saves and results.
+- [x] Ship touch and keyboard play, course selection, audio, saves and results.
+  Verified the preview host allowlist and WASM content type. Awaiting HTTPS
+  termination for secure-context testing on an actual phone.
 - [ ] Play through, tune, measure the browser build, capture desktop and
   phone views, and publish the branch and tailnet preview.
 
