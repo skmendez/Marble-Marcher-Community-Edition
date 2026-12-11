@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["csg", "rollback", "app"]
+members = ["csg", "rollback", "app", "sunfold"]
 
 [workspace.package]
 edition = "2021"

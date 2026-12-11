@@ -3482,6 +3482,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sunfold"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "marble-csg",
+ "naga",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "wgpu",
+]
+
+[[package]]
 name = "svg_fmt"
 version = "0.4.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

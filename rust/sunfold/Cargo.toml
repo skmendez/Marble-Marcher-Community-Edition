@@ -1,0 +1,23 @@
+[package]
+name = "sunfold"
+version = "0.1.0"
+license.workspace = true
+edition.workspace = true
+description = "Marble Marcher time trials above the clouds"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+glam = "0.29"
+marble-csg = { path = "../csg" }
+bytemuck = { version = "1", features = ["derive"] }
+wasm-bindgen = "0.2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+wgpu = { version = "24", default-features = false, features = ["webgpu", "wgsl"] }
+
+[dev-dependencies]
+naga = { version = "24", features = ["wgsl-in"] }
