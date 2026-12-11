@@ -10,7 +10,7 @@ and multiplayer experiment remain available separately.
 
 ## What you can do
 
-* Fly a luminous marble among four floating fractals. Hover indefinitely,
+* Fly a glazed marble among four floating fractals. Hover indefinitely,
   skim relief, climb into orbit or travel across the sky without a loading
   screen. Change the size of the marble, the camera rig and movement together.
 * Play with the geometry. Tune a fold angle in place. Phase opens a moving
@@ -30,11 +30,11 @@ and multiplayer experiment remain available separately.
 2. [x] Run the fork's generated WGSL distance and orbit-trap functions and
    over-relaxed sphere tracer on WebGPU. Bound each island analytically.
    Use contact occlusion, directional shadows, a light from the marble and
-   layered atmospheric scattering to show the relief. Tune with actual frames.
+   aerial perspective to show the relief. Tune with actual frames.
 3. [x] Build the atlas, controls, sound, persistence and a quiet view. Adapt
    resolution while moving, refine the image at rest, and stop spending GPU
    time after the view settles.
-4. [ ] Exercise the web build on keyboard and touch, check the Rust workspace,
+4. [x] Exercise the web build on keyboard and touch, check the Rust workspace,
    replace preview media and publish to the requested branch and tailnet
    origin. Document actual measurements and any hardware limitations.
 
@@ -64,3 +64,57 @@ Use a smaller, tangible marble for scale. Keep a single discovery audible
 and let the player choose when to approach it. Simplify the instruments,
 especially prompts over the image. Compare the same landings and excavations
 in the revised light before publishing new photographs.
+
+## Release notes
+
+* [x] Replaced the planet and star field with shared skylight and mist.
+  Reduced the marble's size in the frame and added a soft contact shadow.
+  The new atlas photographs and [short film](sunfold/media/studies.mp4)
+  use this light.
+* [x] Tap any point on the visible solid to follow it around an arc. The
+  picker casts the camera ray against the same Rust distance field used for
+  flight. Both the pick and the orbit work down at the scale of a single fold.
+* [x] Verified the tailnet [HTTPS page](https://latch.tail68850f.ts.net:8445/),
+  the WASM content, the clip and video byte ranges. The underlying server
+  listens only on 100.73.6.61 port 5185. A host outside the list receives 403.
+
+### Cost of a view
+
+The release WASM is 214,798 bytes. Each frame draws one triangle. A ray
+entering an island's bounding sphere can spend up to 76 distance steps in
+motion or 156 at rest. Shadow rays get 7 or 18 steps. Flight is integrated
+at 120 Hz independently of rendering. On hardware the motion budget adapts
+between 85,000 and 810,000 pixels. After 220 ms of stillness the renderer
+refines once, up to 2.15 MP, and stops submitting work. The optional
+animated fold keeps the scene in motion.
+
+These are medians of seven warm draws of the Bloom Sea arrival, measured
+through WebGPU queue completion on Chromium SwiftShader limited to three
+CPU cores. The measurements exclude image readback and presentation.
+
+| Frame | Pixels | Median |
+| --- | --- | --- |
+| Still | 390 × 844 | 326 ms |
+| Motion | 390 × 844 | 288 ms |
+| Motion at the low end of the hardware budget | 198 × 428 | 76 ms |
+| Refined portrait | 507 × 1097 | 559 ms |
+
+The host's software adapter renders WebGPU textures but Chromium fails
+to allocate its shared display image. Software adapters therefore use a
+100,000-pixel motion budget, a 560,000-pixel still limit and a single
+asynchronous texture readback. The last image stays visible until the next
+one arrives. The direct hardware presentation path remains unmeasured.
+
+### Verification
+
+The 320 Rust tests include generated WGSL validation, clearance, surface
+picking, excavation, all four approaches and restoring earlier pins.
+The browser test passed against the HTTPS deployment with emulated touch
+and keyboard in Chromium. It checked the presented pixels, zero extra
+submissions over a second at rest, movement, orbit, carving, returning to a
+view, a shared link, finding a voice and persistence after reload. Physical
+phone performance and the audio mix on phone speakers remain untested.
+
+The silent 12-second study contains 288 scripted frames from the WebGPU
+renderer rendered offline at 768 × 432. Playback at 24 fps is independent
+of the host's real-time rendering speed.

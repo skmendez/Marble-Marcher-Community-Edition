@@ -9,7 +9,7 @@ rock, shrink to follow the smallest ridges, change the folding angles and
 find music in the hollow cores. Save a view to revisit it or share the
 geometry with a friend.
 
-[Play and build](rust/README.md) · [The Choir](rust/sunfold/media/choir.jpg) · [Phone view](rust/sunfold/media/phone.png) · [Design and measurements](rust/SUNFOLD.md)
+[Play and build](rust/README.md) · [Watch 12 seconds](rust/sunfold/media/studies.mp4) · [The Choir](rust/sunfold/media/choir.jpg) · [Phone view](rust/sunfold/media/phone.png) · [Design and measurements](rust/SUNFOLD.md)
 
 ## Original Community Edition
 

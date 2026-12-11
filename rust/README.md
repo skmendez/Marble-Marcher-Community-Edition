@@ -1,6 +1,6 @@
 # Sunfold · A living atlas
 
-[Phone view](sunfold/media/phone.png) · [Design and measurements](SUNFOLD.md) ·
+[12-second flight](sunfold/media/studies.mp4) · [Phone view](sunfold/media/phone.png) · [Design and measurements](SUNFOLD.md) ·
 [Bloom Sea](sunfold/media/bloom.jpg) · [Blue Lace](sunfold/media/glacier.jpg) ·
 [Amber Vault](sunfold/media/amber.jpg)
 
@@ -18,16 +18,21 @@ sound to hear a new note join the others. All four voices are optional.
 | Shrink or grow | Wheel or − / + | Pinch or use Tune |
 | Cut through matter | Space | Phase |
 | Reshape an island or move the sun | T | Tune |
-| Face the nearest core | C, drag to cancel | Seek |
+| Orbit a detail | Click a surface, then drag | Tap a surface, then drag |
+| Orbit the nearest centre | C | Orbit |
 | Add a view to the atlas | P | Pin |
 | Visit an island, recall or share views | M | Atlas |
 | Listen | F | Speaker |
 | See through the marble | H | Viewfinder, then tap to return |
 | Field guide | ? | ? |
 
+In orbit, the wheel or pinch moves you closer or farther away. Click or tap
+the scene again to release. To reach a centre through solid rock, choose
+**Orbit**, then **Phase**, and fly forward.
+
 Phase subtracts a sphere around the moving marble. It opens automatically
 if changing a fold or growing would bury you. Fly into clear space to turn it off.
-In Tune, Carve here leaves a stationary hollow centred on the marble. Each
+In Tune, **Carve here** leaves a stationary hollow centred on the marble. Each
 island keeps one such cut. Set it to zero to fill the hollow.
 Atlas destinations restore the pictured approach. Pin before
 leaving to preserve the geometry, sun and camera. Pins and awakened voices
@@ -61,9 +66,11 @@ memory and exercises flight, sculpting, discovery and saved views.
 node scripts/smoke_sunfold.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site" phone.png
 ```
 
-Set `READBACK=1` for a headless host unable to present WebGPU textures.
-This test mode reads the rendered texture into a 2D canvas for the capture.
-It does not exercise browser swapchain presentation.
+Use `LIVE=1` to exercise the tailnet deployment instead. The test checks
+for idle frame submissions and verifies the presented pixels on a software
+WebGPU adapter. The game uses a single staging buffer on software adapters
+where Chromium may have no shared swapchain. Hardware adapters render directly
+to the WebGPU canvas.
 
 # Marble Marcher CSG renderer (Rust/Bevy port)
 
