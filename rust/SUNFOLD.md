@@ -118,3 +118,12 @@ phone performance and the audio mix on phone speakers remain untested.
 The silent 12-second study contains 288 scripted frames from the WebGPU
 renderer rendered offline at 768 × 432. Playback at 24 fps is independent
 of the host's real-time rendering speed.
+
+## Stillness
+
+* [ ] Leave the view free of text. Keep tools behind one small mark, with
+  their names available to assistive technology. Let the atlas be a set of
+  photographs.
+* [ ] Let a touch travel through the mineral veins of the surface. Let a
+  discovered voice leave a trace in both the landscape and the marble.
+* [ ] Revisit the live phone view, idle rendering and saved compositions.
