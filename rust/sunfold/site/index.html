@@ -2,88 +2,99 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#091932">
-  <title>Sunfold · Marble Marcher</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="theme-color" content="#0c1a29">
+  <title>Sunfold · A living atlas</title>
   <link rel="icon" href="sun.svg">
   <link rel="stylesheet" href="style.css">
-</head>
-<body data-view="boot">
-  <canvas id="world" aria-label="The Sunfold raceway"></canvas>
-  <div id="shade"></div>
-  <main>
-    <div id="boot" role="status">Opening the observatory…</div>
-    <section id="home" hidden>
-      <header>
-        <div class="eyebrow"><img src="sun.svg" alt=""> Marble Marcher</div>
-        <h1>
-          <svg viewBox="0 0 433 82" aria-label="Sunfold" role="img">
-            <g fill="currentColor" transform="translate(15 8) skewX(-11)">
-              <path d="M56 0H13L0 13V34L8 42H36V50H0V65H43L56 52V32L48 24H20V15H56Z"/>
-              <path d="M62 0H82V48H100V0H120V52L107 65H75L62 52Z"/>
-              <path d="M126 65V0H145L166 32V0H185V65H166L145 33V65Z"/>
-              <path d="M191 65V0H244V16H211V27H239V43H211V65Z"/>
-              <path d="M317 0H337V49H360V65H317Z"/>
-              <path fill-rule="evenodd" d="M365 0H407L421 14V51L407 65H365ZM385 16V49H401V16Z"/>
-            </g>
-            <circle cx="285" cy="40.5" r="32" fill="#ffbf43"/>
-            <g fill="#ffe698"><path d="M287 0L291 31L318 41L290 45L280 81L277 50L251 40L278 36Z"/></g>
-            <path d="M293 7L291 35L311 40L287 46L277 74L279 46L259 41L283 35Z" fill="#fffdf3"/>
-          </svg>
-        </h1>
-      </header>
-      <div id="launch">
-        <div class="kicker"><span id="courseNumber"></span><span id="courseName"></span></div>
-        <button id="play" class="primary">Start run</button>
-        <button class="select" id="browse">Courses <span id="medals"></span></button>
-      </div>
-      <div class="instructions"></div>
-    </section>
-    <section id="map" class="sheet" hidden>
-      <div class="eyebrow">Marble Marcher</div>
-      <h2>Courses</h2>
-      <div id="levels"></div>
-      <p>Finish to unlock the next course. Earn a mark for finishing, finding every shard and beating par.</p>
-      <button class="back">Back</button>
-    </section>
-    <section id="running" hidden>
-      <div id="hud">
-        <div id="time">0.00</div>
-        <div class="rail"><span id="where"></span><div id="bar"><i></i></div></div>
-        <div id="count"></div>
-        <button id="pause" class="round" aria-label="Pause">Ⅱ</button>
-      </div>
-      <div id="notice" role="status"></div>
-      <div id="speed"><b></b> m/s</div>
-      <div id="tip"></div>
-      <div id="drag">‹ &nbsp; Drag &nbsp; ›</div>
-      <button id="jump" aria-label="Jump or dive"><span>Jump</span></button>
-    </section>
-    <section id="paused" class="sheet" hidden>
-      <div class="eyebrow">Run paused</div>
-      <h2></h2>
-      <div class="instructions"></div>
-      <button class="primary" id="resume">Resume</button>
-      <button class="restart">Restart</button>
-      <button class="back">Main menu</button>
-    </section>
-    <section id="results" class="sheet" hidden>
-      <div class="eyebrow"></div>
-      <h2></h2>
-      <strong id="record"></strong>
-      <div id="score"></div>
-      <button id="next" class="primary"></button>
-      <button class="restart">Try again</button>
-      <button class="back">Main menu</button>
-    </section>
-    <button id="audio" class="round" hidden aria-label="Mute">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <path d="M3 9H7L12 5V19L7 15H3Z" fill="currentColor"/>
-        <path class="on" d="M16 9Q19 12 16 15M19 6Q25 12 19 18"/>
-        <path class="off" d="M16 10L21 15M21 10L16 15"/>
-      </svg>
-    </button>
-  </main>
   <script type="module" src="game.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <g id="rose">
+        <circle cx="12" cy="12" r="8.5"/><path d="M12 0v5m0 14v5M0 12h5m14 0h5"/>
+        <path class="star" d="m12 4 1.6 6.4L20 12l-6.4 1.6L12 20l-1.6-6.4L4 12l6.4-1.6Z"/>
+      </g>
+      <g id="map"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 6q7 4 14 0M5 18q7-4 14 0"/></g>
+      <g id="speaker"><path d="M11 4 6 9H3v6h3l5 5zM15 8q4 4 0 8m3-11q7 7 0 14"/></g>
+      <g id="muted"><path d="M11 4 6 9H3v6h3l5 5zM16 10l5 5m0-5-5 5"/></g>
+      <g id="frame"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/><circle cx="12" cy="12" r="4"/></g>
+      <g id="cutter"><circle cx="9" cy="12" r="7"/><path d="M12 5.7a7 7 0 1 1 0 12.6M11 9l2-2m-3 7 5-5m-4 8 5-5"/></g>
+      <g id="dial"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></g>
+      <g id="pin"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4zM9 10h6m-3-3v6"/></g>
+      <g id="close"><path d="M5 5l14 14m0-14L5 19"/></g>
+      <g id="compass"><circle cx="12" cy="12" r="9"/><path d="m16.7 7.3-3 6.4-6.4 3 3-6.4z"/><path d="m10.5 10.5 3 3"/></g>
+      <g id="share"><path d="M9 8v-1a4 4 0 0 1 4-4h3q5 0 5 5v1a5 5 0 0 1-5 5m-1 2v1a4 4 0 0 1-4 4H8q-5 0-5-5v-1a5 5 0 0 1 5-5M8 16l8-8"/></g>
+    </defs>
+  </svg>
+  <canvas id="world" width="320" height="180" aria-label="Fractal sky"></canvas>
+  <div id="hud" hidden>
+    <header>
+      <div class="location">
+        <svg><use href="#rose"/></svg>
+        <div><small>Sunfold</small><h1 id="place"></h1></div>
+      </div>
+      <nav>
+        <button id="atlas" title="Atlas (M)"><svg><use href="#map"/></svg>Atlas</button>
+        <button id="audio" aria-label="Sound" title="Sound (F)" aria-pressed="false"><svg><use href="#muted"/></svg></button>
+        <button id="hide" aria-label="Quiet view" title="Quiet view (H)"><svg><use href="#frame"/></svg></button>
+        <button id="help" aria-label="Field guide" title="Field guide (?)">?</button>
+      </nav>
+    </header>
+    <div id="guide" hidden></div>
+    <div id="hint"></div>
+    <footer>
+      <div id="stick" aria-label="Drag to fly"><i></i></div>
+      <div id="size"><button id="smaller" aria-label="Shrink">−</button><output id="scale"></output><button id="larger" aria-label="Grow">+</button></div>
+      <div id="tools">
+        <button id="phase" title="Carve a window in the rock (Space)" aria-pressed="false"><svg><use href="#cutter"/></svg>Phase</button>
+        <button id="tune" title="Sculpt the folds and light (T)"><svg><use href="#dial"/></svg>Tune</button>
+        <button id="seek" title="Face the nearest core (C)" aria-pressed="false"><svg><use href="#compass"/></svg>Seek</button>
+        <button id="pinView" title="Save this view (P)"><svg><use href="#pin"/></svg>Pin</button>
+      </div>
+    </footer>
+  </div>
+  <div id="shade" hidden>
+    <section id="chart" hidden>
+      <small>Sunfold &nbsp; / &nbsp; <span id="voices"></span></small>
+      <h2>Sky atlas</h2>
+      <p>Choose an approach or fly between islands. Each hollow heart adds a voice to the music.</p>
+      <div id="islands"></div>
+      <h3>Pinned views</h3>
+      <div id="pins"></div>
+    </section>
+    <section id="studio" hidden>
+      <small id="subject"></small>
+      <h2>Tune the world</h2>
+      <label>Fold angle<input id="fold" type="range" min="-1" max="1" step=".001"></label>
+      <label>Sun orbit<input id="sun" type="range" min="-3.142" max="3.142" step=".001"></label>
+      <label>Marble size<input id="radius" type="range" min="-5" max="1" step=".05"></label>
+      <div class="actions"><button id="breathe" aria-pressed="false">Animate folds</button><button id="reset">Reset</button></div>
+    </section>
+    <section id="manual" hidden>
+      <small>Sunfold &nbsp; / &nbsp; Field guide</small>
+      <h2>Into the folds</h2>
+      <p>Follow a ridge until it becomes a mountain range. Shrink to move slowly enough to see the smallest details.</p>
+      <dl>
+        <dt>Fly</dt><dd>Drag the sky to look. Use the pad or WASD to fly. Q and E descend and climb. Hold Shift to speed up.</dd>
+        <dt>Scale</dt><dd>Pinch, scroll or use + and − to change size and speed together.</dd>
+        <dt>Phase</dt><dd>Cut through matter with Space. The bubble stays open until you’re clear of the rock.</dd>
+        <dt>Tune</dt><dd>Press T to reshape the nearest island or move the sun. Let the folds breathe to watch them grow.</dd>
+        <dt>Seek</dt><dd>Press C to face the nearest heart, then fly towards it. Try Phase to dive straight through. F toggles sound.</dd>
+        <dt>Pin</dt><dd>P saves the view and all four shapes. Return or share a link from the atlas (M).</dd>
+        <dt>Quiet</dt><dd>H or the viewfinder enters the marble. Tap or press H again to come back.</dd>
+      </dl>
+    </section>
+    <button id="dismiss" aria-label="Close"><svg><use href="#close"/></svg></button>
+  </div>
+  <div id="toast" role="status"></div>
+  <main id="loading"><svg><use href="#rose"/></svg><small>Sunfold</small></main>
+  <main id="gallery" hidden>
+    <small>Sunfold &nbsp; / &nbsp; Field photographs</small>
+    <h2>A living atlas</h2>
+    <p id="reason"></p>
+    <div id="photos"></div>
+  </main>
 </body>
 </html>

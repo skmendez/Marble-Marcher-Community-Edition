@@ -31,7 +31,7 @@ and multiplayer experiment remain available separately.
    over-relaxed sphere tracer on WebGPU. Bound each island analytically.
    Use contact occlusion, directional shadows, a light from the marble and
    layered atmospheric scattering to show the relief. Tune with actual frames.
-3. [ ] Build the atlas, controls, sound, persistence and a quiet view. Adapt
+3. [x] Build the atlas, controls, sound, persistence and a quiet view. Adapt
    resolution while moving, refine the image at rest, and stop spending GPU
    time after the view settles.
 4. [ ] Exercise the web build on keyboard and touch, check the Rust workspace,
@@ -40,3 +40,17 @@ and multiplayer experiment remain available separately.
 
 Use the existing branch and preview port. The earlier runner remains in
 Git history. There is no need to build it to explore the atlas.
+
+## Playing the instrument
+
+An atlas entry restores that island’s original form. A pin keeps all the
+current shapes together with the light and camera position. Try letting a
+fold angle breathe, stopping it on an unexpected silhouette, then moving
+through the surface in Phase. The four clean approaches in the atlas come
+from the actual shader.
+
+Follow-up from the first browser playtest
+
+* [ ] Leave a spherical excavation in each island. Make its size adjustable
+  from the marble's position, keep it in shared views, and make it reversible.
+  This lets the player fly back and inspect a cross section from outside.

@@ -2,13 +2,14 @@
 
 ## Sunfold · Rust and WebGPU
 
-![Sunfold, a marble race above the clouds](rust/sunfold/media/title.png)
+![Above the Bloom Sea](rust/sunfold/media/title.png)
 
-Race through six folded skyways. Steer for the gold shards, leap the cuts in
-the track and dive for speed. Finish to unlock the next course, then try
-to beat your own ghost.
+Pilot a marble through four folded islands in one sky. Slip through the
+rock, shrink to follow the smallest ridges, change the folding angles and
+find music in the hollow cores. Save a view to revisit it or share the
+geometry with a friend.
 
-[Build and play](rust/README.md) · [Watch Cloudbreak](rust/sunfold/media/cloudbreak.mp4) · [Phone view](rust/sunfold/media/phone.png) · [Design and measurements](rust/SUNFOLD.md)
+[Play and build](rust/README.md) · [The Choir](rust/sunfold/media/choir.jpg) · [Phone view](rust/sunfold/media/phone.png) · [Design and measurements](rust/SUNFOLD.md)
 
 ## Original Community Edition
 

@@ -1,30 +1,35 @@
-# Sunfold · Marble Marcher
+# Sunfold · A living atlas
 
-[Watch the 11-second gameplay clip](sunfold/media/cloudbreak.mp4) ·
-[Phone view](sunfold/media/phone.png) · [Design and measurements](SUNFOLD.md)
+[Phone view](sunfold/media/phone.png) · [Design and measurements](SUNFOLD.md) ·
+[Bloom Sea](sunfold/media/bloom.jpg) · [Blue Lace](sunfold/media/glacier.jpg) ·
+[Amber Vault](sunfold/media/amber.jpg)
 
-![Approaching the first jump in Cloudbreak](sunfold/media/jump.png)
+![The Choir](sunfold/media/choir.jpg)
 
-The **sunfold** workspace member is the browser game. The existing Bevy
-scene explorer is still available below.
+Open in a WebGPU browser over HTTPS. You start hovering beside a spire in
+Bloom Sea. Try backing away to see the entire island. To see the interior,
+select **The Choir** in the atlas and fly straight toward its heart. Turn on
+sound to hear a new note join the others. All four voices are optional.
 
-| Action | Keyboard | Phone |
+| Action | Keyboard and mouse | Touch |
 | --- | --- | --- |
-| Start | Enter | Start run |
-| Steer | A / D or ← / → | Drag horizontally |
-| Jump | Space or ↑ | Tap the screen or Jump |
-| Dive | Press jump again in the air | Tap again or use Dive |
-| Pause | Escape | Ⅱ |
-| Restart | R | Pause → Restart |
+| Look | Drag or arrows | Drag the sky |
+| Fly | WASD, Q down, E up, Shift for speed | Pad, aim up or down to climb or descend |
+| Shrink or grow | Wheel or − / + | Pinch or use Tune |
+| Cut through matter | Space | Phase |
+| Reshape an island or move the sun | T | Tune |
+| Face the nearest core | C, drag to cancel | Seek |
+| Add a view to the atlas | P | Pin |
+| Visit an island, recall or share views | M | Atlas |
+| Listen | F | Speaker |
+| See through the marble | H | Viewfinder, then tap to return |
+| Field guide | ? | ? |
 
-The marble rolls forward automatically. Collect a shard for speed. Orange
-arrows mark takeoff points. Dive onto solid ground for another burst. Missing
-a landing sends you back to the last gate with your collected shards. The
-clock keeps running during a fall.
-
-Each course awards three marks. Finish, collect every shard, and beat par.
-Finishing opens the next course. On replay the cyan ghost follows your best
-run. Records, unlocks, mute and ghosts are local to the browser and origin.
+Phase subtracts a sphere around the moving marble. It opens automatically
+if changing a fold or growing would bury you. Fly into clear space to
+turn it off. Atlas destinations restore the pictured approach. Pin before
+leaving to preserve the geometry, sun and camera. Pins and awakened voices
+are saved per browser and origin. A shared link only contains the view.
 
 ## Build the game
 
@@ -43,12 +48,11 @@ context with WebGPU. On latch, the tailnet HTTP origin can be started with
 `python3 scripts/serve_sunfold.py "${CARGO_TARGET_DIR:-target}/sunfold-site"`.
 It binds only to `100.73.6.61:5185` and accepts the address, `latch` and
 `latch.tail68850f.ts.net`. HTTPS termination is separate. An insecure page
-or unsupported browser offers the recorded run instead. The playable page
-doesn't fetch the video.
+or unsupported browser shows a gallery of in-game captures.
 
 For an optional portrait browser test, use Node with `playwright-core`
 available and `CHROMIUM` set to the executable. It routes the bundle in
-memory and tests steering, a clean finish and the saved unlock.
+memory and exercises flight, sculpting, discovery and saved views.
 
 ```sh
 node scripts/smoke_sunfold.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site" phone.png

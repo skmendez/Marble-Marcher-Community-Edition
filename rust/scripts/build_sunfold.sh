@@ -9,5 +9,5 @@ cargo build --locked --release --target wasm32-unknown-unknown -p sunfold --targ
 mkdir -p "$dest"
 wasm-bindgen --no-typescript --target web --out-dir "$dest" --out-name sunfold \
   "$target/wasm32-unknown-unknown/release/sunfold.wasm"
-cp sunfold/site/* sunfold/media/{cloudbreak.mp4,jump.png} ../game_folder/assets/{Orbitron-Bold.ttf,OFL.txt} "$dest/"
+cp sunfold/site/* sunfold/media/*.jpg "$dest/"
 echo "Built Sunfold in $dest"

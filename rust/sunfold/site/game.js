@@ -1,306 +1,489 @@
-import init, {Race, course_name, course_count, par, create_renderer} from './sunfold.js'
-import {enable, score, sound} from './sound.js'
+import init, {Explorer, create_renderer} from './sunfold.js'
+import {Choir} from './sound.js'
 
-const $ = selector => document.querySelector(selector)
-const canvas = $('#world')
-const key = 'marble.sunfold.v1'
-const coarse = matchMedia('(pointer:coarse)')
-const labels = new Map()
-const two = n => String(n).padStart(2, '0')
-const seconds = t => t.toFixed(2) + ' s'
-let gpu, run, course, records, muted, view = 'boot'
-let lastDraw = 0, last = 0, clock = 0, menu = 1, ready = 0, noticeUntil = 0
-let drag, jump, scale = 1, slow = 0, fast = 0
-const keys = new Set()
+const $ = id => document.getElementById(id)
+const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']
+const photos = ['choir.jpg', 'bloom.jpg', 'glacier.jpg', 'amber.jpg']
+const canvas = $('world')
+const choir = new Choir()
+const homeSun = -2.85
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
+const down = new Set()
+const fingers = new Map()
+const stick = {x:0, y:0, id:null}
+const touch = matchMedia('(pointer:coarse)').matches
+const savedKey = 'sunfold.atlas1'
+let me, gpu, sun = homeSun, memory = {pins:[], voices:0}
+let panel, quiet = false, seek = null, breath = null, pulse = 0
+let notice, dirty = true, settled = false, lastChange = 0, lastFrame = 0
+let budget = 330000, samples = 0, elapsed = 0, scheduled = false
 
-function label(selector, value) {
-  if (labels.get(selector) === value) return
-  labels.set(selector, value)
-  $(selector).textContent = value
+function toast(text) {
+  clearTimeout(notice)
+  $('toast').textContent = text
+  $('toast').classList.add('open')
+  notice = setTimeout(() => $('toast').classList.remove('open'), 2500)
+}
+function persist() {
+  try {
+    localStorage.setItem(savedKey, JSON.stringify(memory))
+  } catch {
+    toast('Storage is full or unavailable. Changes last this visit.')
+  }
+}
+function valid(view) {
+  return Array.isArray(view) && view.length === 12 && view.every(Number.isFinite)
 }
 function load() {
-  let data
-  try { data = JSON.parse(localStorage.getItem(key)) } catch {}
-  records = Array.from({length:course_count()}, (_,i) => {
-    const record = data?.courses?.[i]
-    const trace = record?.trace
-    return {best: Number.isFinite(record?.best) ? record.best : 0, marks:record?.marks & 7,
-      trace: Array.isArray(trace) && trace.length<=7200 ? trace : []}
-  })
-  muted = data?.muted === true
-  const next = records.findIndex(r=>!r.best)
-  course = next < 0 ? 0 : next
-  updateAudio()
+  try {
+    const data = JSON.parse(localStorage.getItem(savedKey))
+    if (Array.isArray(data?.pins)) {
+      memory.pins = data.pins.filter(pin => pin && valid(pin.view) && places[pin.place])
+      me.restore_voices(data.voices)
+      memory.voices = me.voices()
+    }
+  } catch { /* Private browsing can disable storage. */ }
 }
-function save() {
-  try { localStorage.setItem(key, JSON.stringify({courses:records,muted})) } catch {}
+function pin() {
+  const view = [...me.pose(), sun]
+  memory.pins.unshift({place:me.nearest(), view})
+  toast('Pinned in your atlas')
+  persist()
 }
-function updateAudio() {
-  $('#audio').classList.toggle('muted', muted)
-  $('#audio').ariaLabel = muted ? 'Enable audio' : 'Mute'
-}
-function clearInput() {
-  keys.clear()
-  drag = null
-  jump = false
-}
-function show(next) {
-  clearInput()
-  document.activeElement?.blur()
-  view = next
-  document.body.dataset.view = view
-  for (const section of document.querySelectorAll('section,#boot')) section.hidden = section.id !== view
-  $('#audio').hidden = view === 'boot'
-}
-function instructions() {
-  const touch = coarse.matches || innerWidth <= 640
-  const help = touch ? 'Drag to steer · Tap to jump · Tap again to dive' :
-    '<span><kbd>A</kbd><kbd>D</kbd> Steer</span><span><kbd>Space</kbd> Jump / Dive</span><span><kbd>R</kbd> Restart</span>'
-  for (const el of document.querySelectorAll('.instructions')) el.innerHTML = help
-}
-function home() {
-  run?.free()
-  run = new Race(course)
-  const medals = records.reduce((sum,r)=>sum+[1,2,4].filter(bit=>r.marks&bit).length,0)
-  label('#courseNumber', 'Course '+two(course+1))
-  label('#courseName',course_name(course))
-  label('#medals',medals+' / '+records.length*3)
-  label('#play',records[course].best ? 'Race again' : 'Start run')
-  show('home')
-}
-function browse() {
-  const list = $('#levels')
-  list.replaceChildren()
-  records.forEach(({best,marks},i) => {
-    const btn = document.createElement('button')
-    btn.disabled = i>0 && !records[i-1].best
-    const lights = [1,2,4].map(bit=>'<i class="'+(marks&bit?'lit':'')+'"></i>').join('')
-    const right = btn.disabled ? 'Locked' : best ? seconds(best) : 'Play'
-    btn.innerHTML = '<b>'+two(i+1)+'</b>'+course_name(i)+'<small>'+right+'</small><span class="marks">'+lights+'</span>'
-    btn.onclick = () => {course=i; start()}
-    list.append(btn)
-  })
-  show('map')
-}
-function start() {
-  enable(!muted)
-  run.free()
-  run = new Race(course)
-  run.race_against(new Int16Array(records[course].trace))
-  ready = .88
-  last = performance.now()
-  label('#where',two(course+1)+' · '+course_name(course))
-  show('running')
-  notice(course_name(course), ready)
-  updateHUD()
-  sound(16)
-}
-function pause() {
-  if (view !== 'running') return
-  label('#paused h2',course_name(course))
-  show('paused')
-}
-function resume() {
-  last = performance.now()
-  ready = .5
-  show('running')
-}
-function finish() {
-  const time = run.seconds(), record = records[course], marks = run.marks()
-  const best = !record.best || time<record.best
-  if (best) {
-    record.best = time
-    record.trace = Array.from(run.trace())
-  }
-  record.marks |= marks
-  save()
-  const final = course === records.length-1
-  label('#results .eyebrow',final ? 'Sunfold complete' : course_name(course)+' · Complete')
-  label('#results h2',seconds(time))
-  label('#record',best ? 'New personal best' : 'Best  '+seconds(record.best))
-  const rows = [
-    ['Finish',run.falls() === 1 ? '1 fall' : run.falls()+' falls'],
-    ['All shards',run.collected()+' / '+run.total()],
-    ['Beat par',seconds(par(course))],
-  ]
-  $('#score').innerHTML = rows.map(([name,value],i)=>
-    '<div class="row '+(marks&(1<<i)?'lit':'')+'">'+name+'<strong>'+value+'</strong></div>').join('')
-  label('#next', final ? 'All courses' : 'Next course')
-  show('results')
-}
-function notice(text, duration) {
-  label('#notice',text)
-  noticeUntil = clock+duration
-}
-function updateHUD() {
-  const t = run.seconds()
-  label('#time',t.toFixed(2))
-  label('#count',run.collected()+' / '+run.total())
-  label('#speed b',run.speed().toFixed(1))
-  $('#bar i').style.transform='scaleX('+run.progress()+')'
-  const diving = run.airborne()
-  $('#jump').classList.toggle('dive', diving)
-  label('#jump span', diving ? 'Dive' : 'Jump')
-  if (clock>=noticeUntil) label('#notice','')
-  const tips = [
-    'Steer through gold shards to boost',
-    'Jump at the orange arrows',
-    'Hug the outer edge or jump the holes',
-    'Dive onto the track for a burst',
-    'Take the outside line',
-    'Chain your landings'
-  ]
-  let tip = t<3.6 ? (records[course].trace.length ? 'Beat your cyan ghost' : tips[course]) : ''
-  if (course===0 && run.progress()>.48 && run.progress()<.67) tip='Pick a side at the fork'
-  if (course===1 && t>=4 && t<6.9) tip='Jump again in the air to dive'
-  if (run.takeoff()) tip='Jump now'
-  $('#tip').classList.toggle('urgent',run.takeoff())
-  label('#tip',tip)
-}
-function race(dt) {
-  if (ready>0) {
-    ready = Math.max(0,ready-dt)
-    if (!ready) notice('Go',.44)
+function restore(view) {
+  if (!valid(view) || !me.restore(new Float32Array(view.slice(0,11)))) {
+    toast('This viewpoint is unavailable')
     return
   }
-  const left = keys.has('KeyA') || keys.has('ArrowLeft')
-  const right = keys.has('KeyD') || keys.has('ArrowRight')
-  const steer = drag ? (drag.target-run.x())*1.85 : Number(right)-Number(left)
-  const events = run.advance(dt,steer,jump)
-  jump = false
-  score(course,run.boost())
-  if (events) sound(events,run.collected())
-  if (events & 8) notice('Shard  +  Boost', .52)
-  if (events & 16) notice('Checkpoint', .72)
-  if (events & 32) notice('Back to gate', .75)
-  if (events & 64) { clearInput(); ready=.55 }
-  updateHUD()
-  if (events & 128) finish()
+  sun = clamp(view[11], -Math.PI, Math.PI)
+  arrive()
+}
+function openLink() {
+  const encoded = new URLSearchParams(location.hash.slice(1)).get('view')
+  if (encoded) restore(encoded.split(',').map(Number))
+}
+function iconButton(name, icon, action) {
+  const button = document.createElement('button')
+  button.title = name
+  button.setAttribute('aria-label', name)
+  button.innerHTML = '<svg><use href="#'+icon+'"/></svg>'
+  button.onclick = action
+  return button
+}
+function atlas() {
+  const count = places.filter((_,i) => memory.voices & (1<<i)).length
+  $('voices').textContent = count + ' of 4 voices'
+  $('islands').replaceChildren()
+  for (const i of [1,0,2,3]) {
+    const b = document.createElement('button')
+    b.id = 'land'+i
+    b.innerHTML = '<img alt="" src="'+photos[i]+'"><span>'+places[i]+'</span>'
+    if (memory.voices & (1<<i)) b.innerHTML += '<b aria-label="Awake">✦</b>'
+    b.onclick = () => {
+      me.visit(i)
+      me.tune(0)
+      me.visit(i) // close a phase cavity from the previous tuning
+      sun = homeSun
+      arrive()
+    }
+    $('islands').append(b)
+  }
+  $('pins').replaceChildren()
+  if (!memory.pins.length) $('pins').textContent = 'Pin a view to keep the light, folds and position.'
+  memory.pins.forEach(({place,view}, i) => {
+    const row = document.createElement('div')
+    row.className = 'saved'
+    const jump = document.createElement('button')
+    jump.textContent = places[place]+'  ·  '+(memory.pins.length-i).toString().padStart(2,'0')+'  /  '+scaleLabel(view[5])
+    jump.onclick = () => restore(view)
+    const share = iconButton('Copy link', 'share', async () => {
+      const link = location.href.split('#')[0]+'#view='+view.join(',')
+      try {
+        await navigator.clipboard.writeText(link)
+        toast('View link copied')
+      } catch {
+        prompt('Copy this link to share your view', link)
+      }
+    })
+    const remove = iconButton('Unpin', 'close', () => {
+      memory.pins.splice(i,1)
+      persist()
+      atlas()
+    })
+    row.append(jump, share, remove)
+    $('pins').append(row)
+  })
+}
+function stopBreath() {
+  breath = null
+  pressed('breathe', false)
+}
+function arrive() {
+  stopBreath()
+  seek = null
+  pulse = 0
+  setPanel(null)
+  change()
+}
+function resetPad() {
+  Object.assign(stick, {x:0,y:0,id:null})
+  $('stick').firstElementChild.style.transform = ''
+}
+function release() {
+  down.clear()
+  fingers.clear()
+  resetPad()
+  me.halt()
+}
+function setPanel(name) {
+  release()
+  panel = name
+  for (const id of ['studio','manual','chart']) $(id).hidden = name !== id
+  $('shade').hidden = !name
+  $('hud').hidden = !!name || quiet
+  $('hint').hidden = true
+  if (name === 'chart') atlas()
+  if (name === 'studio') {
+    $('subject').textContent = places[me.nearest()]
+    $('fold').value = me.tuning()
+    $('sun').value = sun
+    $('radius').value = me.scale()
+  }
+  if (name) $('dismiss').focus({preventScroll:true})
+  else document.activeElement?.blur()
+  change()
+}
+function pressed(id, state) {
+  $(id).setAttribute('aria-pressed', String(state))
+}
+function scaleLabel(log) {
+  return (2**log).toLocaleString('en-US', {maximumSignificantDigits:2})+'×'
+}
+function instruments() {
+  $('place').textContent = places[me.nearest()]
+  $('scale').textContent = scaleLabel(me.scale())
+  pressed('phase', me.phased())
+  pressed('seek', seek !== null)
+  $('guide').hidden = seek === null
+  if (seek !== null) {
+    const d = me.distance(seek)
+    $('guide').textContent = places[seek]+'   ·   '+d.toFixed(2)+' m'+(me.phased() ? '' : '   ·   Phase through rock')
+  }
+}
+function quietView() {
+  quiet = !quiet
+  setPanel(null)
+  $('toast').classList.remove('open')
+  if (quiet) toast('Tap or press H to return')
+}
+function phase() {
+  const before = me.phased()
+  const after = me.toggle_phase()
+  toast(after ? before ? 'Fly clear of the rock to close Phase' : 'Phase open  ·  Fly through matter' : 'Phase closed')
+  change()
+}
+function compass() {
+  seek = seek === null ? me.nearest() : null
+  if (seek !== null) {
+    me.halt()
+    if (!me.phased()) toast('Fly forward or open Phase to dig through')
+  }
+  change()
+}
+function resize(delta) {
+  me.resize(delta)
+  change()
+}
+function audio() {
+  try {
+    const enabled = choir.toggle()
+    pressed('audio', enabled)
+    $('audio').querySelector('use').setAttribute('href', enabled ? '#speaker' : '#muted')
+    choir.listen(me)
+  } catch {
+    toast('Sound is unavailable in this browser')
+  }
+}
+function slide(id, fn) {
+  $(id).oninput = e => {
+    fn(e.target.valueAsNumber)
+    change()
+  }
+}
+function bindUI() {
+  $('atlas').onclick = () => setPanel('chart')
+  $('help').onclick = () => setPanel('manual')
+  $('tune').onclick = () => setPanel('studio')
+  $('dismiss').onclick = () => setPanel(null)
+  $('shade').onclick = e => { if (e.target === $('shade')) setPanel(null) }
+  $('pinView').onclick = pin
+  $('audio').onclick = audio
+  $('hide').onclick = quietView
+  $('phase').onclick = phase
+  $('seek').onclick = compass
+  $('smaller').onclick = () => resize(-1)
+  $('larger').onclick = () => resize(1)
+  slide('fold', v => { stopBreath(); me.tune(v) })
+  slide('sun', v => { sun = v })
+  slide('radius', v => me.resize(v - me.scale()))
+  $('breathe').onclick = () => {
+    if (breath) stopBreath()
+    else {
+      breath = {island:me.nearest(), angle:Math.asin(me.tuning())}
+      pressed('breathe', true)
+    }
+    change()
+  }
+  $('reset').onclick = () => {
+    stopBreath()
+    sun = homeSun
+    me.tune(0)
+    me.resize(-me.scale())
+    setPanel('studio')
+  }
 }
 
-function bind() {
-  $('#play').onclick = start
-  $('#browse').onclick = browse
-  $('#pause').onclick = pause
-  $('#resume').onclick = resume
-  $('#next').onclick = () => {if (course+1===records.length) browse(); else {course++;start()}}
-  for (const btn of document.querySelectorAll('.back')) btn.onclick=home
-  for (const btn of document.querySelectorAll('.restart')) btn.onclick=start
-  $('#audio').onclick = () => { muted=!muted; updateAudio(); enable(!muted); save(); if (!muted) sound(16) }
-  $('#jump').onpointerdown = e => { e.preventDefault(); jump=true }
-  $('#jump').onclick = e => { if (!e.detail) jump=true }
+function span() {
+  const [a,b] = fingers.values()
+  return Math.max(12, Math.hypot(a.x-b.x, a.y-b.y))
+}
+function bindFlight() {
+  const pad = $('stick')
+  function steer(e) {
+    if (stick.id !== e.pointerId) return
+    const box = pad.getBoundingClientRect()
+    const r = box.width / 2
+    const x = e.clientX - box.left - r, y = e.clientY - box.top - r
+    const norm = Math.max(r*.68, Math.hypot(x,y))
+    stick.x = x / norm
+    stick.y = y / norm
+    pad.firstElementChild.style.transform = 'translate('+stick.x*r*.57+'px,'+stick.y*r*.57+'px)'
+    wake()
+  }
+  pad.onpointerdown = e => {
+    if (stick.id !== null) return
+    pad.setPointerCapture(e.pointerId)
+    stick.id = e.pointerId
+    $('hint').hidden = true
+    steer(e)
+  }
+  pad.onpointermove = steer
+  pad.onlostpointercapture = e => { if (stick.id === e.pointerId) resetPad() }
   canvas.onpointerdown = e => {
-    if (view!=='running') return
-    if (drag) {jump=true;return}
+    if (panel) return
     canvas.setPointerCapture(e.pointerId)
-    drag = {id:e.pointerId,x:e.clientX,origin:run.x(),target:run.x(),moved:false,down:e.timeStamp}
+    $('hint').hidden = true
+    for (const f of fingers.values()) f.tap = false
+    fingers.set(e.pointerId, {x:e.clientX, y:e.clientY, tap:!fingers.size, drag:0})
   }
   canvas.onpointermove = e => {
-    if (drag?.id!==e.pointerId) return
-    const dx=e.clientX-drag.x
-    if (Math.abs(dx)>5) drag.moved=true
-    drag.target = drag.origin+dx/Math.min(56,innerWidth/10)
+    const f = fingers.get(e.pointerId)
+    if (!f) return
+    const zooming = fingers.size === 2
+    const before = zooming ? span() : 1
+    const x = e.clientX - f.x, y = e.clientY - f.y
+    f.x += x
+    f.y += y
+    f.drag += Math.hypot(x,y)
+    if (zooming) return resize(-Math.log2(span()/before)*2.5)
+    if (fingers.size === 1 && f.drag > 2) {
+      seek = null
+      const gain = Math.PI / Math.max(420, Math.min(900, innerWidth))
+      me.look(x*gain, -y*gain)
+      change()
+    }
   }
   canvas.onpointerup = e => {
-    if (drag?.id!==e.pointerId) return
-    if (!drag.moved && e.timeStamp-drag.down<220) jump=true
-    drag=null
+    const f = fingers.get(e.pointerId)
+    if (quiet && f?.tap && f.drag < 6) quietView()
   }
-  canvas.onlostpointercapture = e => { if (drag?.id===e.pointerId) drag=null }
-  window.addEventListener('keydown',e=>{
-    if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return
-    if (e.code==='Escape') {
-      if (view==='paused') resume()
-      else if (view==='map') home()
-      else pause()
+  canvas.onlostpointercapture = e => fingers.delete(e.pointerId)
+  canvas.onwheel = e => {
+    e.preventDefault()
+    resize(-clamp(e.deltaY * (e.deltaMode ? .05 : .004), -.6,.6))
+    $('hint').hidden = true
+  }
+  const commands = {Space:phase, KeyP:pin, KeyT:$('tune').onclick, KeyM:$('atlas').onclick,
+    KeyF:audio, Slash:$('help').onclick, KeyC:compass, KeyH:quietView,
+    Minus:()=>resize(-.5), Equal:()=>resize(.5)}
+  const flying = ['KeyW','KeyS','KeyA','KeyD','KeyE','KeyQ','ArrowUp','ArrowDown',
+    'ArrowLeft','ArrowRight','ShiftLeft','ShiftRight']
+  window.onkeydown = e => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return
+    const code = e.code
+    if (code === 'Escape') {
+      if (panel) setPanel(null)
+      else if (quiet) quietView()
+      else { seek = null; stopBreath(); release(); change() }
       return
     }
-    if (e.code==='KeyR' && ['running','paused','results'].includes(view)) {start();return}
-    if (view==='running') {
-      if (['Space','ArrowUp','KeyW'].includes(e.code)) {e.preventDefault(); jump=true}
-      keys.add(e.code)
-    } else if (['Enter','Space'].includes(e.code) && e.target===document.body) {
-      e.preventDefault()
-      if (view==='home') start()
-      else if (view==='paused') resume()
-      else if (view==='results') $('#next').click()
+    if (panel) {
+      if (!e.repeat && ({studio:'KeyT',chart:'KeyM',manual:'Slash'})[panel] === code) setPanel(null)
+      return
     }
-  })
-  window.addEventListener('keyup',e=>keys.delete(e.code))
-  window.addEventListener('blur',pause)
-  document.addEventListener('visibilitychange',()=>{ if (document.hidden) pause() })
-  window.addEventListener('resize',resize)
-}
-
-// Keep type and touch targets at CSS resolution even when the 3D view
-// steps down. Hysteresis avoids repeatedly allocating depth textures.
-function resize() {
-  const px = scale*Math.min(devicePixelRatio,2,Math.sqrt(1500000/(innerWidth*innerHeight)))
-  const w=Math.max(1,Math.round(innerWidth*px)), h=Math.max(1,Math.round(innerHeight*px))
-  if (canvas.width!==w || canvas.height!==h) {
-    canvas.width=w
-    canvas.height=h
-    gpu?.resize(w,h)
-    lastDraw = 0
+    if (code in commands) {
+      e.preventDefault()
+      if (!e.repeat) commands[code]()
+    } else if (flying.includes(code)) {
+      e.preventDefault()
+      down.add(code)
+      $('hint').hidden = true
+      wake()
+    }
   }
-  instructions()
-}
-function adapt(dt) {
-  slow = dt>.024 ? slow+1 : Math.max(0,slow-2)
-  fast = dt<.018 ? fast+1 : Math.max(0,fast-3)
-  if ((slow>=26 && scale>.6) || (fast>=180 && scale<1)) {
-    scale = Math.min(1,Math.max(.55,scale+(slow>=26?-.15:.075)))
-    slow=fast=0
-    resize()
+  window.onkeyup = e => down.delete(e.code)
+  window.onblur = release
+  window.onresize = change
+  window.onhashchange = openLink
+  document.onvisibilitychange = () => {
+    release()
+    choir.focus(!document.hidden)
+    if (!document.hidden) change()
   }
+}
+function wake() {
+  if (scheduled || document.hidden) return
+  scheduled = true
+  requestAnimationFrame(frame)
+}
+function change() {
+  dirty = true
+  wake()
+}
+function axis(positive, negative) {
+  return Number(down.has(positive)) - Number(down.has(negative))
+}
+function steerToCore(dt) {
+  if (me.distance(seek) < .72) {
+    seek = null
+    release()
+    return true
+  }
+  const [x,y,z] = me.bearing(seek)
+  if (z > 0 && Math.hypot(x,y) < .001*z) return false
+  const factor = 1 - Math.exp(-7*dt)
+  me.look(Math.atan2(x, z)*factor, Math.atan2(y, Math.hypot(x,z))*factor)
+  return true
+}
+function fly(dt) {
+  const turn = axis('ArrowRight','ArrowLeft'), tilt = axis('ArrowUp','ArrowDown')
+  if (turn || tilt) {
+    seek = null
+    me.look(turn*dt*1.72,tilt*dt*1.48)
+    dirty = true
+  }
+  if (seek !== null && steerToCore(dt)) dirty = true
+  const moving = me.advance(dt, axis('KeyD','KeyA')+stick.x, axis('KeyE','KeyQ'),
+    axis('KeyW','KeyS')-stick.y, down.has('ShiftLeft') || down.has('ShiftRight'))
+  if (memory.voices !== me.voices()) {
+    const i = me.nearest()
+    memory.voices = me.voices()
+    choir.chime(i)
+    pulse = 1
+    toast(memory.voices === 15 ? 'All four voices are singing' : places[i]+'  ·  Voice awakened')
+    persist()
+  }
+  if (moving) dirty = true
+  return moving || down.size || stick.id !== null
+}
+function sculpt(dt) {
+  if (breath && breath.island !== me.nearest()) stopBreath()
+  if (breath && (!panel || panel === 'studio')) {
+    breath.angle += dt * .16
+    me.tune(Math.sin(breath.angle))
+    if (panel) $('fold').value = me.tuning()
+    dirty = true
+  }
+}
+// During sustained motion, adjust the pixel budget from batches of frame
+// intervals. Exclude the first frame after a resize or a full-quality still.
+function adapt(ms) {
+  if (settled || ms > 300) {
+    samples = elapsed = 0
+    return
+  }
+  samples++
+  if (samples > 1) elapsed += ms
+  if (samples < 10) return
+  const avg = elapsed / (samples-1)
+  samples = elapsed = 0
+  if (avg > 26) budget = Math.max(85000, Math.round(budget * .70))
+  if (avg < 18.5) budget = Math.min(810000, Math.round(budget * 1.18))
+}
+function render(detail) {
+  const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1
+  const maxPixels = detail ? 2150000 : budget
+  const ratio = Math.min(4096/Math.max(w,h), Math.sqrt(maxPixels/(w*h)),
+                         detail ? Math.max(devicePixelRatio,1.3) : devicePixelRatio)
+  const width = Math.max(1, Math.round(w * ratio)), height = Math.max(1, Math.round(h * ratio))
+  if (width !== canvas.width || height !== canvas.height) {
+    canvas.width = width
+    canvas.height = height
+    gpu.resize(width,height)
+  }
+  return gpu.draw(me,detail,quiet,sun,pulse)
 }
 function frame(now) {
-  const dt = Math.max(0, Math.min(.25,(now-last)*.001))
-  last = now
-  if (view!=='paused') clock+=dt
-  const title = view==='home' || view==='map'
-  const move = dt*2.15
-  menu = Math.max(0,Math.min(1,menu+(title?move:-move)))
-  if (view==='running') race(dt)
-  // Static pause screen. Let slower ambient movement tick at 30 Hz.
-  const playing = view==='running'
-  if (playing || !lastDraw || (view!=='paused' && now-lastDraw>=32)) {
-    if (gpu.draw(run,clock,menu*menu*(3-2*menu))) {
-      if (playing && lastDraw) adapt((now-lastDraw)*.001)
-      lastDraw = now
+  scheduled = false
+  if (document.hidden) return
+  const ms = lastFrame ? now-lastFrame : 16
+  lastFrame = now
+  const dt = clamp(ms/1000,.001,.16)
+  const flying = !panel && fly(dt)
+  sculpt(dt)
+  if (pulse > 0) {
+    pulse = Math.max(0,pulse-dt*1.25)
+    dirty = true
+  }
+  if (dirty) {
+    adapt(ms)
+    instruments()
+    choir.listen(me)
+    lastChange = now
+    settled = false
+  }
+  const refine = !settled && now-lastChange >= 220
+  if (dirty || refine) {
+    try {
+      dirty = !render(refine)
+      settled = refine && !dirty
+    } catch (e) {
+      return gallery(e)
     }
   }
-  requestAnimationFrame(tick)
+  if (flying || !settled) wake()
+  else lastFrame = 0
 }
-function tick(now) {
-  try { frame(now) } catch (e) { fail(e) }
+
+function gallery(error) {
+  if (error) console.warn('WebGPU unavailable', error)
+  $('loading').hidden = $('hud').hidden = $('shade').hidden = true
+  $('gallery').hidden = false
+  $('reason').textContent = isSecureContext ?
+    'This browser could not start WebGPU. Open in a WebGPU browser to fly through these islands.' :
+    'Open over HTTPS in a WebGPU browser to fly. These four views were captured in the game.'
+  for (const i of [1,0,2,3]) {
+    const a = document.createElement('a')
+    a.href = photos[i]
+    a.innerHTML = '<img alt="'+places[i]+'" src="'+a.href+'">'
+    $('photos').append(a)
+  }
 }
-function fail(error) {
-  console.error(error)
-  show('boot')
-  const boot = $('#boot')
-  boot.textContent = String(error)
-  const video = document.createElement('video')
-  video.controls = true
-  video.playsInline = true
-  video.preload = 'none'
-  video.poster = 'jump.png'
-  video.src = 'cloudbreak.mp4'
-  video.setAttribute('aria-label','Watch a run through Cloudbreak')
-  boot.append(video)
-}
-async function boot() {
-  if (!isSecureContext) throw 'Open Sunfold over HTTPS to enable WebGPU.'
-  if (!navigator.gpu) throw 'Sunfold needs a WebGPU browser. Try a current version of Chrome or Safari.'
-  resize()
+async function start() {
+  if (!isSecureContext || !navigator.gpu) return gallery()
   await init()
+  me = new Explorer()
+  me.visit(1)
   load()
-  run = new Race(course)
-  gpu = await create_renderer(canvas,run)
-  resize()
-  bind()
-  home()
-  last=performance.now()
-  requestAnimationFrame(tick)
+  gpu = await create_renderer(canvas, me)
+  bindUI()
+  bindFlight()
+  $('hud').hidden = false
+  $('hint').textContent = touch ? 'Drag to look  ·  Pad to fly  ·  Pinch to shrink' :
+    'Drag to look  ·  WASD to fly  ·  Scroll to change size'
+  openLink()
+  $('loading').hidden = true
+  document.body.dataset.ready = 'true'
+  change()
 }
-boot().catch(fail)
+start().catch(gallery)
