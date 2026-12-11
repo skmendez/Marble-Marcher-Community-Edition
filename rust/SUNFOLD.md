@@ -33,7 +33,7 @@ the main event. The requested preview is the browser game.
 
 Use Rust for the fixed-step simulation, geometry and WebGPU renderer. Put the
 campaign in its own workspace member using the fork's marble-csg directly.
-Evaluate CSG and recursive folds at build-of-course time. Extract exposed
+Evaluate CSG and recursive folds when loading the course. Extract exposed
 faces on a grid aligned to the features, and drive contact from the same
 field. Batch the static world, stream only dynamic state, use depth testing,
 and limit rendered pixels independently of DOM type and controls. This pays
@@ -56,7 +56,7 @@ on browser input, audio, storage and presentation. No runtime asset service.
 - [x] Ship touch and keyboard play, course selection, audio, saves and results.
   Verified the preview host allowlist and WASM content type. Awaiting HTTPS
   termination for secure-context testing on an actual phone.
-- [ ] Play through, tune, measure the browser build, capture desktop and
+- [x] Play through, tune, measure the browser build, capture desktop and
   phone views, and publish the branch and tailnet preview.
 
 Test real runs through the same simulation the player uses, including failure
@@ -81,3 +81,38 @@ from observations. Only bind the preview to 100.73.6.61 on port 5185.
   and scales resolution with sustained frame time. A trial using a GPU
   completion callback was removed after browser testing exposed an
   unimplemented function in wgpu 24.
+
+## Verification on latch
+
+All 321 Rust workspace tests passed. The new eight cover recursive occupancy,
+mesh bounds, WGSL validation, input timing and buffering, takeoff grace,
+checkpoint recovery, ghost playback, and all six runs. The tests drive the
+actual simulation and check each finish under par with all shards. The
+browser also exercised pause, resume, touch jump, dive, drag and restart.
+
+| At 640 × 360 | Original at 717af53 | Sunfold |
+| --- | ---: | ---: |
+| Mean interval, first 40 frames after warmup | 184.9 ms | 118.3 ms |
+| Mean interval, repeat | 181.9 ms | 120.7 ms |
+| WASM after wasm-bindgen, uncompressed | 21,801,051 bytes | 168,116 bytes |
+
+Chromium software WebGPU, three pinned CPU cores, alternating builds, one
+browser at a time. Compared the default Menger view and the First Light
+starting camera held still, with resolution scaling disabled. Each interval
+includes browser scheduling and waiting for the queue to finish. The mean
+fell from 183.4 to 119.5 ms, about 35%. The scenes, workloads and application
+features differ. Sunfold trades free-form live editing and full per-pixel
+marching for a static, grid-aligned course with holes exactly one metre or
+larger. The Bevy reference used the release profile with LTO off and 12 codegen
+units to limit build costs. Sunfold used the workspace release profile.
+The size comparison excludes JS, assets and the optional preview video.
+
+This machine has no hardware GPU. Its Chromium compositor couldn't display
+the WebGPU swapchain reliably. For both builds the harness substituted a
+readable GPU texture, with copying disabled during timing. All screenshots
+are from actual rendered frames. The [Cloudbreak clip](sunfold/media/cloudbreak.mp4)
+uses scripted inputs, a fixed 60 Hz simulation driver sampled at 30 fps,
+and the game audio rendered offline for the same run. Playback speed is
+independent of rendering speed on the host. Phone-sized Chrome viewports
+and touch emulation were checked. Physical device performance and normal
+presentation on a phone still need verification after HTTPS is available.

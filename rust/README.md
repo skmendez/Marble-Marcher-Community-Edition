@@ -1,3 +1,63 @@
+# Sunfold · Marble Marcher
+
+[Watch the 11-second gameplay clip](sunfold/media/cloudbreak.mp4) ·
+[Phone view](sunfold/media/phone.png) · [Design and measurements](SUNFOLD.md)
+
+![Approaching the first jump in Cloudbreak](sunfold/media/jump.png)
+
+The **sunfold** workspace member is the browser game. The existing Bevy
+scene explorer is still available below.
+
+| Action | Keyboard | Phone |
+| --- | --- | --- |
+| Start | Enter | Start run |
+| Steer | A / D or ← / → | Drag horizontally |
+| Jump | Space or ↑ | Tap the screen or Jump |
+| Dive | Press jump again in the air | Tap again or use Dive |
+| Pause | Escape | Ⅱ |
+| Restart | R | Pause → Restart |
+
+The marble rolls forward automatically. Collect a shard for speed. Orange
+arrows mark takeoff points. Dive onto solid ground for another burst. Missing
+a landing sends you back to the last gate with your collected shards. The
+clock keeps running during a fall.
+
+Each course awards three marks. Finish, collect every shard, and beat par.
+Finishing opens the next course. On replay the cyan ghost follows your best
+run. Records, unlocks, mute and ghosts are local to the browser and origin.
+
+## Build the game
+
+From `rust/`, with a recent stable Rust and the CLI matching `Cargo.lock`
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.126 --locked
+scripts/build_sunfold.sh
+cargo test --locked -p sunfold
+```
+
+The static output is `${CARGO_TARGET_DIR:-target}/sunfold-site`. Pass a
+destination directory to the script to override it. Use a secure browser
+context with WebGPU. On latch, the tailnet HTTP origin can be started with
+`python3 scripts/serve_sunfold.py "${CARGO_TARGET_DIR:-target}/sunfold-site"`.
+It binds only to `100.73.6.61:5185` and accepts the address, `latch` and
+`latch.tail68850f.ts.net`. HTTPS termination is separate. An insecure page
+or unsupported browser offers the recorded run instead. The playable page
+doesn't fetch the video.
+
+For an optional portrait browser test, use Node with `playwright-core`
+available and `CHROMIUM` set to the executable. It routes the bundle in
+memory and tests steering, a clean finish and the saved unlock.
+
+```sh
+node scripts/smoke_sunfold.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site" phone.png
+```
+
+Set `READBACK=1` for a headless host unable to present WebGPU textures.
+This test mode reads the rendered texture into a 2D canvas for the capture.
+It does not exercise browser swapchain presentation.
+
 # Marble Marcher CSG renderer (Rust/Bevy port)
 
 A port of this repo's C++ CSG fractal framework (`src/fractals/`) to Rust,

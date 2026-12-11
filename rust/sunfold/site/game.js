@@ -278,7 +278,16 @@ function tick(now) {
 function fail(error) {
   console.error(error)
   show('boot')
-  label('#boot', String(error))
+  const boot = $('#boot')
+  boot.textContent = String(error)
+  const video = document.createElement('video')
+  video.controls = true
+  video.playsInline = true
+  video.preload = 'none'
+  video.poster = 'jump.png'
+  video.src = 'cloudbreak.mp4'
+  video.setAttribute('aria-label','Watch a run through Cloudbreak')
+  boot.append(video)
 }
 async function boot() {
   if (!isSecureContext) throw 'Open Sunfold over HTTPS to enable WebGPU.'
