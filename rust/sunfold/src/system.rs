@@ -116,6 +116,31 @@ pub fn star() -> Object {
         };
         cuts = Object::Union(Box::new(cuts), Box::new(veins));
     }
+    // Bisect the angular sectors too. The openings overlap near the
+    // core, leaving a network of branching arches between the two skins.
+    let mut sectors = Vec::new();
+    for (j, angle) in [-0.41, 0.245, -0.202, 0.117, -0.101, 0.06]
+        .into_iter()
+        .enumerate()
+    {
+        sectors.extend([
+            Fold::SmoothAbs {
+                local: Const(0.048),
+                world: Const(0.),
+            },
+            Fold::Rotate {
+                axis: if j % 2 == 0 { Axis::Z } else { Axis::X },
+                mat: Mat2Value::Const(rotation_mat2(angle)),
+            },
+        ]);
+        if j % 2 == 1 {
+            let vents = Object::Fractal {
+                fold: Fold::Series(sectors.clone()),
+                base: Box::new(cylinder([0.75, 0.47, 0.28][j / 2])),
+            };
+            cuts = Object::Union(Box::new(cuts), Box::new(vents));
+        }
+    }
     // Sort into the sector nearest the Y axis. Pull the largest
     // coordinate into Y, leaving the other two for the passage field.
     let holes = Object::Fractal {
@@ -133,4 +158,35 @@ pub fn star() -> Object {
         base: Box::new(Object::Difference(Box::new(sphere(5.945)), Box::new(holes))),
         offset: Const(0.055),
     }
+}
+
+// Optical depth to the top of a unit atmosphere. Both atmosphere profiles
+// use the same normalized falloff and differ in radius and extinction.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub fn optical_depth() -> Vec<u8> {
+    let mut table = Vec::with_capacity(128 * 64);
+    for y in 0..64 {
+        let r = y as f64 / 63.;
+        for x in 0..128 {
+            let mu = 2. * (x as f64 / 127.) - 1.;
+            let b = r * mu;
+            let dt = ((1. - r * r + b * b).sqrt() - b) / 64.;
+            let mut depth = 0.;
+            for k in 0..64 {
+                let t = (k as f64 + 0.5) * dt;
+                let height = (r * r + t * t + 2. * t * b).max(0.).sqrt();
+                depth += dt * ((-13. * (height - 0.68).max(0.)).exp() - 0.0156).max(0.);
+            }
+            table.push(((depth * 0.5).sqrt() * 255.).round() as u8);
+        }
+    }
+    table
+}
+
+#[test]
+fn longer_atmospheric_path_at_sunset() {
+    let table = optical_depth();
+    let row = &table[48 * 128..49 * 128];
+    assert!(row[0] > row[64] && row[64] > row[127]);
+    assert_eq!(table[128 * 64 - 1], 0);
 }

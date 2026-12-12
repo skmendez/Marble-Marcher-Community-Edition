@@ -1,4 +1,5 @@
 //! One fullscreen triangle, a uniform block and the fork's WGSL ray marcher.
+use crate::{flight::HULL, system, Flight};
 use crate::{
     shader,
     software::Readback,
@@ -7,7 +8,10 @@ use crate::{
 };
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
-use wgpu::*;
+use wgpu::{
+    util::{DeviceExt, TextureDataOrder},
+    *,
+};
 
 #[wasm_bindgen]
 pub struct Renderer {
@@ -21,7 +25,7 @@ pub struct Renderer {
     frame: Buffer,
 }
 const BODY: usize = 15; // bounding sphere + fourteen parameter slots
-const VECTORS: usize = 7 + COUNT * BODY;
+const VECTORS: usize = 10 + COUNT * BODY;
 
 #[wasm_bindgen]
 pub async fn create_renderer(
@@ -67,26 +71,78 @@ pub async fn create_renderer(
         usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
+    let table = device.create_texture_with_data(
+        &queue,
+        &TextureDescriptor {
+            label: Some("Optical depth"),
+            size: Extent3d {
+                width: 128,
+                height: 64,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::R8Unorm,
+            usage: TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        TextureDataOrder::LayerMajor,
+        &system::optical_depth(),
+    );
+    let sampler = device.create_sampler(&SamplerDescriptor {
+        min_filter: FilterMode::Linear,
+        mag_filter: FilterMode::Linear,
+        ..Default::default()
+    });
     let group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
         label: None,
-        entries: &[BindGroupLayoutEntry {
-            binding: 0,
-            visibility: ShaderStages::VERTEX_FRAGMENT,
-            ty: BindingType::Buffer {
-                ty: BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
+        entries: &[
+            BindGroupLayoutEntry {
+                binding: 0,
+                visibility: ShaderStages::VERTEX_FRAGMENT,
+                ty: BindingType::Buffer {
+                    ty: BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
             },
-            count: None,
-        }],
+            BindGroupLayoutEntry {
+                binding: 1,
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Texture {
+                    sample_type: TextureSampleType::Float { filterable: true },
+                    view_dimension: TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            BindGroupLayoutEntry {
+                binding: 2,
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Sampler(SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
     });
     let group = device.create_bind_group(&BindGroupDescriptor {
         label: None,
         layout: &group_layout,
-        entries: &[BindGroupEntry {
-            binding: 0,
-            resource: frame.as_entire_binding(),
-        }],
+        entries: &[
+            BindGroupEntry {
+                binding: 0,
+                resource: frame.as_entire_binding(),
+            },
+            BindGroupEntry {
+                binding: 1,
+                resource: BindingResource::TextureView(&table.create_view(&Default::default())),
+            },
+            BindGroupEntry {
+                binding: 2,
+                resource: BindingResource::Sampler(&sampler),
+            },
+        ],
     });
     let layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
         label: None,
@@ -158,25 +214,6 @@ impl Renderer {
         pulse: f32,
         touch: f32,
     ) -> Result<bool, JsValue> {
-        let mut target = None;
-        let texture = if let Some(output) = &self.readback {
-            if output.pending.get() {
-                return Ok(false);
-            }
-            &output.texture
-        } else {
-            let frame = match self.surface.get_current_texture() {
-                Ok(frame) => frame,
-                Err(SurfaceError::Lost | SurfaceError::Outdated) => {
-                    self.surface.configure(&self.device, &self.config);
-                    return Ok(false);
-                }
-                Err(SurfaceError::Timeout) => return Ok(false),
-                Err(e) => return Err(e.to_string().into()),
-            };
-            &target.insert(frame).texture
-        };
-        let view = texture.create_view(&Default::default());
         let eye = me.camera(quiet);
         let [right, up, forward] = me.axes();
         let focal = Explorer::focal(aspect);
@@ -209,8 +246,76 @@ impl Renderer {
                 *dst = slot.to_array();
             }
         }
+        self.present(&frame)
+    }
+    pub fn fly(
+        &mut self,
+        ship: &Flight,
+        aspect: f32,
+        reference_height: u32,
+        quiet: bool,
+    ) -> Result<bool, JsValue> {
+        let mut frame = [[0f32; 4]; VECTORS];
+        let eye = ship.eye(quiet);
+        let focal = Explorer::focal(aspect);
+        let q = ship.attitude;
+        frame[0][3] = focal;
+        frame[1] = (q * glam::Vec3::X).extend(aspect).to_array();
+        frame[2] = (q * glam::Vec3::Y)
+            .extend(1. / (reference_height.max(1) as f32 * focal))
+            .to_array();
+        frame[3] = (q * glam::Vec3::NEG_Z)
+            .extend(1. / (self.config.height as f32 * focal))
+            .to_array();
+        let delta = (ship.p - eye).as_vec3();
+        frame[4] = delta
+            .extend(if delta.length() > HULL as f32 * 2.7 {
+                HULL as f32
+            } else {
+                0.
+            })
+            .to_array();
+        frame[5][3] = ship.awake as f32;
+        // Subtract in double precision before converting to the GPU frame.
+        for (i, island) in ship.islands.iter().enumerate() {
+            let k = 7 + BODY * i;
+            frame[k] = (ship.bodies[i].p - eye).as_vec3().extend(BOUND).to_array();
+            for (dst, slot) in frame[k + 1..k + BODY].iter_mut().zip(island.params.slots()) {
+                *dst = slot.to_array();
+            }
+        }
+        frame[VECTORS - 3] = (-eye)
+            .as_vec3()
+            .extend(system::RADIUS[system::SUN] as f32)
+            .to_array();
+        frame[VECTORS - 2] = ship.hull.conjugate().to_array();
+        frame[VECTORS - 1] = ship.thrust.extend(ship.clock() as f32).to_array();
+        self.present(&frame)
+    }
+}
+impl Renderer {
+    fn present(&mut self, frame: &[[f32; 4]; VECTORS]) -> Result<bool, JsValue> {
+        let mut target = None;
+        let texture = if let Some(output) = &self.readback {
+            if output.pending.get() {
+                return Ok(false);
+            }
+            &output.texture
+        } else {
+            let frame = match self.surface.get_current_texture() {
+                Ok(frame) => frame,
+                Err(SurfaceError::Lost | SurfaceError::Outdated) => {
+                    self.surface.configure(&self.device, &self.config);
+                    return Ok(false);
+                }
+                Err(SurfaceError::Timeout) => return Ok(false),
+                Err(e) => return Err(e.to_string().into()),
+            };
+            &target.insert(frame).texture
+        };
+        let view = texture.create_view(&Default::default());
         self.queue
-            .write_buffer(&self.frame, 0, bytemuck::cast_slice(&frame));
+            .write_buffer(&self.frame, 0, bytemuck::cast_slice(frame));
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {

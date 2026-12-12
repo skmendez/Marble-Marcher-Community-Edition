@@ -13,8 +13,13 @@ struct Field {
     light:vec4f,     // sun angle, wave, phase, voices
     touch:vec4f,     // last picked point and remaining resonance
     worlds:array<Body,N>,
+    star:vec4f,      // camera relative position and radius, zero in survey
+    rotation:vec4f,  // inverse hull orientation
+    engine:vec4f,    // thruster vector and system time
 }
 @group(0) @binding(0) var<uniform> f: Field;
+@group(0) @binding(1) var depthLut:texture_2d<f32>;
+@group(0) @binding(2) var linearFilter:sampler;
 
 struct Screen {
     @builtin(position) clip:vec4f,
@@ -61,6 +66,7 @@ fn stripe(value:f32,mean:f32,limits:vec2f,h:f32,footprint:f32)->f32{
 // Skylight and aerial perspective share a horizon. A broad source
 // warms the air toward the light even when the surface is in shadow.
 fn sky(rd:vec3f,sun:vec3f)->vec3f{
+    if f.star.w>0. {return night(rd);}
     let h=rd.y;
     let light=.5+.5*dot(rd,sun);
     let mist=vec3f(.92,.86,.72)*(.57+.57*light);
@@ -174,8 +180,20 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     let penumbra=.135*along+h;
     let shade=smoothstep(r-penumbra,r+penumbra,across);
     shadow*=mix(1.,shade,smoothstep(.01,.5,r/penumbra));
-    let hemi=mix(vec3f(.13,.105,.17),vec3f(.28,.50,.92),n.y*.5+.5);
-    let warm=vec3f(1.,.86,.68)*1.59;
+    var hemi=mix(vec3f(.13,.105,.17),vec3f(.28,.50,.92),n.y*.5+.5);
+    var warm=vec3f(1.,.86,.68)*1.59;
+    if f.star.w>0. {
+        let world=f.worlds[k].sphere.xyz+p;
+        let to=f.star.xyz-world;
+        let radial=p/max(.0001,polyp);
+        let daylight=smoothstep(-.26,.15,dot(radial,sun));
+        let direct=irradiance(to)*eclipse(world,k);
+        // Keep hollow airless structures open to direct illumination.
+        let open=select(daylight,1.,air_radius(k)==0.);
+        warm=vec3f(1.7,1.53,1.34)*sunlight(k,p,sun)*direct*open;
+        hemi=mix(vec3f(.09,.079,.084),vec3f(.25,.39,.59),dot(radial,n)*.5+.5)
+               *(.08+daylight*min(1.65,direct)*select(.27,.96,air_radius(k)>0.));
+    }
     // Broad occlusion from the marble is strongest directly under it.
     // The tight umbra is cast along the actual light direction above.
     let inv=1./max(.000001,dist);
@@ -209,6 +227,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     c+=warmth*(glint*trace+echo*(.084+glint*.93+polish*.24));
     let incidence=max(0.,dot(n,lamp*inv));
     c+=vec3f(.98,.48,.12)*albedo*min(1.4,gap*gap*5.)*incidence*f.light.z*contact;
+    if f.star.w>0. {return c;}
     let haze=1.-exp(-.053*t-.003*t*t);
     return mix(c,sky(rd,sun),haze);
 }
@@ -267,20 +286,25 @@ fn film(c:vec3f)->vec3f{
     let uv=in.uv;
     let ro=f.eye.xyz;
     let rd=normalize(f.forward.xyz*f.eye.w+f.right.xyz*(uv.x*f.right.w)+f.up.xyz*uv.y);
-    let sun=normalize(vec3f(sin(f.light.x),.6+.34*sin(f.light.x),-cos(f.light.x)));
+    let flight=f.star.w>0.;
+    var sun=normalize(vec3f(sin(f.light.x),.6+.34*sin(f.light.x),-cos(f.light.x)));
+    if flight{sun=normalize(f.star.xyz+1e-8);}
     let angle=f.up.w*.56;
-    var nearest=MAX_DIST;
+    let limit=select(MAX_DIST,4096.,flight);
+    var nearest=limit;
     var selected=N;
     var steps=0.;
     var result=vec3f(0.);
     let marble=ray_sphere_clip(ro,rd,f.pearl.xyz,max(.00001,f.pearl.w));
     if f.pearl.w>0. && marble.x>0. && marble.x<marble.y {
         nearest=marble.x;
-        result=ball(rd,normalize(ro+rd*nearest-f.pearl.xyz),sun);
+        let n=normalize(ro+rd*nearest-f.pearl.xyz);
+        if flight {result=hull(rd,n,sun);}
+        else {result=ball(rd,n,sun);}
     }
     for(var i=0u;i<N;i++){
         let body=f.worlds[i].sphere;
-        let range=ray_sphere_clip(ro,rd,body.xyz,body.w+.01);
+        let range=clip_body(ro,rd,body.xyz,body.w+.01);
         let end=min(nearest,range.y);
         if range.x>=end {continue;}
         params=f.worlds[i].slots;
@@ -291,10 +315,15 @@ fn film(c:vec3f)->vec3f{
             steps=f32(hit.iters);
         }
     }
+    if flight {
+        let stellar=stellar_ray(rd,nearest);
+        if stellar.w<nearest {result=stellar.xyz;nearest=stellar.w;selected=N;}
+    }
     if selected<N {
+        if flight {sun=normalize(f.star.xyz-rd*nearest+1e-8);}
         params=f.worlds[selected].slots;
         result=surface(selected,ro-f.worlds[selected].sphere.xyz+rd*nearest,rd,nearest,sun,steps);
-    } else if nearest>=MAX_DIST {
+    } else if nearest>=limit {
         result=sky(rd,sun);
     }
     // Analytic light sources, occluded by the marched surface.
@@ -309,5 +338,6 @@ fn film(c:vec3f)->vec3f{
         result+=vec3f(.93,.85,.67)*(1.-smoothstep(.072,.083,d));
         result+=color*f.light.y*exp(-abs(d-.18-(1.-f.light.y)*.65)*86.);
     }
+    if flight {result=atmosphere(rd,nearest,result+corona(rd,nearest));}
     return vec4f(film(result*(1.-.042*dot(uv,uv)))+(hash(in.clip.xy)-.5)*.009,1.);
 }

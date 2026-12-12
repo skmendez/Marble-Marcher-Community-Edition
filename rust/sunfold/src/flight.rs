@@ -101,6 +101,7 @@ impl Flight {
         self.p = self.bodies[1].p + HOME;
         self.v = self.bodies[1].v;
         self.attitude = camera_rotation(Vec3::new(-1., 0.22, -0.28), HOME.as_vec3().normalize());
+        self.look(-0.33, -0.31, 0.);
         self.hull = Quat::IDENTITY;
         self.spin = Vec3::ZERO;
         self.thrust = Vec3::ZERO;
@@ -416,6 +417,7 @@ impl Flight {
         let d = |axis: DVec3| self.field(i, q + axis * 0.00015) - self.field(i, q - axis * 0.00015);
         dvec3(d(DVec3::X), d(DVec3::Y), d(DVec3::Z)).normalize_or_zero()
     }
+    #[cfg(any(test, target_arch = "wasm32"))]
     pub(crate) fn eye(&self, first: bool) -> DVec3 {
         if first {
             return self.p;
@@ -648,6 +650,7 @@ mod tests {
             }
         }
         assert_eq!(f.mode, Mode::Coast, "r={} v={}", f.distance(1), f.speed(1));
+        assert!(f.eye(false).distance(f.p) > HULL * 10.);
         let v = f.v;
         f.look(0.7, -0.3, 1.1);
         f.manual(true);
@@ -697,7 +700,21 @@ mod tests {
             }
         }
         assert!(f.p.z < -6.1 && f.awake & 16 != 0);
-        assert!(f.field(SUN, dvec3(3.8, 1., 1.)) < 0.);
+        // The photosphere must contain both traversable vents and
+        // solid walls. A single coordinate can move into a new branch.
+        let mut walls = 0;
+        let mut gaps = 0;
+        for i in 0..400 {
+            let q = dvec3(20., (i % 20) as f64, (i / 20) as f64).normalize() * 5.6;
+            let d = f.field(SUN, q);
+            if d < -HULL {
+                walls += 1;
+            }
+            if d > HULL {
+                gaps += 1;
+            }
+        }
+        assert!(walls > 60 && gaps > 60, "walls {walls} gaps {gaps}");
     }
     #[test]
     fn lift_roll_and_park() {

@@ -11,6 +11,8 @@ pub(crate) fn source(explorer: &Explorer) -> String {
     let slots = island.params.slots().len();
     let stone = generate_named_scene_functions(&island.stone, "stone");
     let cuts = generate_named_scene_functions(&island.cuts, "cuts");
+    let star = generate_named_scene_functions(&crate::system::star(), "star");
+    let solar = include_str!("solar.wgsl");
     let material = include_str!("sun.wgsl");
     format!(
         "const N:u32={COUNT}u;
@@ -21,8 +23,10 @@ var<private> params: Slots;
 {HELPERS}
 {stone}
 {cuts}
+{star}
 {MARCH_CORE}
-{material}"
+{material}
+{solar}"
     )
 }
 
