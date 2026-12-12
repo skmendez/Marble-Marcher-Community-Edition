@@ -78,6 +78,7 @@ function startFlight() {
     disturb()
   }
   function openPanel(id){
+    perf?.pause()
     clearInput()
     choir.engines(0,0)
     setTools(false)
@@ -287,6 +288,7 @@ function startFlight() {
     queued=false
     timer=null
     if(modal||document.hidden)return
+    const started=perf?.time()
     const elapsed=stamp?(now-stamp):0
     const dt=Math.max(0,Math.min(elapsed/1000,ship.parked()?2:.4))
     stamp=now
@@ -313,14 +315,18 @@ function startFlight() {
     const resting=ship.parked() || (ship.assisted() && !ship.stabilizing() && ship.speed(ship.nearest())<.003)
     const refine=resting && !down.size && !fingers.size && now-lastInput>=220
     telemetry()
+    const draw=perf?.time()
+    let submitted=false
     if(!gpu.busy()){
       try{
         if(target===canvas && !refine)adapt(elapsed)
         const [aspect,height]=viewport(refine)
-        active=!gpu.fly(ship,aspect,height,first)
+        submitted=gpu.fly(ship,aspect,height,first)
+        active=!submitted
         settled=refine&&!active
       }catch(e){$('flight').hidden=true;return gallery(e)}
     }
+    perf?.frame(started,draw,target,ship,refine,submitted)
     // A parked ship moves with its world. Refresh slow planetary light
     // without continuously submitting expensive full-resolution frames.
     if(refine && settled && !active) timer=setTimeout(wakeShip,target===canvas?460:1400)

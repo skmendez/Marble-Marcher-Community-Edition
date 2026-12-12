@@ -1,0 +1,152 @@
+// The private preview is the only collector. Each page load starts over.
+// Times are milliseconds. Pixel counts are rounded to thousands.
+const bounds = [8.6,11.5,14,17.5,20,25,30,34.5,42,50,67,84,100,150,200,250,500]
+const origin = 'https://latch.tail68850f.ts.net:8445'
+const preference = 'sunfold.performance'
+const ms = n => Math.min(60000, Math.max(0, n))
+const round = n => Math.round(n*10)/10
+
+export function performanceLog(build) {
+  if(location.origin!==origin || !isSecureContext) return null
+  const params=new URLSearchParams(location.search)
+  const option=params.get('perf')
+  const test=option==='test'
+  // Keep automated runs out of phone reports, including the live smoke tests.
+  if(navigator.webdriver && !test) return null
+  const mobile=navigator.userAgentData?.mobile ||
+    (navigator.maxTouchPoints>0 && matchMedia('(pointer:coarse)').matches &&
+      Math.min(screen.width,screen.height)<=800)
+  if(!mobile && !test) return null
+  const atlas=params.has('atlas')||location.hash.startsWith('#view=')
+  let enabled=true
+  try { enabled=localStorage.getItem(preference)!=='off' } catch {}
+  const switches=document.querySelectorAll('[data-performance]')
+  let id, seq, timer, previous, pixels, rows, skipped, generation=0
+  let queue=null, outstanding=false, sampledAt=-Infinity, backend='unknown'
+  let first=true
+  function reset(){
+    generation++
+    id=Array.from(crypto.getRandomValues(new Uint8Array(8)),v=>v.toString(16).padStart(2,'0')).join('')
+    rows=new Map()
+    seq=skipped=previous=pixels=0
+    clearTimeout(timer)
+    timer=null
+    for(const button of switches){
+      button.hidden=false
+      button.textContent='Share performance data · '+(enabled?'On':'Off')
+      button.setAttribute('aria-pressed',String(enabled))
+      button.onclick=()=>set(!enabled)
+    }
+  }
+  function set(value){
+    enabled=value
+    try { localStorage.setItem(preference,value?'on':'off') } catch {}
+    reset()
+    if(enabled) flush('start')
+  }
+  function flush(event){
+    clearTimeout(timer)
+    timer=null
+    if(!enabled || (!rows.size && event==='sample'))return
+    const records=Array.from(rows.values())
+    rows.clear()
+    for(const row of records){
+      for(const field of ['ms','worst','update','draw','queue','qmax'])row[field]=round(row[field])
+    }
+    const report={v:1,build,id,seq:seq++,source:test?'test':'phone',event,backend,
+      page:atlas?'atlas':'flight',age:Math.round(performance.now()),skipped,
+      display:Math.round(innerWidth*innerHeight*devicePixelRatio**2/10000)*10,rows:records}
+    skipped=0
+    // Do not block a frame on network I/O or queue a backlog if disconnected.
+    fetch('/performance',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',
+      mode:'same-origin',keepalive:true,redirect:'error',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(report)}).catch(()=>{})
+  }
+  function pause(){
+    previous=0
+    generation++
+  }
+  function hide(){
+    pause()
+    flush('sample')
+  }
+  addEventListener('pagehide',hide)
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)hide()})
+  addEventListener('storage',e=>{
+    if(e.key===preference && e.newValue==='off'){enabled=false;reset()}
+  })
+  if(option==='off')set(false)
+  else {
+    reset()
+    if(option==='on')set(true)
+    else flush('start')
+  }
+  function renderer(canvas,software){
+    backend=software?'software':'webgpu'
+    // Feature-detect access to the configured browser queue. Never wait
+    // for a result in the rendering loop or request another GPU device.
+    if(!software){
+      try{
+        const device=canvas.getContext('webgpu')?.getConfiguration?.()?.device
+        if(device?.queue?.onSubmittedWorkDone)queue=device.queue
+        device?.lost?.then(()=>flush('lost'))
+      }catch{}
+    }
+  }
+  function probe(now,row){
+    if(!queue || outstanding || now-sampledAt<1000)return
+    sampledAt=now
+    const token=generation
+    outstanding=true
+    try{
+      queue.onSubmittedWorkDone().then(()=>{
+        if(token!==generation || !enabled || document.hidden)return
+        const elapsed=ms(performance.now()-now)
+        row.queue+=elapsed
+        row.qmax=Math.max(row.qmax,elapsed)
+        row.probes++
+      }).catch(()=>{queue=null}).finally(()=>{outstanding=false})
+    }catch{queue=null;outstanding=false}
+  }
+  function frame(start,draw,canvas,player,detail,submitted){
+    if(!enabled || document.hidden)return
+    if(!submitted){skipped++;return}
+    const now=performance.now()
+    const size=Math.round(canvas.width*canvas.height/1000)
+    const near=player.nearest()
+    const scene=atlas || player.distance(near)<(near===4?12:6.5)?near:5
+    const task=detail?'detail':atlas?'atlas':player.parked()?'look':'flight'
+    const key=scene+task
+    let row=rows.get(key)
+    if(!row){
+      row={scene,task,n:0,ms:0,worst:0,bins:Array(bounds.length+1).fill(0),
+        update:0,draw:0,kpx:0,lo:size,hi:size,resizes:0,queue:0,qmax:0,probes:0}
+      rows.set(key,row)
+    }
+    // Count successful motion submissions only. Detail frames refresh
+    // on a slow timer and have their own cost records with no FPS.
+    if(!detail && previous){
+      const dt=ms(now-previous)
+      let bin=0
+      while(dt>bounds[bin])bin++
+      row.bins[bin]++
+      row.ms+=dt
+      row.worst=Math.max(row.worst,dt)
+    }
+    previous=detail?0:now
+    row.n++
+    row.update+=ms(draw-start)
+    row.draw+=ms(now-draw)
+    row.kpx+=size
+    row.lo=Math.min(row.lo,size)
+    row.hi=Math.max(row.hi,size)
+    if(pixels && size!==pixels)row.resizes++
+    pixels=size
+    if(first){first=false;flush('ready')}
+    else {
+      probe(now,row)
+      if(!timer)timer=setTimeout(()=>flush('sample'),6000)
+    }
+  }
+  return {renderer,frame,pause,flush,skip:()=>{if(enabled)skipped++},time:()=>enabled?performance.now():0}
+}

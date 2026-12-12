@@ -164,6 +164,7 @@ main {background:linear-gradient(#717f82,#c9bfad)}
 #burn output {text-align:right;color:var(--gold)}
 #logbook .saved {margin-top:12px;padding:6px 0 0}
 #guide .actions {margin-top:24px}
+[data-performance] {width:100%;margin-top:10px;font-size:12px}
 @media(max-height:560px){
   #cover {display:block; padding:8px 70px 8px 8px}
   #cover section {margin:auto}

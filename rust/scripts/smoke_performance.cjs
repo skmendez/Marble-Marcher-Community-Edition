@@ -1,0 +1,74 @@
+// Use the real game and a separate, short-lived test identity on the preview.
+// With LIVE unset, Chromium serves every byte from the local build.
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const path=require('node:path')
+const fs=require('node:fs')
+const origin='https://latch.tail68850f.ts.net:8445'
+
+async function main(){
+  const root=path.resolve(process.argv[2])
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM,
+    args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader']})
+  try {
+    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+    const errors=[],reports=[],statuses=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    page.on('request',req=>{
+      if(req.method()!=='POST')return
+      assert.equal(req.url(),origin+'/performance')
+      assert.ok(!req.headers().referer)
+      reports.push(req.postDataJSON())
+    })
+    page.on('response',resp=>{
+      if(resp.request().method()==='POST')statuses.push(resp.status())
+    })
+    if(!process.env.LIVE)await page.route('**/*',route=>{
+      const req=route.request()
+      const url=new URL(req.url())
+      if(url.pathname==='/performance')return route.fulfill({status:204})
+      const file=path.join(root,path.basename(url.pathname)||'index.html')
+      if(url.origin!==origin||!fs.existsSync(file))return route.abort()
+      return route.fulfill({path:file})
+    })
+    const ready=async()=>{
+      await page.goto(origin+'/?perf=test')
+      await page.waitForSelector('body[data-ready=flight]',{state:'attached'})
+      await page.waitForFunction(()=>document.querySelector('#world').width>340)
+    }
+    await ready()
+    await page.tap('#plot')
+    // A long deliberate pause should never appear as a slow frame.
+    await page.waitForTimeout(1400)
+    await page.tap('#insert')
+    await page.waitForFunction(()=>document.querySelector('#mode').textContent==='Coast')
+    await page.tap('#roseKey')
+    await page.tap('#flightHelp')
+    await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')))
+    await page.waitForTimeout(550)
+    assert.ok(reports.some(r=>r.event==='start')&&reports.some(r=>r.event==='ready'))
+    assert.ok(reports.some(r=>r.event==='sample'))
+    assert.ok(reports.every(r=>r.source==='test'&&r.build.match(/^[a-f0-9]{12}$/)))
+    const rows=reports.flatMap(r=>r.rows)
+    assert.ok(rows.some(r=>r.task==='flight'&&r.ms>0))
+    assert.ok(rows.every(r=>r.task!=='detail'||r.ms===0))
+    assert.equal(statuses.length,reports.length)
+    assert.ok(statuses.every(n=>n===204),'upload status '+statuses)
+    console.log('Accepted test reports',reports[0].id,reports.length,'frames',rows.reduce((s,r)=>s+r.n,0))
+    const total=reports.length
+    await page.tap('#guide [data-performance]')
+    assert.equal(await page.locator('#guide [data-performance]').getAttribute('aria-pressed'),'false')
+    await ready()
+    await page.waitForTimeout(500)
+    assert.equal(reports.length,total,'opt-out did not persist')
+    await page.tap('#roseKey')
+    await page.tap('#flightHelp')
+    await page.tap('#guide [data-performance]')
+    await page.waitForTimeout(500)
+    assert.ok(reports.length>total)
+    assert.notEqual(reports.at(-1).id,reports[0].id)
+    assert.deepEqual(errors,[])
+    console.log('Browser opt-out, reload and fresh session verified')
+  }finally{await browser.close()}
+}
+main().catch(e=>{console.error(e);process.exitCode=1})

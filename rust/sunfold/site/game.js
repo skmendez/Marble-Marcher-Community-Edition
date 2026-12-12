@@ -1,11 +1,13 @@
 import init, {Explorer, Flight, create_renderer} from './sunfold.js'
 import {Choir} from './sound.js'
+import {performanceLog} from './performance.js'
 
 const $ = id => document.getElementById(id)
 const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']
 const photos = ['choir.jpg', 'bloom.jpg', 'glacier.jpg', 'amber.jpg']
 const canvas = $('world')
 const choir = new Choir()
+const perf = performanceLog('__SUNFOLD_BUILD__')
 let target = canvas
 const homeSun = -1.86
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
@@ -169,6 +171,7 @@ function release() {
   me.halt()
 }
 function setPanel(name) {
+  perf?.pause()
   release()
   tools(false)
   panel = name
@@ -480,6 +483,7 @@ function render(detail) {
 function frame(now) {
   scheduled = false
   if (document.hidden) return
+  const started=perf?.time()
   const ms = lastFrame ? now-lastFrame : 16
   lastFrame = now
   const dt = clamp(ms/1000,.001,.16)
@@ -503,17 +507,20 @@ function frame(now) {
   const refine = !settled && now-lastChange >= 220
   if ((dirty || refine) && !gpu.busy()) {
     try {
+      const draw=perf?.time()
       dirty = !render(refine)
       settled = refine && !dirty
+      perf?.frame(started,draw,target,me,refine,!dirty)
     } catch (e) {
       return gallery(e)
     }
-  }
+  } else if (dirty || refine) perf?.skip()
   if (flying || !settled) wake()
-  else lastFrame = 0
+  else {lastFrame = 0; perf?.pause()}
 }
 
 function gallery(error) {
+  perf?.flush(!navigator.gpu?'unavailable':gpu?'render_failed':'init_failed')
   if (error) console.warn('WebGPU unavailable', error)
   $('loading').hidden = $('hud').hidden = $('shade').hidden = true
   $('gallery').hidden = false
@@ -541,6 +548,7 @@ async function start() {
     budget = 100000
   }
   gpu = await create_renderer(target, me, target === canvas ? undefined : canvas.getContext('2d'))
+  perf?.renderer(target,target!==canvas)
   if (!new URLSearchParams(location.search).has('atlas') && !location.hash.startsWith('#view=')) {
     startFlight()
     return
