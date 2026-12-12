@@ -1,7 +1,7 @@
 # Sunfold • A living atlas
 
-The [solar system plan](SOLAR_SYSTEM.md) describes the next direction.
-This page documents the playable atlas and its measurements.
+The [solar system](SOLAR_SYSTEM.md) is the default game. This page documents
+the original survey atlas, still available at `?atlas`, and its measurements.
 
 ## Direction
 

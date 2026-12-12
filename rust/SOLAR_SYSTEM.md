@@ -2,64 +2,40 @@
 
 ## Flight build
 
-* [ ] Slow elliptic orbits with the sun at a focus. A landed hull rolls
+* [x] Slow elliptic orbits with the sun at a focus. A landed hull rolls
   under local gravity and inherits the planet's velocity.
-* [ ] Assisted flight uses finite thrusters to hold altitude and arrest
+* [x] Assisted flight uses finite thrusters to hold altitude and arrest
   drift. Switch to coast for a gravity-only trajectory. Keep the current
   velocity when changing modes.
-* [ ] Show the projected path against the moving bodies. Let the pilot
+* [x] Show the projected path against the moving bodies. Let the pilot
   plan a burn, execute it and coast. Test travel between two planets.
-* [ ] Render sunlight, local air and the sun's folded interior. Verify
+* [x] Render sunlight, local air and the sun's folded interior. Verify
   the touch gestures and keep the original atlas available for surveying.
 
 ## The first flight
 
-Start at rest in a shallow pocket on Bloom Sea. The sun casts the shadow of
-a stone arch across the hull. Drag to look up, then spread two fingers to
-lift off. Let go. The ground keeps falling away, slows, then rushes back.
-The hull rolls a little on landing. A longer burn clears the ridge and
-reveals the thin blue edge of the planet against black space.
+The ship sits on a ridge on Bloom Sea. The copper belt gives away a
+roll. The terrain darkens where the hull meets the stone. Moving the
+camera leaves the trajectory alone. Lift off until the atmosphere thins
+and the bright patch between the rocks turns out to be a whole star.
 
-The sun is always a place you can go. A distant bright disc resolves into
-braided arches. Slip into a gap, cut thrust and listen to the other planets'
-voices resonate in the chamber. There is a way out on the far side.
-
-## What the pilot controls
-
-* Thrust changes velocity. Coasting preserves it in empty space. Dragging
-  the camera, picking a landmark and opening the map never cancel momentum.
-  Hold a brake to match a selected body's velocity with actual counterthrust.
-* Keep a fixed hull size in flight. Let the equator band rotate against the
-  ground. Use a short compression sound, contact shadow, rolling friction
-  and a small rebound to convey speed. A parking brake can hold a landing.
-* A selected destination gets a small approach cue showing drift and when
-  to brake. Leave the view clear otherwise.
-* Keep the four voices and pins. Store a pin relative to its planet. Keep
-  sculpting and previous atlas views in a separate survey mode. Every
-  destination, including the sun's interior, is reachable by flying.
+Each world has a note near its heart. Listen for the chord to change
+when you slip into the hollow core. The last note is inside the sun.
+A pin can bring you back to the same light, even after the planets move.
 
 ### Fly by touch
 
-Use the whole view. Preserve the original [touch gestures](app/src/touch.rs)
-and [camera rotation](app/src/camera.rs). Drop the virtual stick in flight.
+The [original gestures](app/src/touch.rs) and [camera](app/src/camera.rs)
+inspired the new controls. A single drag orbits the ship. Spread to thrust
+forward, pinch to reverse and twist to roll the view. Slide both fingers
+together for lateral thrust. Hold the hull to brake against the nearest
+body's motion. A drag cancels the hold.
 
-| Gesture | Response |
-| --- | --- |
-| Drag one finger | Orbit the camera around the ship. Aim the next burn without changing course. |
-| Spread two fingers | Thrust away from the camera along the viewing direction. |
-| Pinch inward | Thrust toward the camera. A short pinch can trim forward speed. |
-| Twist two fingers | Roll the view, even during a burn. |
-| Stop moving your fingers or lift them | Cut thrust. Keep coasting under gravity. |
-
-Try two additions for the ship. Slide two fingers in parallel to
-thrust across the screen, useful for lifting off while looking at the
-horizon. Press and hold the hull to brake relative to the selected body.
-Give a drag priority over a hold. Keep pinch dedicated to thrust in flight.
-
-Read gestures in the visible camera axes, including after a roll. Use
-the rate of change of finger spacing for thrust. Integrate each change
-once across physics ticks. Track each finger by ID and reset the baseline
-when the pair changes. Reject incidental sideways motion during a pinch.
+[The pilot controls](sunfold/pilot.js) track pointer IDs and reset the
+baseline when a finger joins or leaves. A change in spacing requests a
+change in velocity once. A large pinch takes several simulation ticks to
+deliver. Looking around never fires an engine. The [flight guide](README.md)
+covers the keyboard and flight plan.
 
 ## Four different kinds of arrival
 
@@ -70,54 +46,64 @@ when the pair changes. Reject incidental sideways motion during a pinch.
 | Amber Vault | Pull toward a central plane from either side. Cross it in free fall. | Thin dusty air catches the low sun between terraces. |
 | The Choir | Draw toward a ring around the open axis. Coast through the gap. | Airless. Sunlight reaches deep inside through the openings. |
 
-These are proposed flight characteristics. The planets keep their four
-existing CSG formations. The sun gets its own tree at the origin.
-
 ## Flight and contact
 
-In [Explorer](sunfold/src/lib.rs) releasing input currently removes 17% of
-velocity per 120 Hz tick. It loses 90% in 0.103 s. Picking, orbiting and
-[opening panels](sunfold/site/game.js) also call `halt`. Split simulation
-from inspection. Advance gravity even from zero velocity. Pause the clock
-for a hidden tab or a still photograph and retain the velocity on resume.
+[The solar system](sunfold/src/system.rs) uses prescribed Kepler ellipses
+with a shared solar focus. Periods range from about four to twenty-five
+minutes. The planets translate without axial spin or mutual perturbations.
+The ship feels solar gravity everywhere. Local pulls taper to zero between
+600 and 1,000 metres from each planet's centre. The plane and ring pulls
+blend into radial fields on the way out so every world supports an orbit.
 
-Use slow, predictable planetary orbits as a starting point. Keep system
-coordinates in Rust at double precision. Send camera-relative centres and
-body-local rays to WGSL. Replace the fixed centres, 21-unit position clamp
-and 30-unit trace limit with moving transforms and ray intervals per body.
-Use the same transforms for rendering, picking and swept sphere contact.
+[Flight](sunfold/src/flight.rs) integrates acceleration in double precision
+at 120 Hz. One world unit is 100 metres. The spherical hull is 3.75 metres
+across. The swept collision test works in the moving planet's frame.
+A gentle impact transfers tangential travel into hull rotation. A harder
+one rebounds. A parked ship inherits the planet's velocity. The camera
+keeps its own attitude, even when gravity changes direction.
 
-Add the sun's gravity and smoothly fade each local field in over the
-approach. Soften the field inside the sun so the centre is traversable.
-Define the plane and ring in the planet's frame. Ease their pull through
-zero and blend to radial gravity outside. Keep gravity independent of the
-high-frequency surface normal. Transport camera up gradually, retaining
-the prior horizon through weak fields. Resolve impact against the moving
-terrain in its local frame, including rotation. Let a parked ship travel
-with its ground and inherit that velocity at launch.
+Assist counters gravity and damps drift relative to a nearby body, with
+finite thrust and a gradual fade into free flight. Coast cuts power.
+The orbit controller establishes tangential velocity before cutting its
+engines. Transfers use feedback to skirt other planets and match the
+destination's motion. Land probes the actual folded field for an approach.
+Enter sun aligns with an axial opening, then descends to the inner chamber.
+These controllers can get stuck under overhangs. Manual input takes over.
+
+### Planning a burn
+
+[The chart](sunfold/chart.js) pauses time. The local view projects onto
+the current orbital plane. The system view projects onto the solar plane.
+The white mark is the ship. A dotted baseline and solid prediction compare
+coast with a proposed burn. The gold mark shows where ignition will occur.
+Prograde follows relative velocity, radial points outward and normal
+follows angular momentum. The chosen components resolve at ignition.
+
+The preview samples the same gravity, engine limits and moving bodies over
+80 or 150 seconds in 1,200 integration steps. It terminates near rock.
+The line between a future target and the ship marks the closest sampled
+approach in three dimensions. Forecasts are approximate. Small errors grow
+near terrain. The chart previews one new manoeuvre from the current state.
+Flight pins preserve the epoch, pose and relative velocity. Guidance,
+outstanding burns and hull spin do not resume from a pin.
 
 ## Light
 
-Use one finite sun for the ship, terrain, shadows and air. Evaluate the
-direction at the surface and attenuate direct light with distance. Test
-potential eclipses against actual rock where a ray crosses a porous body.
-The visible glow must disappear behind a ridge. Keep exposure independent
-of movement and bound the brightness inside the star.
+[The renderer](sunfold/src/gpu.rs) subtracts the camera position before
+converting to single precision. [The shader](sunfold/src/solar.wgsl)
+computes the light direction per hit, bounds inverse-square irradiance
+near the star and checks for eclipses against the folded rock. The ship
+casts a shadow along the solar direction and a contact shadow along the
+local surface normal. There is no global fog in flight.
 
-Replace the global sky haze in [sun.wgsl](sunfold/src/sun.wgsl) with
-per-body atmosphere intervals clipped at the closest solid hit. Integrate
-scattered sunlight along the visible path. Precompute optical depth by
-height and sun angle for each air profile. Skip vacuum entirely. A planet's
-bounding sphere only limits work. Light and sight lines can pass through
-the openings. Test this especially on The Choir.
+Bloom and Amber have separate extinction and radii. Ten samples integrate
+single scattering along the visible path, clipped at the closest solid
+hit. A 128 × 64 lookup table gives optical depth toward the sun. Both
+airless bodies bypass scattering. A luminous outer layer keeps the star
+round at long range. As the ship approaches, the layer thins to reveal
+the actual folded passages used by both WGSL and the collision solver.
 
-Build the sun from a spherical envelope intersecting luminous folded
-filaments. Carve continuous offset passages with rounded CSG joins.
-Keep the distant disc bright through overlapping layers. Let the actual
-openings resolve as they grow in the image. Never put a solid sphere over
-the entrance. Keep the same lighting precision in flight and at rest.
-
-## Checks before building out the system
+## Initial measurements
 
 * [x] Probe the current fields. At the starting hull radius of 0.01877,
   sweep inward along 4,096 Fibonacci directions per body from radius 4.6.
@@ -131,19 +117,23 @@ the entrance. Keep the same lighting precision in flight and at rest.
   vertical thrust gives a peak of 5.6 hull radii and touchdown 2.8 seconds
   after launch. This calculation uses inverse-square gravity without air
   resistance. Use it as a tuning target for the first playable build.
-* [ ] Test one working landing, a second launch and an unpowered orbit
-  above Bloom Sea. Verify sustained drift, braking distance, a resting
-  hull on a slope and no tunnelling through the smallest ridges.
-* [ ] Replay a pinch at different frame rates, twist while thrusting and
-  lift either finger first. Check for equal impulse, no camera jumps and
-  no extra thrust on release. Try repeated burns on a physical phone.
-* [ ] Fly from Bloom Sea to Blue Lace on touch controls. Compare sunrise,
-  sunset, an eclipse and a vacuum horizon during motion and at rest.
-* [ ] Add the plane and ring fields. Verify continuous horizon and velocity
-  across each transition, then test returning to a moving landing site.
-* [ ] Film a continuous descent through the sun and out again without
-  Phase. Measure frame times on a hardware WebGPU device and repeat the
-  portrait brightness test before publishing.
+## Verification
+
+* [x] Confirm all four analytic orbits close and their velocities agree
+  with finite differences. Test a launch, landing and roll. Compare a
+  minute of predicted motion with an unpowered orbit. Compare a scheduled
+  burn with its prediction after twelve seconds.
+* [x] Transfer from Bloom to each other world. Land and relaunch on all
+  four bodies. Cross the star in free fall and test for both solid walls
+  and open passages in the photosphere.
+* [x] Exercise touch, scheduled ignition, the assisted journey into the
+  sun, pins, keyboard input and shared links in Chromium. Compare the
+  brightness of large image patches at motion and still resolution.
+* [x] Capture [twelve seconds](sunfold/media/studies.mp4) from WebGPU.
+  The last shot follows the simulation through the star in one take.
+* [ ] Test sustained frame pacing, hand feel, fine pinch adjustments
+  and simultaneous twist on physical mobile hardware. Current browser
+  checks use software WebGPU and emulated touch.
 
 ## Reference
 

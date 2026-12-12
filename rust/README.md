@@ -1,10 +1,48 @@
-# Sunfold · A living atlas
+# Sunfold · A small solar system
 
-[12-second flight](sunfold/media/studies.mp4) · [Phone view](sunfold/media/phone.png) · [Inside a fold](sunfold/media/interior.png) · [Design and measurements](SUNFOLD.md) ·
-[Bloom Sea](sunfold/media/bloom.jpg) · [Blue Lace](sunfold/media/glacier.jpg) ·
-[Amber Vault](sunfold/media/amber.jpg)
+[Play on the tailnet](https://latch.tail68850f.ts.net:8445/) · [12-second flight](sunfold/media/studies.mp4) · [Phone](sunfold/media/landing.png) · [System](sunfold/media/system.png) · [Burn](sunfold/media/burn.png) · [Design](SOLAR_SYSTEM.md)
 
-![The Choir](sunfold/media/choir.jpg)
+![Leaving Bloom Sea](sunfold/media/flight.png)
+
+Start parked on Bloom Sea. Drag to look up, then spread two fingers to
+lift off. Tap the speed to cut the engines and fall back. Keep some
+sideways speed on the way down and watch the copper band turn as you roll.
+
+For a first orbit, open the lower-left orbit icon and choose **Orbit**.
+Wait for **Coast**. The map now shows your unpowered path around the
+planet. **Plan burn** previews how a change of velocity will bend it.
+Move **Ignition** to coast a little before firing. Gold marks the start
+of the burn. The dashed curve shows what happens if you skip it.
+
+For a longer flight select a world on the **System** map and choose
+**Transfer**. After arrival, reopen the map to **Land** or **Enter sun**.
+Drag to look around during guidance. Thrust to take over.
+
+| Action | Keyboard and mouse | Touch |
+| --- | --- | --- |
+| Look | Drag or arrows | Drag |
+| Thrust forward or reverse | W / S or wheel | Spread / pinch |
+| Lift or strafe | E Q / A D | Slide two fingers |
+| Roll view | Z / X | Twist |
+| Brake or park | B | Hold the ship |
+| Assist or coast | Space | Tap speed |
+| Accelerate time | T | Tap 1×, 4× or 12× |
+| Flight plan | M | Orbit icon |
+| Pin, sound, first person | P, F, H | Compass rose |
+| Controls or home | ? or R | Compass rose → ? |
+
+Assist holds the ship near a planet and fades in deep space. Coast leaves
+gravity in charge. The arrow beside the speed shows estimated clearance in
+metres close to rock. Flight plans pause the simulation. The flight log at
+the bottom of the map holds local pins and their share links.
+
+![One of the open passages in the sun](sunfold/media/stellar.png)
+
+## Survey atlas
+
+The [earlier atlas](SUNFOLD.md) remains available from the controls panel
+or at [`?atlas`](https://latch.tail68850f.ts.net:8445/?atlas). Old
+`#view` links still open in survey mode. Survey has its own controls.
 
 Open in a WebGPU browser over HTTPS. Tap the compass rose at the bottom
 right for tools. To hear the first voice, turn on sound, choose **The Choir**
@@ -62,6 +100,7 @@ available and `CHROMIUM` set to the executable. It routes the bundle in
 memory and exercises flight, sculpting, discovery and saved views.
 
 ```sh
+node scripts/smoke_flight.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 node scripts/smoke_sunfold.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site" phone.png
 ```
 
@@ -70,6 +109,17 @@ for idle frame submissions and verifies the presented pixels on a software
 WebGPU adapter. The game uses a single staging buffer on software adapters
 where Chromium may have no shared swapchain. Hardware adapters render directly
 to the WebGPU canvas.
+
+The preview reel uses the same WASM module and shader at fixed simulation
+times. The four shots show launch, orbit, a transfer to The Choir and an
+unpowered passage through the sun. Playback speed is independent of GPU
+throughput.
+
+```sh
+frames="$HOME/scratch/marble-marcher/solar-reel"
+node scripts/film_flight.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site" "$frames"
+ffmpeg -threads 2 -framerate 20 -i "$frames/r%03d.png" -frames:v 240 -c:v libx264 -threads 2 -crf 18 -pix_fmt yuv420p -movflags +faststart -an "$frames/flight.mp4"
+```
 
 # Marble Marcher CSG renderer (Rust/Bevy port)
 

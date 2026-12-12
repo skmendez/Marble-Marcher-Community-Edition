@@ -2,12 +2,12 @@
 
 ## Sunfold · Rust and WebGPU
 
-![Above the Bloom Sea](rust/sunfold/media/title.png)
+![Leaving Bloom Sea](rust/sunfold/media/flight.png)
 
-Fly between four folded islands. Shrink to follow a ridge or slip through
-the stone to hear the note at its heart.
+Roll off a ridge, lift into orbit and chart a course to another folded
+planet. Fly through the sun to hear the last note of the chord.
 
-[Play and build](rust/README.md) · [Watch 12 seconds](rust/sunfold/media/studies.mp4) · [The Choir](rust/sunfold/media/choir.jpg) · [Phone view](rust/sunfold/media/phone.png) · [Inside a fold](rust/sunfold/media/interior.png) · [Design and measurements](rust/SUNFOLD.md)
+[Play and build](rust/README.md) · [Watch 12 seconds](rust/sunfold/media/studies.mp4) · [Inside the sun](rust/sunfold/media/stellar.png) · [Phone view](rust/sunfold/media/landing.png) · [Plan a burn](rust/sunfold/media/burn.png) · [Design and measurements](rust/SOLAR_SYSTEM.md)
 
 ## Original Community Edition
 
