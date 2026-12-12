@@ -159,7 +159,10 @@ impl Island {
         local.extend(self.params.scalar(self.fixed.size).max(0.))
     }
     pub fn de(&self, p: Vec3) -> f32 {
-        let local = (p - CENTRES[self.index]).extend(1.);
+        self.local_de(p - CENTRES[self.index])
+    }
+    pub fn local_de(&self, p: Vec3) -> f32 {
+        let local = p.extend(1.);
         let stone = self.stone.de(local, &self.params);
         let cut = self.cuts.de(local, &self.params);
         rounded_max(

@@ -1,4 +1,5 @@
 //! Sunfold. Freely explore one continuous space at many scales.
+mod flight;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -6,6 +7,8 @@ mod shader;
 #[cfg(target_arch = "wasm32")]
 mod software;
 mod space;
+mod system;
+pub use flight::Flight;
 
 use glam::{vec3, Vec3};
 use space::{Island, BOUND, CENTRES, COUNT};

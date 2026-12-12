@@ -1,6 +1,16 @@
 # Sunfold · A small solar system
 
-Design study against `9e6bffb`. The current preview still runs the atlas.
+## Flight build
+
+* [ ] Slow elliptic orbits with the sun at a focus. A landed hull rolls
+  under local gravity and inherits the planet's velocity.
+* [ ] Assisted flight uses finite thrusters to hold altitude and arrest
+  drift. Switch to coast for a gravity-only trajectory. Keep the current
+  velocity when changing modes.
+* [ ] Show the projected path against the moving bodies. Let the pilot
+  plan a burn, execute it and coast. Test travel between two planets.
+* [ ] Render sunlight, local air and the sun's folded interior. Verify
+  the touch gestures and keep the original atlas available for surveying.
 
 ## The first flight
 
