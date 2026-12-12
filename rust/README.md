@@ -65,6 +65,13 @@ summary per completed route. The detailed frame graphs stay on the device.
 
 [Phone layout](sunfold/media/benchmark.png) · [In flight](sunfold/media/benchmark-flight.png)
 
+To check a shader optimization, keep the two builds in separate directories
+and run `node scripts/compare_flight.cjs old-site new-site` with the Chromium
+setup below. It alternates builds at the same ten poses, compares every RGB
+pixel at 390 × 844 and reports the time to render and read back a frame.
+This isolates image changes from the adaptive controller. Use the phone
+benchmark to measure play on the device.
+
 ## Phone performance
 
 The private HTTPS preview shares performance summaries automatically on

@@ -63,6 +63,38 @@ Software WebGPU on latch verifies the replay and reporting. Use phone runs
 to judge frame pacing. Compare the same route at both fixed sizes to see
 how much more time each frame takes when it shades more pixels.
 
+### Bloom Sea pacing
+
+The first six-route phone run on build `bc78c527c26c` averaged 44.5 fps
+across the ridge. 91 of 267 intervals took over 25 ms. The two fastest
+routes held 60.1 fps. Updates and draw submission together averaged 0.64 ms
+on the ridge. Focus on the cost of each ray and how many rays to cast.
+
+* [x] Profile matching views on the ridge at a fixed size. Check changes
+  against the same views with the original shader, including ship shadows,
+  the skyline and the fine structure of the stone.
+* [x] Exercise the resolution controller with a mix of one- and two-refresh
+  frames. Keep the 30 Hz safeguard and full-resolution settled view.
+* [x] Verify flight, the survey atlas, telemetry and the benchmark on
+  the private HTTPS preview.
+
+Build `710c84d13ee6` compiles just the active mode's lighting path. The
+surface shader reuses the uncut stone distance from the ray hit, saving
+another trip through the folds. The vertices of the fullscreen triangle
+compute the single sun visibility value shared by the hull. Rust rules out
+impossible eclipses before shading. Possible eclipses still use a ray
+through the actual CSG, including its holes.
+
+Above the starting resolution, the controller can now step down after
+twelve frames if four take 30–36 ms and the mean exceeds 20.5 ms.
+Previously it took 24 frames to react to that pattern.
+
+The [fixed-size comparison](scripts/compare_flight.cjs) matched every RGB
+pixel in ten views at 390 × 844 on latch. Average render and readback time
+across five ridge angles fell from 701 to 541 ms on software WebGPU. The
+phone comparison uses the [adaptive benchmark](README.md#flight-benchmark)
+and considers average pixel count as well as cadence.
+
 ## The first flight
 
 The ship sits on a ridge on Bloom Sea. The windshield and side jets
