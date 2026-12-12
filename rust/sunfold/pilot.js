@@ -11,34 +11,50 @@ function startFlight() {
   let pins = []
   try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&p.state.length===19) } catch {}
   let modal = null, first = false, tracking = false, hold, previous, stamp = 0
-  let drawn = 0, lastInput = 0, timer, queued = false, lastMode = '', lastSound = 0
+  let rate = 1, lastInput = 0, timer, queued = false, lastMode = '', lastSound = 0
   let active = true
   const chart = flightChart(ship, dismiss, n=>{tracking=n}, logbook)
   const bodyName = i=>ship.name(i)
   // 100 metres per simulation unit. Show altitude only close to the ground.
   function telemetry() {
     const mode=ship.mode(), i=ship.nearest()
-    const heading=mode==='Transfer'||tracking
+    const heading=mode==='Transfer'||(tracking&&mode!=='Parked')
     const relative=heading?ship.target():i
     if(mode!==lastMode) {
       control.dataset.mode=mode
       $('mode').textContent=mode
       lastMode=mode
     }
-    const value = mode==='Parked' ? ship.name(i) : (ship.speed(relative)*100).toFixed(1)+' m/s'
+    let value = mode==='Parked' ? ship.name(i) : (ship.speed(relative)*100).toFixed(1)+' m/s'
+    if(['Assist','Landing','Coast'].includes(mode)){
+      const gap=ship.clearance()*100
+      if(gap<35)value+=' · ↧ '+gap.toFixed(1)+' m'
+    }
     if (speed.textContent !== value) speed.textContent=value
     const cue=$('bearing')
-    cue.hidden=first||(!heading && !['Coast','Burn','Orbit burn'].includes(mode))
+    const warp=['Coast','Transfer','Coast to burn'].includes(mode)
+    if(!warp || (mode==='Coast to burn'&&ship.countdown()<1))rate=1
+    $('warp').hidden=first||!warp
+    if(!$('warp').hidden){
+      $('warp').textContent=rate+'×'
+      pressed('warp',rate>1)
+    }
+    cue.hidden=first||(!heading && !warp && !['Burn','Orbit burn','Landing','Ingress'].includes(mode))
     if(!cue.hidden) {
       cue.firstElementChild.textContent=bodyName(relative)
-      cue.lastElementChild.textContent=distanceText(ship.distance(relative))+'  ·  '+(mode==='Transfer'?'closing':'to centre')
+      cue.lastElementChild.textContent=mode==='Coast to burn'?'T − '+ship.countdown().toFixed(1)+' s':
+        distanceText(ship.distance(relative))+' to centre'
     }
     $('readout').hidden=first
   }
   function disturb(){
     lastInput=performance.now()
+    // A sleeping frame may be over a second old. Never apply a new key
+    // press or pinch retroactively across that idle interval.
+    if(timer && !queued)stamp=lastInput
     active=true
     clearTimeout(timer)
+    timer=null
     wakeShip()
   }
   function setTools(open){
@@ -58,10 +74,12 @@ function startFlight() {
     $('planner').hidden=$('guide').hidden=true
     clearInput()
     stamp=0
+    rate=1
     disturb()
   }
   function openPanel(id){
     clearInput()
+    choir.engines(0,0)
     setTools(false)
     modal=id
     $('cover').hidden=false
@@ -109,12 +127,14 @@ function startFlight() {
     dismiss()
   }
   function toggleDrive(){
+    rate=1
     ship.manual(!ship.assisted())
     tracking=false
     setTools(false)
     disturb()
   }
   function brake(){
+    rate=1
     tracking=false
     ship.brake()
     disturb()
@@ -134,6 +154,10 @@ function startFlight() {
     disturb()
   }
   $('drive').onclick=toggleDrive
+  $('warp').onclick=()=>{
+    if(!$('warp').hidden)rate=rate===1?4:rate===4?12:1
+    disturb()
+  }
   $('plot').onclick=()=>openPanel('planner')
   $('roseKey').onclick=()=>setTools($('instruments').hidden)
   $('flightHelp').onclick=()=>openPanel('guide')
@@ -175,7 +199,10 @@ function startFlight() {
     if(Math.hypot(x,y)<.65*(Math.abs(span)+Math.abs(angle)*b[2]))x=y=0
     const gain=2.3/Math.min(innerHeight,innerWidth)
     ship.look(0,0,angle)
-    ship.gesture(x*gain,y*gain,span*gain)
+    if(x||y||span){
+      rate=1
+      ship.gesture(x*gain,y*gain,span*gain)
+    }
   }
   canvas.onpointerdown=e=>{
     if(modal||fingers.size>=2)return
@@ -215,6 +242,7 @@ function startFlight() {
   canvas.onwheel=e=>{
     if(modal)return
     e.preventDefault()
+    rate=1
     ship.gesture(0,0,clamp(-e.deltaY*.001,-.28,.28))
     disturb()
   }
@@ -231,7 +259,7 @@ function startFlight() {
     if(e.repeat)return
     const one={Space:toggleDrive,KeyB:brake,KeyP:pinShip,KeyM:()=>openPanel('planner'),
       KeyH:cockpit,KeyF:listen,Slash:()=>openPanel('guide'),KeyR:()=>{tracking=false;ship.home()},
-      KeyO:()=>{ship.orbit();tracking=true}}
+      KeyT:$('warp').onclick, KeyO:()=>{ship.orbit();tracking=true}}
     if(one[e.code])one[e.code]()
     else down.add(e.code)
     disturb()
@@ -257,6 +285,7 @@ function startFlight() {
   }
   function update(now){
     queued=false
+    timer=null
     if(modal||document.hidden)return
     const elapsed=stamp?(now-stamp):0
     const dt=Math.max(0,Math.min(elapsed/1000,ship.parked()?2:.4))
@@ -267,7 +296,9 @@ function startFlight() {
       tracking=false
       ship.look(dx*dt*1.6,dy*dt*1.6,roll*dt*1.6)
     }
-    ship.advance(dt,axis('KeyD','KeyA'),axis('KeyE','KeyQ'),axis('KeyW','KeyS'),down.has('ShiftLeft'))
+    const x=axis('KeyD','KeyA'),y=axis('KeyE','KeyQ'),z=axis('KeyW','KeyS')
+    if(x||y||z)rate=1
+    ship.advance(Math.min(dt*rate,rate===1?2:1),x,y,z,down.has('ShiftLeft')||down.has('ShiftRight'))
     if(tracking)ship.aim()
     if(memory.voices!==ship.voices()){
       memory.voices=ship.voices()
@@ -288,7 +319,6 @@ function startFlight() {
         const [aspect,height]=viewport(refine)
         active=!gpu.fly(ship,aspect,height,first)
         settled=refine&&!active
-        drawn=now
       }catch(e){$('flight').hidden=true;return gallery(e)}
     }
     // A parked ship moves with its world. Refresh slow planetary light

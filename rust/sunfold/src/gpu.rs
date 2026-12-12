@@ -276,6 +276,7 @@ impl Renderer {
             })
             .to_array();
         frame[5][3] = ship.awake as f32;
+        frame[6] = ship.contact_normal().extend(0.).to_array();
         // Subtract in double precision before converting to the GPU frame.
         for (i, island) in ship.islands.iter().enumerate() {
             let k = 7 + BODY * i;

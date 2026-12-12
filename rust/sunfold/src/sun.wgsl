@@ -11,7 +11,7 @@ struct Field {
     forward:vec4f,   // xyz, current pixel angle for material filtering
     pearl:vec4f,     // xyz, visible radius
     light:vec4f,     // sun angle, wave, phase, voices
-    touch:vec4f,     // last picked point and remaining resonance
+    touch:vec4f,     // survey pick and resonance, or flight contact normal
     worlds:array<Body,N>,
     star:vec4f,      // camera relative position and radius, zero in survey
     rotation:vec4f,  // inverse hull orientation
@@ -197,9 +197,12 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     // Broad occlusion from the marble is strongest directly under it.
     // The tight umbra is cast along the actual light direction above.
     let inv=1./max(.000001,dist);
-    let below=max(0.,lamp.y*inv);
+    let up=select(vec3f(0.,1.,0.),f.touch.xyz,f.star.w>0.);
+    let height=max(0.,dot(lamp,up));
+    let below=height*inv;
     let gap=r*inv;
-    let foot=length(lamp.xz-sun.xz*max(0.,lamp.y)*.18)/(r+.14*dist+.000001);
+    let offset=lamp-sun*height*.18;
+    let foot=length(offset-up*dot(offset,up))/(r+.14*dist+.000001);
     let shadeBelow=exp(-foot*foot)*smoothstep(.035,.25,gap)*below;
     let contact=clamp(1.-.86*gap*gap-.84*shadeBelow,.065,1.);
     let diffuse=(hemi*ao+warm*facing*shadow*(.26+.74*ao));

@@ -19,6 +19,9 @@ enum Mode {
     Coast,
     Insert,
     Transfer,
+    Align,
+    Descend,
+    Waiting,
     Burn,
     Match,
 }
@@ -41,6 +44,8 @@ pub struct Flight {
     contact: bool,
     park: bool,
     burn: DVec3,
+    ignition: f64,
+    burn_frame: usize,
     impulse: DVec3,
     pub(crate) awake: u8,
     impact: f32,
@@ -88,6 +93,8 @@ impl Flight {
             contact: false,
             park: false,
             burn: DVec3::ZERO,
+            ignition: 0.,
+            burn_frame: SUN,
             impulse: DVec3::ZERO,
             awake: 0,
             impact: 0.,
@@ -123,6 +130,9 @@ impl Flight {
     }
     pub fn clearance_in_radii(&self) -> f64 {
         (self.gap(self.p, &self.bodies) / HULL).max(0.)
+    }
+    pub fn clearance(&self) -> f64 {
+        self.gap(self.p, &self.bodies).max(0.)
     }
     pub fn voices(&self) -> u8 {
         self.awake
@@ -161,7 +171,10 @@ impl Flight {
             Mode::Coast => "Coast",
             Mode::Insert => "Orbit burn",
             Mode::Transfer => "Transfer",
+            Mode::Align | Mode::Descend if self.target == SUN => "Ingress",
+            Mode::Align | Mode::Descend => "Landing",
             Mode::Burn => "Burn",
+            Mode::Waiting => "Coast to burn",
             Mode::Match => "Braking",
         }
         .into()
@@ -188,7 +201,10 @@ impl Flight {
     }
     pub fn select(&mut self, i: usize) {
         if i <= SUN && self.target != i {
-            if matches!(self.mode, Mode::Insert | Mode::Transfer | Mode::Match) {
+            if matches!(
+                self.mode,
+                Mode::Insert | Mode::Transfer | Mode::Match | Mode::Align | Mode::Descend
+            ) {
                 self.manual(false);
             }
             self.target = i;
@@ -242,13 +258,80 @@ impl Flight {
         self.manual(false);
         self.mode = Mode::Transfer;
     }
-    pub fn execute(&mut self, reference: usize, pro: f64, out: f64, normal: f64) {
-        if reference > SUN || ![pro, out, normal].iter().all(|v| v.is_finite()) {
+    pub fn can_descend(&self) -> bool {
+        let i = self.target;
+        i == self.nearest()
+            && !self.contact
+            && (RADIUS[i] - 0.1..RADIUS[i] + 2.5).contains(&self.distance(i))
+    }
+    pub fn descend(&mut self) {
+        if !self.can_descend() {
+            return;
+        }
+        let i = self.target;
+        let up = (self.p - self.bodies[i].p).normalize();
+        let right = up.any_orthonormal_vector();
+        let forward = up.cross(right);
+        // Find an approach from orbit. A planet's bounding sphere can
+        // contain large holes, so look for rock on the actual field.
+        let mut course = None;
+        if i == SUN {
+            // Each open axial chimney leads all the way to the core.
+            course = [DVec3::X, DVec3::Y, DVec3::Z]
+                .into_iter()
+                .max_by(|a, b| a.dot(up).abs().total_cmp(&b.dot(up).abs()))
+                .map(|axis| axis * axis.dot(up).signum());
+        } else {
+            for j in 0..180 {
+                let angle = (j as f64).sqrt() * 0.10;
+                let (s, c) = (j as f64 * 2.39996323).sin_cos();
+                let dir = up * angle.cos() + (right * s + forward * c) * angle.sin();
+                let mut h = RADIUS[i];
+                for _ in 0..120 {
+                    if h < 0.5 {
+                        break;
+                    }
+                    let gap = self.field(i, dir * h) - HULL;
+                    if gap < 0.0002 {
+                        if self.outward(i, dir * h).dot(dir) > 0.38 {
+                            course = Some(dir);
+                        }
+                        break;
+                    }
+                    h -= gap;
+                }
+                if course.is_some() {
+                    break;
+                }
+            }
+        }
+        if let Some(course) = course {
+            self.manual(false);
+            self.normal = course;
+            self.mode = Mode::Align;
+        } else {
+            self.brake();
+        }
+    }
+    pub fn countdown(&self) -> f64 {
+        if self.mode == Mode::Waiting {
+            (self.ignition - self.time).max(0.)
+        } else {
+            0.
+        }
+    }
+    pub fn execute(&mut self, reference: usize, pro: f64, out: f64, normal: f64, delay: f64) {
+        if reference > SUN || ![pro, out, normal, delay].iter().all(|v| v.is_finite()) {
             return;
         }
         self.manual(false);
-        self.burn = self.manoeuvre(reference, pro, out, normal);
-        self.mode = Mode::Burn;
+        self.burn = dvec3(pro, out, normal);
+        if self.burn.length_squared() == 0. {
+            return;
+        }
+        self.ignition = self.time + delay.clamp(0., 300.);
+        self.burn_frame = reference;
+        self.mode = Mode::Waiting;
     }
     pub fn advance(&mut self, seconds: f64, x: f32, y: f32, z: f32, boost: bool) {
         let input = Vec3::new(x, y, -z);
@@ -283,11 +366,13 @@ impl Flight {
         out: f64,
         normal: f64,
         duration: f64,
+        delay: f64,
     ) -> Vec<f64> {
         let mut track = Vec::new();
         let (mut p, mut v, mut b) = (self.p, self.v, self.bodies);
-        let mut burn = self.manoeuvre(reference.min(SUN), pro, out, normal);
+        let mut burn = DVec3::ZERO;
         let dt = duration.clamp(1., 300.) / 1200.;
+        let ignition = (delay.max(0.) / dt).round() as usize;
         for j in 0..=1200 {
             if j % 4 == 0 {
                 track.push(j as f64 * dt);
@@ -295,6 +380,9 @@ impl Flight {
                     track.extend(body.p.to_array());
                 }
                 track.extend(p.to_array());
+            }
+            if j == ignition {
+                burn = self.manoeuvre(p, v, b[reference.min(SUN)], dvec3(pro, out, normal));
             }
             let next = system(self.time + (j + 1) as f64 * dt);
             let thrust = burn.clamp_length_max(engine(p, &b) * dt);
@@ -396,15 +484,15 @@ impl Flight {
         }
         self.park = false;
     }
-    fn manoeuvre(&self, i: usize, pro: f64, out: f64, normal: f64) -> DVec3 {
-        let r = (self.p - self.bodies[i].p).normalize_or_zero();
-        let v = self.v - self.bodies[i].v;
+    fn manoeuvre(&self, p: DVec3, v: DVec3, reference: Body, dv: DVec3) -> DVec3 {
+        let r = (p - reference.p).normalize_or_zero();
+        let v = v - reference.v;
         let f = if v.length() > 1e-4 {
             v.normalize()
         } else {
             (self.attitude * Vec3::NEG_Z).as_dvec3()
         };
-        (pro * f + out * r + normal * r.cross(f).normalize_or_zero()).clamp_length_max(6.)
+        (dv.x * f + dv.y * r + dv.z * r.cross(f).normalize_or_zero()).clamp_length_max(6.)
     }
     fn field(&self, i: usize, q: DVec3) -> f64 {
         if i == SUN {
@@ -426,6 +514,14 @@ impl Flight {
     fn outward(&self, i: usize, q: DVec3) -> DVec3 {
         let d = |axis: DVec3| self.field(i, q + axis * 0.00015) - self.field(i, q - axis * 0.00015);
         dvec3(d(DVec3::X), d(DVec3::Y), d(DVec3::Z)).normalize_or_zero()
+    }
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn contact_normal(&self) -> Vec3 {
+        if self.clearance() > HULL * 24. {
+            return Vec3::ZERO;
+        }
+        let i = self.nearest();
+        self.outward(i, self.p - self.bodies[i].p).as_vec3()
     }
     #[cfg(any(test, target_arch = "wasm32"))]
     pub(crate) fn eye(&self, first: bool) -> DVec3 {
@@ -455,6 +551,33 @@ impl Flight {
         let radius = RADIUS[to] + 0.95;
         let dr = r.length() - radius;
         let rel = self.v - goal.v;
+        if self.mode == Mode::Align {
+            // Stay above the envelope while slewing to a clear approach.
+            let arc = self.normal - dir * self.normal.dot(dir);
+            let target =
+                (arc * radius * 0.85).clamp_length_max(0.82) - dir * (dr * 1.1).clamp(-0.45, 0.45);
+            if r.distance(self.normal * radius) < 0.038 && rel.length() < 0.045 {
+                self.mode = Mode::Descend;
+            }
+            return (target - rel) * 3. - dir * rel.length_squared() / radius;
+        }
+        if self.mode == Mode::Descend {
+            let sideways = r - self.normal * r.dot(self.normal);
+            let h = if to == SUN {
+                r.dot(self.normal) - 1.4
+            } else {
+                (self.field(to, r) - HULL).max(0.)
+            };
+            if to == SUN && h.abs() < 0.012 && rel.length() < 0.02 {
+                self.mode = Mode::Assist;
+            }
+            let down = if to == SUN {
+                (h * 1.2).clamp(-0.55, 0.68)
+            } else {
+                (h * 1.7 + 0.038).min((h * 0.43).sqrt() + 0.038).min(0.43)
+            };
+            return (-self.normal * down - sideways * 1.4 - rel) * 4.;
+        }
         if self.mode == Mode::Insert {
             let tangent = self.normal.cross(dir).normalize_or_zero();
             let speed = (MU[to] / radius).sqrt();
@@ -528,6 +651,10 @@ impl Flight {
             let g = gravity(self.p, &self.bodies);
             let power = self.engine();
             let rel = self.v - current.v;
+            if self.mode == Mode::Waiting && self.time + STEP * 0.5 >= self.ignition {
+                self.burn = self.manoeuvre(self.p, self.v, self.bodies[self.burn_frame], self.burn);
+                self.mode = Mode::Burn;
+            }
             let mut force = match self.mode {
                 Mode::Burn => {
                     let dv = self.burn.clamp_length_max(power * dt);
@@ -537,25 +664,32 @@ impl Flight {
                     }
                     dv / dt
                 }
-                Mode::Insert | Mode::Match | Mode::Transfer => self.guidance(i) - g,
+                Mode::Insert | Mode::Match | Mode::Transfer | Mode::Align | Mode::Descend => {
+                    let a = (next[self.target].v - self.bodies[self.target].v) / dt;
+                    self.guidance(i) + a - g
+                }
                 Mode::Assist if !self.contact => {
                     // Only damp relative to a nearby planet. In deep space
                     // the pilot can coast with no automatic change of frame.
                     let d = self.p.distance(current.p) - RADIUS[i];
-                    let local = (1. - d / 5.).clamp(0., 1.);
+                    let local = ((5. - d) / 3.5).clamp(0., 1.);
                     let base = (next[i].v - current.v) / dt;
-                    let damp = if command.length_squared() > 0. {
-                        0.14
-                    } else {
-                        0.95
-                    };
+                    let damp =
+                        if command.length_squared() > 0. || self.impulse.length_squared() > 0. {
+                            0.14
+                        } else {
+                            0.95
+                        };
                     (base - g - rel * damp) * local
                 }
                 _ => DVec3::ZERO,
             };
             force += command * power * if boost { 3. } else { 0.86 };
             force = force.clamp_length_max(power * if boost { 3. } else { 1. });
-            let dv = std::mem::take(&mut self.impulse);
+            // A phone gesture commands a short burn. A large change of
+            // span takes several ticks, even on a slow rendering device.
+            let dv = self.impulse.clamp_length_max(2. * power * dt);
+            self.impulse -= dv;
             self.thrust = self.thrust.lerp(
                 ((force + dv / dt) / power).clamp_length_max(1.).as_vec3(),
                 0.18,
@@ -596,7 +730,7 @@ impl Flight {
             let mut at = q + step;
             remaining -= step;
             let gap = self.field(i, at) - HULL;
-            if gap < SKIN {
+            if gap < 2. * SKIN {
                 let n = self.outward(i, at);
                 if n.length_squared() < 0.5 {
                     return (q, DVec3::ZERO);
@@ -621,9 +755,14 @@ impl Flight {
                     vel -= n * into * 0.14;
                 } else {
                     self.contact = true;
+                    if self.mode == Mode::Waiting {
+                        self.manual(false);
+                    }
                     self.spin = (n.cross(tangent) / HULL).as_vec3();
-                    if self.mode == Mode::Match
-                        || (vel.length() < 0.00025 && self.mode == Mode::Assist)
+                    if matches!(self.mode, Mode::Match | Mode::Descend)
+                        || (vel.length() < 0.00025
+                            && self.mode == Mode::Assist
+                            && self.impulse == DVec3::ZERO)
                     {
                         self.park = true;
                         self.mode = Mode::Assist;
@@ -666,7 +805,7 @@ mod tests {
         f.manual(true);
         f.manual(false);
         assert_eq!(f.v, v);
-        let prediction = f.project(1, 0., 0., 0., 60.);
+        let prediction = f.project(1, 0., 0., 0., 60., 0.);
         for _ in 0..60 {
             run(&mut f, 120);
             assert!((4.55..6.3).contains(&f.distance(1)), "{}", f.distance(1));
@@ -696,6 +835,77 @@ mod tests {
             assert!(f.speed(i) < 0.06);
         }
     }
+    #[test]
+    fn dock_and_relaunch() {
+        for i in [1, 2, 0, 3, SUN] {
+            let mut s = Flight::new();
+            s.select(i);
+            s.transfer();
+            for _ in 0..55 {
+                run(&mut s, 120);
+                if s.mode == Mode::Assist {
+                    break;
+                }
+            }
+            assert!(s.can_descend(), "{i} {:?} {}", s.mode, s.distance(i));
+            s.descend();
+            for _ in 0..50 {
+                run(&mut s, 120);
+                if s.mode == Mode::Assist {
+                    break;
+                }
+            }
+            if i == SUN {
+                assert!(
+                    s.distance(i) < 1.5 && s.awake & 16 != 0 && !s.parked(),
+                    "{:?} {}",
+                    s.mode,
+                    s.distance(i)
+                );
+            } else {
+                assert!(
+                    s.parked(),
+                    "{i} {:?} {} {}",
+                    s.mode,
+                    s.distance(i),
+                    s.speed(i)
+                );
+                let pos = s.p - s.bodies[i].p;
+                run(&mut s, 240);
+                assert!((s.p - s.bodies[i].p).distance(pos) < 1e-7);
+                assert!(s.clearance_in_radii() < 0.01);
+            }
+            s.transfer();
+            run(&mut s, 2400);
+            assert!(
+                s.distance(i) > RADIUS[i] + 0.5,
+                "relaunch {i} {:?} {}",
+                s.mode,
+                s.distance(i)
+            );
+        }
+    }
+
+    #[test]
+    fn same_impulse_for_separate_gesture_samples() {
+        let mut a = Flight::new();
+        a.p = DVec3::new(0., 20., 0.);
+        a.manual(false);
+        let mut b = Flight::new();
+        b.p = a.p;
+        b.manual(false);
+        for _ in 0..8 {
+            a.gesture(0.01, 0.015, 0.08)
+        }
+        b.gesture(0.08, 0.12, 0.64);
+        run(&mut a, 1);
+        assert!(a.impulse.length() > 0.1);
+        run(&mut a, 59);
+        run(&mut b, 60);
+        assert!(a.v.distance(b.v) < 1e-6);
+        assert!(a.impulse == DVec3::ZERO);
+    }
+
     #[test]
     fn flying_through_the_sun() {
         let mut f = Flight::new();
@@ -731,6 +941,7 @@ mod tests {
         let mut f = Flight::new();
         let launch = f.p;
         let up = HOME.normalize();
+        assert!(f.contact_normal().as_dvec3().dot(up) > 0.98);
         f.manual(false);
         for _ in 0..90 {
             f.tick(up * 0.8, false)
@@ -759,9 +970,12 @@ mod tests {
         let mut f = Flight::new();
         f.p = f.bodies[2].p + DVec3::Y * 5.;
         f.v = f.bodies[2].v + DVec3::X * 0.36;
-        let preview = f.project(2, 0.12, 0.04, -0.02, 12.);
-        f.execute(2, 0.12, 0.04, -0.02);
-        run(&mut f, 1440);
+        let preview = f.project(2, 0.12, 0.04, -0.02, 12., 5.);
+        f.execute(2, 0.12, 0.04, -0.02, 5.);
+        run(&mut f, 480);
+        assert_eq!(f.mode, Mode::Waiting);
+        assert!((f.countdown() - 1.).abs() < 1e-6);
+        run(&mut f, 960);
         assert_eq!(f.mode, Mode::Coast);
         assert!(DVec3::from_slice(&preview[preview.len() - 3..]).distance(f.p) < 0.004);
     }

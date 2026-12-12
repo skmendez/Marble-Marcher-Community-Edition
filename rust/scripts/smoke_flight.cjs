@@ -3,6 +3,7 @@ const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
 const path=require('node:path')
 const fs=require('node:fs')
+const {countDraws,checkLighting}=require('./smoke_sunfold.cjs')
 
 async function main(){
   const root=path.resolve(process.argv[2])
@@ -11,6 +12,7 @@ async function main(){
   try {
     const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
     const errors=[]
+    await page.addInitScript(countDraws)
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
     page.on('console',m=>{
       if(m.type()==='error')errors.push(m.text())
@@ -26,7 +28,7 @@ async function main(){
     const picture=async name=>{
       if(process.env.CAPTURE)await page.screenshot({path:path.join(process.env.CAPTURE,name+'.png')})
     }
-    const mode=async value=>page.waitForFunction(v=>document.querySelector('#mode').textContent===v,value,{timeout:10000})
+    const mode=async value=>page.waitForFunction(v=>document.querySelector('#mode').textContent===v,value,{timeout:26000})
     const tap=name=>page.tap('#'+name,{timeout:5000})
     const first=async()=>{
       await page.waitForSelector('body[data-ready=flight]',{state:'attached',timeout:15000})
@@ -35,6 +37,10 @@ async function main(){
     await page.goto(origin)
     await first()
     await mode('Parked')
+    if(await page.evaluate(()=>window.lights.length>0)){
+      await page.waitForFunction(()=>window.lights.length===2)
+      await checkLighting(page,'Bloom Sea launch')
+    }
     await picture('landing')
     await tap('plot')
     await tap('global')
@@ -45,10 +51,13 @@ async function main(){
     await mode('Coast')
     await tap('plot')
     await tap('plan')
-    await page.locator('#pro').evaluate(el=>{el.value=6;el.dispatchEvent(new Event('input'))})
+    await page.locator('#pro').evaluate(el=>{el.value=2;el.dispatchEvent(new Event('input'))})
+    await page.locator('#delay').evaluate(el=>{el.value=4;el.dispatchEvent(new Event('input'))})
     await page.waitForTimeout(300)
     await picture('burn')
     await tap('execute')
+    await mode('Coast to burn')
+    await tap('warp')
     await mode('Coast')
     await tap('drive')
     await mode('Assist')
@@ -64,6 +73,17 @@ async function main(){
     await page.selectOption('#body','4')
     await tap('go')
     await mode('Transfer')
+    await tap('warp')
+    await tap('warp')
+    await mode('Assist')
+    await tap('plot')
+    assert.equal(await page.locator('#go').innerText(),'Enter sun')
+    await tap('go')
+    await mode('Ingress')
+    await mode('Assist')
+    assert.ok(await page.evaluate(()=>JSON.parse(localStorage['sunfold.atlas1']).voices & 16))
+    await page.waitForTimeout(1400)
+    await picture('core')
     await tap('roseKey')
     await tap('flightHelp')
     await tap('home')
@@ -83,6 +103,9 @@ async function main(){
     const moved=await pin()
     assert.ok(Math.hypot(...moved.slice(8,11))>.005,'spread failed to accelerate')
     assert.notDeepEqual(moved.slice(11,15),saved.slice(11,15))
+    await touch('touchStart',[80,265],[310,220])
+    await touch('touchMove',[155,360],[235,360])
+    await touch('touchEnd')
     await tap('plot')
     await page.locator('#logbook .saved').nth(1).locator('button').first().tap()
     await mode('Assist')

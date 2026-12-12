@@ -56,7 +56,7 @@ function load() {
     if (Array.isArray(data?.pins)) {
       memory.pins = data.pins.filter(pin => pin && valid(pin.view) && places[pin.place])
       me.restore_voices(data.voices)
-      memory.voices = me.voices()
+      memory.voices = me.voices() | (data.voices & 16)
     }
   } catch { /* Private browsing can disable storage. */ }
 }
@@ -412,9 +412,9 @@ function fly(dt) {
   if (seek && me.face(1-Math.exp(-7*dt))) dirty = true
   const moving = me.advance(dt, axis('KeyD','KeyA')+stick.x, axis('KeyE','KeyQ'),
     axis('KeyW','KeyS')-stick.y, down.has('ShiftLeft') || down.has('ShiftRight'))
-  if (memory.voices !== me.voices()) {
+  if ((memory.voices & 15) !== me.voices()) {
     const i = me.nearest()
-    memory.voices = me.voices()
+    memory.voices = me.voices() | (memory.voices & 16)
     choir.chime(i)
     pulse = 1
     persist()

@@ -13,6 +13,7 @@
     <button id="flightHelp" aria-label="Controls" title="Controls (?)"><svg viewBox="0 0 24 24"><use href="#keys"/></svg></button>
   </nav>
   <div id="bearing" hidden><span></span><i></i></div>
+  <button id="warp" hidden aria-label="Time acceleration" title="Time acceleration (T)">1×</button>
   <div id="cover" hidden>
     <section id="guide" hidden>
       <h2>Flight</h2>
@@ -42,6 +43,7 @@
         <button id="insert">Orbit</button><button id="plan">Plan burn</button><button id="go">Transfer</button>
       </div>
       <div id="burn" hidden>
+        <label>Ignition<input type="range" min="0" max="60" value="0" id="delay"><output></output></label>
         <label>Prograde<input type="range" min="-200" max="200" value="0" id="pro"><output></output></label>
         <label>Radial<input type="range" min="-200" max="200" value="0" id="radial"><output></output></label>
         <label>Normal<input type="range" min="-200" max="200" value="0" id="normal"><output></output></label>

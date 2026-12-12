@@ -187,6 +187,28 @@ pub fn optical_depth() -> Vec<u8> {
 }
 
 #[test]
+fn closed_ellipses_with_continuous_velocity() {
+    for (i, [a, e, ..]) in ELEMENTS.into_iter().enumerate() {
+        let mut min = f64::INFINITY;
+        let mut max: f64 = 0.;
+        let orbit = period(i);
+        assert!(orbit > 230.);
+        for j in 0..256 {
+            let t = orbit * j as f64 / 256.;
+            let b = body(i, t);
+            let r = b.p.length();
+            min = min.min(r);
+            max = max.max(r);
+            assert!(b.p.distance(body(i, t + orbit).p) < 1e-10);
+            let derivative = (body(i, t + 0.001).p - body(i, t - 0.001).p) / 0.002;
+            assert!(b.v.distance(derivative) < 1e-8);
+        }
+        assert!((min - a * (1. - e)).abs() < 0.001);
+        assert!((max - a * (1. + e)).abs() < 0.001);
+    }
+}
+
+#[test]
 fn longer_atmospheric_path_at_sunset() {
     let table = optical_depth();
     let row = &table[48 * 128..49 * 128];
