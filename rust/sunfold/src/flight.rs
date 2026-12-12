@@ -12,6 +12,8 @@ pub const HULL: f64 = 0.01877108;
 const STEP: f64 = 1. / 120.;
 const SKIN: f64 = 0.000025;
 const HOME: DVec3 = dvec3(-0.9437606, 2.4698691, 2.0948374);
+// Ground roll is unconstrained. Airborne angular rates are in radians/s.
+const SLEW: f32 = 1.45;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Mode {
@@ -36,6 +38,8 @@ pub struct Flight {
     remainder: f64,
     pub(crate) attitude: Quat,
     pub(crate) hull: Quat,
+    trim: Quat,
+    bank: Vec3,
     spin: Vec3,
     pub(crate) thrust: Vec3,
     mode: Mode,
@@ -85,6 +89,8 @@ impl Flight {
             v: DVec3::ZERO,
             attitude: Quat::IDENTITY,
             hull: Quat::IDENTITY,
+            trim: Quat::IDENTITY,
+            bank: Vec3::ZERO,
             spin: Vec3::ZERO,
             thrust: Vec3::ZERO,
             mode: Mode::Assist,
@@ -108,8 +114,12 @@ impl Flight {
         self.p = self.bodies[1].p + HOME;
         self.v = self.bodies[1].v;
         self.attitude = camera_rotation(Vec3::new(-1., 0.22, -0.28), HOME.as_vec3().normalize());
-        self.look(-0.33, -0.31, 0.);
-        self.hull = Quat::IDENTITY;
+        self.attitude =
+            (self.attitude * Quat::from_scaled_axis(Vec3::new(-0.31, 0.33, 0.))).normalize();
+        // The nose points across the ridge so the screen is visible at rest.
+        self.hull = self.attitude * Quat::from_rotation_y(-2.51);
+        self.trim = self.hull;
+        self.bank = Vec3::ZERO;
         self.spin = Vec3::ZERO;
         self.thrust = Vec3::ZERO;
         self.contact = true;
@@ -188,6 +198,11 @@ impl Flight {
     pub fn power(&self) -> f32 {
         self.thrust.length()
     }
+    pub fn stabilizing(&self) -> bool {
+        !self.park
+            && !self.contact
+            && (self.spin.length_squared() > 0.0001 || self.bank.length_squared() > 0.0001)
+    }
     pub fn landing(&mut self) -> f32 {
         std::mem::take(&mut self.impact)
     }
@@ -219,6 +234,12 @@ impl Flight {
     pub fn look(&mut self, dx: f32, dy: f32, twist: f32) {
         let rot = Vec3::new(dy, -dx, -twist);
         if rot.is_finite() {
+            if !self.park && !self.contact {
+                // Accumulate the angle of a drag once. A free look gives
+                // a small, temporary bank without changing our heading.
+                let turn = Vec3::new(dy * 0.52, -dx * 0.35, -dx * 0.79 - twist * 0.48);
+                self.bank = (self.bank + self.attitude * turn).clamp_length_max(0.27);
+            }
             self.attitude = (self.attitude * Quat::from_scaled_axis(rot)).normalize();
         }
     }
@@ -459,6 +480,8 @@ impl Flight {
         self.v = v;
         self.attitude = camera;
         self.hull = hull;
+        self.trim = hull;
+        self.bank = Vec3::ZERO;
         self.spin = Vec3::ZERO;
         self.manual(s[3] > 0.5);
         self.contact = self.gap(p, &b) < 0.0002;
@@ -637,6 +660,47 @@ impl Flight {
         }
         (desired - self.v) * 2.5
     }
+    // The flight computer can torque the hull independently of the jets.
+    // This runs at the physics rate, including during accelerated time.
+    fn rotate_hull(&mut self, grounded: bool, pilot: Vec3, thrust: Vec3) {
+        let dt = STEP as f32;
+        if self.contact {
+            self.bank = Vec3::ZERO;
+        } else {
+            if grounded {
+                // Leave just a little follow-through from a rolling launch.
+                self.spin = self.spin.clamp_length_max(SLEW);
+                self.trim = (Quat::from_scaled_axis(self.spin * 0.11) * self.hull).normalize();
+            }
+            if (self.attitude.conjugate() * pilot).z < -0.02 {
+                self.trim = self.attitude;
+            } else if self.mode == Mode::Transfer {
+                let direction = (self.bodies[self.target].p - self.p).as_vec3();
+                if direction.length_squared() > 0.01 {
+                    self.trim = camera_rotation(direction, self.trim * Vec3::Y);
+                }
+            }
+            let local = self.trim.conjugate() * thrust;
+            let lean = Vec3::new(
+                local.z * 0.105 + local.y * 0.085,
+                local.x * -0.06,
+                local.x * -0.21,
+            );
+            let wanted =
+                Quat::from_scaled_axis(self.bank) * self.trim * Quat::from_scaled_axis(lean);
+            let error = wanted * self.hull.conjugate();
+            // Choose the short arc even when a pin stores the opposite
+            // quaternion sign. The spring has critical damping near trim.
+            let axis = error.xyz() * (2. * error.w.signum());
+            let frequency = 9.;
+            self.spin = (self.spin + (axis * frequency - self.spin * 2.) * (frequency * dt))
+                .clamp_length_max(SLEW);
+            self.bank *= (-4.2 * dt).exp();
+        }
+        if self.spin.length_squared() > 1e-12 {
+            self.hull = (Quat::from_scaled_axis(self.spin * dt) * self.hull).normalize();
+        }
+    }
     fn tick(&mut self, command: DVec3, boost: bool) {
         let dt = STEP;
         let i = self.nearest();
@@ -700,6 +764,7 @@ impl Flight {
             let mid = self.v + g * dt * 0.5 + force * dt + dv;
             let p = self.p + mid * dt;
             let v = mid + gravity(p, &next) * dt * 0.5;
+            let grounded = self.contact;
             self.contact = false;
             if self.p.distance(current.p) > RADIUS[i] + HULL + mid.length() * dt + 0.02 {
                 self.p = p;
@@ -709,9 +774,25 @@ impl Flight {
                 self.p = next[i].p + local;
                 self.v = next[i].v + rel;
             }
-            if self.spin.length_squared() > 0.0 {
-                self.hull = (Quat::from_scaled_axis(self.spin * dt as f32) * self.hull).normalize();
-            }
+            // Hovering thrust supports the ship without pitching its nose.
+            let support = if matches!(
+                self.mode,
+                Mode::Assist
+                    | Mode::Match
+                    | Mode::Transfer
+                    | Mode::Descend
+                    | Mode::Align
+                    | Mode::Insert
+            ) {
+                ((next[i].v - current.v) / dt - g) / power
+            } else {
+                DVec3::ZERO
+            };
+            self.rotate_hull(
+                grounded,
+                (command + dv / (power * dt)).as_vec3(),
+                (self.thrust - support.as_vec3()).clamp_length_max(1.),
+            );
         }
         self.bodies = next;
         self.time += dt;
@@ -957,13 +1038,71 @@ mod tests {
             }
         }
         assert!(impact && launch.distance(f.p) > 0.1);
+        let landed = f.hull;
         run(&mut f, 24);
-        assert!(f.hull.w.abs() < 0.99999);
+        assert!(landed.angle_between(f.hull) > 0.005);
         let saved = f.snapshot();
         let v = f.v;
         f.home();
         assert!(f.restore(&saved));
         assert!(f.v.distance(v) < 1e-8);
+    }
+    #[test]
+    fn rolling_launch_stops_spinning_in_free_fall() {
+        let mut f = Flight::new();
+        f.manual(false);
+        f.spin = Vec3::X * 43.;
+        let launch = f.hull;
+        // Moving away from the contact plane, already at speed.
+        f.v += HOME.normalize() * 0.55;
+        run(&mut f, 1);
+        assert!(!f.contact && f.spin.length() <= SLEW + 0.0001);
+        for _ in 0..180 {
+            run(&mut f, 1);
+            assert!(launch.angle_between(f.hull) < 0.20);
+        }
+        assert!(launch.angle_between(f.hull) > 0.06);
+        assert!(f.spin.length() < 0.001 && !f.stabilizing());
+        let settled = f.hull;
+        run(&mut f, 120);
+        assert!(settled.angle_between(f.hull) < 0.001);
+    }
+
+    #[test]
+    fn steering_banks_temporarily_without_bending_the_orbit() {
+        let mut a = Flight::new();
+        a.p = DVec3::Y * 25.;
+        a.manual(false);
+        a.contact = false;
+        let mut b = Flight::new();
+        assert!(b.restore(&a.snapshot()));
+        let level = a.hull;
+        // The same turn sampled at 30 and 120 fps.
+        for _ in 0..15 {
+            a.look(0.06, -0.01, 0.);
+            run(&mut a, 4);
+            for _ in 0..4 {
+                b.look(0.015, -0.0025, 0.);
+                run(&mut b, 1);
+            }
+        }
+        assert!((0.07..0.30).contains(&a.hull.angle_between(level)));
+        assert!(a.hull.angle_between(b.hull) < 0.015);
+        let mut untouched = Flight::new();
+        untouched.p = DVec3::Y * 25.;
+        untouched.manual(false);
+        run(&mut untouched, 60);
+        assert_eq!((a.p, a.v), (untouched.p, untouched.v));
+        run(&mut a, 240);
+        assert!(a.hull.angle_between(level) < 0.002);
+        assert!(!a.stabilizing());
+        let saved = a.snapshot();
+        for _ in 0..45 {
+            a.tick((level * Vec3::X).as_dvec3(), false)
+        }
+        assert!(a.hull.angle_between(level) > 0.05);
+        assert!(a.restore(&saved));
+        assert!(!a.stabilizing());
     }
     #[test]
     fn finite_burn_follows_plan() {

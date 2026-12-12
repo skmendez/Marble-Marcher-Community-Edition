@@ -12,6 +12,15 @@
 * [x] Render sunlight, local air and the sun's folded interior. Verify
   the touch gestures and keep the original atlas available for surveying.
 
+## Spacecraft revision
+
+* [x] Keep ground roll. Arrest inherited spin at liftoff and bank gently
+  into turns and acceleration. Keep attitude control separate from thrust.
+* [ ] Give the sphere a silver metal shell and one curved glass windshield.
+  Check it against terrain, open space and the interior of the sun.
+* [ ] Check the same manoeuvre at different frame rates, then record
+  the launch and a turn on the live renderer.
+
 ## The first flight
 
 The ship sits on a ridge on Bloom Sea. The copper belt gives away a

@@ -310,7 +310,7 @@ function startFlight() {
       choir.engines(ship.power(),ship.landing())
       lastSound=now
     }
-    const resting=ship.parked() || (ship.assisted() && ship.speed(ship.nearest())<.003)
+    const resting=ship.parked() || (ship.assisted() && !ship.stabilizing() && ship.speed(ship.nearest())<.003)
     const refine=resting && !down.size && !fingers.size && now-lastInput>=220
     telemetry()
     if(!gpu.busy()){
