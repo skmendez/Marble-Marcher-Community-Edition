@@ -1,0 +1,101 @@
+// Run a real six-scene pass in a portrait browser. Tests use the isolated
+// telemetry source even when LIVE=1 points at the deployed preview.
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const path=require('node:path')
+const fs=require('node:fs')
+const origin='https://latch.tail68850f.ts.net:8445'
+async function main(){
+  const root=path.resolve(process.argv[2])
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM,
+    args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader']})
+  try{
+    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+    const errors=[],reports=[],statuses=[]
+    page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
+    page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,200))})
+    page.on('request',req=>{if(req.method()==='POST')reports.push(req.postDataJSON())})
+    page.on('response',resp=>{if(resp.request().method()==='POST')statuses.push(resp.status())})
+    if(!process.env.LIVE)await page.route('**/*',route=>{
+      const url=new URL(route.request().url())
+      if(url.pathname==='/performance')return route.fulfill({status:204})
+      const name=url.pathname==='/perf'?'perf.html':path.basename(url.pathname)
+      const file=path.join(root,name)
+      if(!name||url.origin!==origin||!fs.existsSync(file))return route.abort()
+      return route.fulfill({path:file})
+    })
+    async function picture(name){
+      if(process.env.CAPTURE)await page.screenshot({path:path.join(process.env.CAPTURE,'perf-'+name+'.png'),fullPage:true})
+    }
+    const tap=id=>page.tap('#'+id,{timeout:5000})
+    const done=async()=>{
+      await page.waitForSelector('#dashboard',{timeout:100000})
+      await page.waitForTimeout(300)
+      console.log(await page.innerText('#notice'))
+    }
+    await page.goto(origin+'/perf?perf=test')
+    await page.waitForSelector('article')
+    await picture('mobile')
+    assert.equal(await page.locator('article').count(),6)
+    assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
+    await tap('run')
+    await page.waitForTimeout(4000)
+    await picture('running')
+    await done()
+    await picture('all')
+    assert.equal(await page.locator('.reading:visible').count(),6)
+    assert.equal(reports.filter(r=>r.event==='sample').length,6)
+    assert.ok(reports.every(r=>r.source==='test'&&r.page==='benchmark'))
+    assert.ok(statuses.length===reports.length && statuses.every(n=>n===204))
+    assert.ok(!await page.evaluate(()=>localStorage['sunfold.atlas1']||localStorage['sunfold.orbits1']))
+    const results=await page.evaluate(()=>Object.values(JSON.parse(localStorage['sunfold.bench1']))[0])
+    for(const result of results){
+      assert.ok(result.fps>0&&result.p95>0&&result.n>2)
+      console.log(result.route,result.n,result.fps.toFixed(2),result.kpx)
+    }
+    // Repeat the solver with very different submission cadences, including
+    // visits to other destinations. Both the pose and the light must match.
+    const poses=await page.evaluate(async()=>{
+      const {Flight}=await import('./sunfold.js')
+      const {routes,replay}=await import('./routes.js')
+      const ship=new Flight()
+      function simulate(hz){
+        return routes.map(route=>{
+          const step=replay(ship,route)
+          for(let i=0;i<=6*hz;i++)step(i/hz)
+          return [ship.voices(),...ship.snapshot()]
+        })
+      }
+      try{return [simulate(7),simulate(90)]}finally{ship.free()}
+    })
+    assert.deepEqual(poses[0],poses[1])
+    await page.tap('article .solo')
+    await done()
+    await picture('details')
+    assert.ok((await page.locator('.reading small').first().textContent()).includes('fps'))
+    const download=page.waitForEvent('download')
+    await tap('download')
+    const data=JSON.parse(fs.readFileSync(await (await download).path(),'utf8'))
+    assert.equal(data.scenarios.length,6)
+    await page.reload()
+    await page.waitForSelector('.reading')
+    await page.tap('label:nth-child(2)')
+    assert.equal(await page.locator('.reading:visible').count(),0)
+    await page.tap('article .solo')
+    await done()
+    assert.equal(reports.at(-1).rows[0].task,'330k')
+    assert.ok(Math.abs(reports.at(-1).rows[0].lo-330)<=1)
+    await tap('run')
+    await page.waitForTimeout(900)
+    await tap('stop')
+    await done()
+    assert.equal(await page.locator('.reading:visible').count(),1)
+    await page.setViewportSize({width:1250,height:820})
+    await page.waitForTimeout(300)
+    assert.equal(await page.locator('.reading:visible').count(),0)
+    await picture('desktop')
+    assert.deepEqual(errors,[])
+    console.log('Suite, comparison, download, reload, fixed budget and cancellation passed')
+  }finally{await browser.close()}
+}
+main().catch(e=>{console.error(e);process.exitCode=1})

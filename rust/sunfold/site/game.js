@@ -1,4 +1,5 @@
-import init, {Explorer, Flight, create_renderer} from './sunfold.js'
+import init, {Explorer, Flight} from './sunfold.js'
+import {makeRenderer,viewportFor} from './renderer.js'
 import {Choir} from './sound.js'
 import {performanceLog,motionBudget} from './performance.js'
 
@@ -444,19 +445,7 @@ function adapt(ms) {
   budget = motionPixels(ms,settled)
 }
 function viewport(detail) {
-  const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1
-  // Keep the lens and light probes fixed as we vary the number of rays.
-  const maxPixels = target === canvas ? 2150000 : 560000
-  const full = Math.min(4096/Math.max(w,h), Math.sqrt(maxPixels/(w*h)),
-                        Math.max(devicePixelRatio,1.3))
-  const ratio = detail ? full : Math.min(full, Math.sqrt(budget/(w*h)), devicePixelRatio)
-  const width = Math.max(1, Math.round(w * ratio)), height = Math.max(1, Math.round(h * ratio))
-  if (width !== target.width || height !== target.height) {
-    target.width = width
-    target.height = height
-    gpu.resize(width,height)
-  }
-  return [w/h,Math.max(1,Math.round(h*full))]
+  return viewportFor(canvas,target,gpu,budget,detail)
 }
 function render(detail) {
   const [aspect,height]=viewport(detail)
@@ -522,14 +511,10 @@ async function start() {
   me = new Explorer()
   me.visit(1)
   load()
-  // SwiftShader can lack the browser's shared swapchain. Let Rust
-  // present the same WGSL frame through a staging buffer in that case.
-  const info = (await navigator.gpu.requestAdapter())?.info
-  if (info?.isFallbackAdapter || info?.architecture === 'swiftshader') {
-    target = document.createElement('canvas')
-    budget = 100000
-  }
-  gpu = await create_renderer(target, me, target === canvas ? undefined : canvas.getContext('2d'))
+  const renderer = await makeRenderer(canvas,me)
+  target = renderer.target
+  gpu = renderer.gpu
+  if(target!==canvas)budget=100000
   perf?.renderer(target,target!==canvas)
   if (!new URLSearchParams(location.search).has('atlas') && !location.hash.startsWith('#view=')) {
     startFlight()

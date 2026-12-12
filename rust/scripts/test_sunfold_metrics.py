@@ -77,6 +77,23 @@ class Collection(unittest.TestCase):
         self.assertEqual(fields[:6], ["4", "30.0", "17.5", "67", "66.6", "33.3%"])
         self.assertEqual(fields[6:9], ["0.50", "1.00", "32.0"])
 
+    def test_benchmark_routes_and_budgets(self):
+        data = sample()
+        row = data["rows"][0]
+        for task in ("adaptive", "330k", "810k"):
+            row["task"] = task
+            for page in ("flight", "atlas"):
+                data["page"] = page
+                self.assertFalse(valid(data))
+            data["page"] = "benchmark"
+            for row["scene"] in range(6):
+                self.assertTrue(valid(data))
+        self.assertEqual(self.send(json.dumps(data).encode()), 204)
+        row["task"] = "flight"
+        self.assertFalse(valid(data))
+        row.update(task="adaptive", scene=6)
+        self.assertFalse(valid(data))
+
 
 if __name__ == "__main__":
     unittest.main()

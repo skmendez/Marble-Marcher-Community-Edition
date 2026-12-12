@@ -165,6 +165,7 @@ main {background:linear-gradient(#717f82,#c9bfad)}
 #logbook .saved {margin-top:12px;padding:6px 0 0}
 #guide .actions {margin-top:24px}
 [data-performance] {width:100%;margin-top:10px;font-size:12px}
+.benchLink {display:block;text-align:center;padding:11px 0 0;color:var(--gold);text-decoration:none}
 @media(max-height:560px){
   #cover {display:block; padding:8px 70px 8px 8px}
   #cover section {margin:auto}

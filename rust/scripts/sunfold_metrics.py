@@ -16,6 +16,7 @@ MAX_DAILY = 4 * 1024 * 1024
 DAYS = 7
 BOUNDS = (8.6, 11.5, 14, 17.5, 20, 25, 30, 34.5, 42, 50, 67, 84, 100, 150, 200, 250, 500)
 SCENES = ("Choir", "Bloom", "Lace", "Amber", "Sun", "Space")
+ROUTES = ("Ridge", "Orbit", "Cruise", "Choir", "Amber", "Core")
 EVENTS = ("start", "ready", "sample", "unavailable", "init_failed", "render_failed", "lost")
 HEADER = set("v build id seq source event backend page age skipped display rows".split())
 ROW = set("scene task n ms worst bins update draw kpx lo hi resizes queue qmax probes".split())
@@ -29,6 +30,8 @@ def valid_row(r, page):
     if not isinstance(r, dict) or set(r) != ROW or not integer(r["scene"], 5):
         return False
     tasks = ("detail", "atlas") if page == "atlas" else ("detail", "flight", "look")
+    if page == "benchmark":
+        tasks = ("adaptive", "330k", "810k")
     n, bins = r["n"], r["bins"]
     if r["task"] not in tasks or not integer(n, 100000) or n == 0:
         return False
@@ -60,7 +63,7 @@ def valid(data):
             return False
     if not integer(data["v"], 1) or data["v"] != 1:
         return False
-    if data["source"] not in ("phone", "test") or data["page"] not in ("flight", "atlas"):
+    if data["source"] not in ("phone", "test") or data["page"] not in ("flight", "atlas", "benchmark"):
         return False
     if data["backend"] not in ("webgpu", "software", "unknown") or data["event"] not in EVENTS:
         return False
@@ -145,13 +148,15 @@ def show(session, timeline=False):
     ready = next((r["age"] for r in session if r["event"] == "ready"), None)
     backend = session[-1]["backend"]
     events = [r["event"] for r in session if r["event"] not in ("start", "ready", "sample")]
+    timing = "" if first["page"] == "benchmark" else f"first submit {ready if ready is not None else '-'} ms,"
     print(first["utc"][:19], first["id"], first["build"], first["page"], backend,
-          f"display {first['display']}kpx, first submit {ready if ready is not None else '-'} ms,",
+          f"display {first['display']}kpx,", timing,
           sum(r["skipped"] for r in session), "skipped", *events)
     groups = defaultdict(list)
     for r in session:
         for row in r["rows"]:
-            key = f"{SCENES[row['scene']]} {row['task']}"
+            names = ROUTES if r["page"] == "benchmark" else SCENES
+            key = f"{names[row['scene']]} {row['task']}"
             if timeline:
                 key = f"{r['age']/1000:6.1f}s " + key
             groups[key].append(row)
@@ -167,6 +172,7 @@ def main():
     parser = argparse.ArgumentParser(description="Review local Sunfold frame submissions. Times in ms, percentiles are bin ceilings.")
     parser.add_argument("--test", action="store_true", help="read isolated test sessions")
     parser.add_argument("--timeline", action="store_true", help="show individual windows")
+    parser.add_argument("--benchmark", action="store_true", help="show only scripted benchmarks")
     parser.add_argument("--limit", type=int, default=3)
     parser.add_argument("--session", default="", help="session prefix")
     args = parser.parse_args()
@@ -178,6 +184,8 @@ def main():
                 try:
                     record = json.loads(line)
                 except json.JSONDecodeError:
+                    continue
+                if args.benchmark and record["page"] != "benchmark":
                     continue
                 if record["id"].startswith(args.session):
                     sessions[record["id"]].append(record)

@@ -13,8 +13,11 @@ HOSTS = {"latch", "latch.tail68850f.ts.net", BIND[0]}
 ALLOWED = HOSTS | {f"{host}:{BIND[1]}" for host in HOSTS}
 ALLOWED.update({"latch:8445", "latch.tail68850f.ts.net:8445"})
 FILES = {"index.html", "sun.svg", "style.css", "game.js", "sound.js", "performance.js",
+         "perf.html", "perf.css", "perf.js", "renderer.js", "routes.js",
          "sunfold.js", "sunfold_bg.wasm", "choir.jpg", "bloom.jpg",
          "glacier.jpg", "amber.jpg", "studies.mp4"}
+FILES.update("perf-" + name + ".webp" for name in
+             ("cover", "ridge", "orbit", "cruise", "choir", "amber", "sun"))
 
 class Server(ThreadingHTTPServer):
     def __init__(self, handler):
@@ -63,6 +66,8 @@ class Preview(SimpleHTTPRequestHandler):
             self.send_error(403)
             return
         path = self.path.split("?", 1)[0]
+        if path in ("/perf", "/perf/"):
+            self.path = path = "/perf.html"
         if path != "/" and path not in {"/" + name for name in FILES}:
             self.send_error(404)
             return
@@ -106,7 +111,8 @@ class Preview(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     root = Path(sys.argv[1]).resolve()
-    for asset in FILES:
+    # Keep the game available during deployment of a new benchmark bundle.
+    for asset in ("index.html", "sunfold_bg.wasm", "sunfold.js", "game.js", "studies.mp4"):
         if not (root / asset).is_file():
             raise SystemExit(f"Missing asset {asset} in {root}")
     with Server(lambda *args: Preview(*args, directory=root)) as server:

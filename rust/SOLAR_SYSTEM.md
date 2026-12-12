@@ -29,7 +29,7 @@
   sharing. Group by build and broad scene for repeatable comparisons.
 * [x] Exercise the production path with isolated browser test data.
 * [x] Compare real phone performance across scenes before tuning the renderer.
-* [ ] Check the revised motion controller against another phone flight.
+* [x] Check the revised motion controller against another phone flight.
 
 The first phone flight showed steadier pacing in open space than near
 the folds. In some intervals the render size repeatedly climbed and fell.
@@ -43,6 +43,18 @@ Still frames use the original resolution and lighting.
 Use the [local timing report](README.md#phone-performance) to compare
 the same scenes on the next build. Check the slowest intervals and resize
 counts alongside the average frame rate and rendered pixel count.
+
+## Repeatable flight benchmark
+
+* [ ] Build a separate mobile page with six routes through the actual
+  flight renderer. Use the same controller for adaptive tests and offer
+  fixed pixel counts for comparisons across builds.
+* [ ] Warm up each route, exclude interruptions, and report cadence,
+  frame-time spikes, queue delay, CPU time and resolution together.
+* [ ] Compare with previous local results. Keep optional shared summaries
+  distinct from ordinary flights and respect the browser sharing setting.
+* [ ] Run the suite in Chromium, verify single-route repeats and check
+  that an interrupted run leaves the flight and previous results intact.
 
 ## The first flight
 

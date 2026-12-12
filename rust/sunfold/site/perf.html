@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b1017">
+  <base href="/">
+  <title>Flight benchmark · Sunfold</title>
+  <link rel="icon" href="sun.svg">
+  <link rel="stylesheet" href="perf.css">
+  <script type="module" src="perf.js"></script>
+</head>
+<body>
+  <div id="extent" aria-hidden="true"></div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <g id="play"><path fill="currentColor" stroke="none" d="M7 4.9a1 1 0 0 1 1.53-.85l11.3 7.1a1 1 0 0 1 0 1.7l-11.3 7.1A1 1 0 0 1 7 19.1Z"/></g>
+      <g id="arrow"><path d="M19 12H5m6.5-6.5L5 12l6.5 6.5"/></g>
+      <g id="save"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></g>
+    </defs>
+  </svg>
+  <main id="dashboard">
+    <header>
+      <a class="brand" href="/" aria-label="Sunfold">
+        <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="11"/>
+          <ellipse cx="18" cy="18" rx="18" ry="5.5" transform="rotate(-34 18 18)"/>
+          <circle cx="29" cy="7" r="2" fill="currentColor"/></svg>
+        Sunfold
+      </a>
+      <a class="return" href="/"><svg viewBox="0 0 24 24"><use href="#arrow"/></svg>Back to flight</a>
+    </header>
+    <div class="columns">
+      <section class="intro">
+        <div class="cover"></div>
+        <div class="setup">
+          <h1>Flight benchmark</h1>
+          <div class="info"><span>6 scenarios</span><i></i><span>About 42 seconds</span></div>
+          <fieldset>
+            <legend>Render budget</legend>
+            <div class="budgets">
+              <label><input type="radio" name="budget" value="adaptive" checked><span>Adaptive</span></label>
+              <label><input type="radio" name="budget" value="330k"><span>330k px</span></label>
+              <label><input type="radio" name="budget" value="810k"><span>810k px</span></label>
+            </div>
+          </fieldset>
+          <button id="run" disabled><svg viewBox="0 0 24 24"><use href="#play"/></svg>Run all scenarios</button>
+          <p id="notice" role="status"></p>
+        </div>
+      </section>
+      <section class="results">
+        <div class="bar"><h2>Scenarios</h2><button id="download" hidden><svg viewBox="0 0 24 24"><use href="#save"/></svg>Save JSON</button></div>
+        <div id="list"></div>
+        <template id="entry">
+          <article>
+            <div class="route">
+              <button class="name">
+                <img alt="" width="80" height="52">
+                <span class="place"><strong></strong><small></small></span>
+                <span class="reading" hidden><b></b><small></small></span>
+              </button>
+              <button class="solo"><svg viewBox="0 0 24 24"><use href="#play"/></svg></button>
+            </div>
+            <div class="values" hidden></div>
+          </article>
+        </template>
+        <p id="compare"></p>
+      </section>
+    </div>
+    <footer>
+      <div>
+        <button data-performance hidden></button>
+        <span id="build"></span>
+      </div>
+      <details>
+        <summary>How it works</summary>
+        <p>Each flight warms up for one second, then runs for six. Keep this page visible and the phone in the same orientation. Tap a completed scene to inspect its frame times.</p>
+        <p>Adaptive uses the game’s resolution control. The fixed settings draw roughly 330,000 or 810,000 pixels per frame. Compare the same budget on the same display.</p>
+        <p>FPS counts frames submitted to WebGPU. P95 is the frame interval that 95% of samples met or beat. The graph shows peaks against a 16.7 ms guide for 60 fps. Queue timing includes the browser callback.</p>
+        <p>Results stay in this browser. With sharing on, timing summaries also go to the private preview for seven days.</p>
+      </details>
+    </footer>
+  </main>
+  <div id="stage" hidden>
+    <canvas id="screen"></canvas>
+    <div class="top">
+      <div><small id="counter"></small><h2 id="title"></h2></div>
+      <button id="stop" aria-label="Stop benchmark"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+    </div>
+    <div class="bottom">
+      <div class="stats"><strong id="rate"></strong><span id="resolution"></span></div>
+      <div class="track"><div id="fill"></div></div>
+    </div>
+  </div>
+</body>
+</html>

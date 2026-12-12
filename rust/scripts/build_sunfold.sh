@@ -9,11 +9,11 @@ cargo build --locked --release --target wasm32-unknown-unknown -p sunfold --targ
 mkdir -p "$dest"
 wasm-bindgen --no-typescript --target web --out-dir "$dest" --out-name sunfold \
   "$target/wasm32-unknown-unknown/release/sunfold.wasm"
-cp sunfold/site/* sunfold/media/*.jpg sunfold/media/studies.mp4 "$dest/"
+cp sunfold/site/* sunfold/media/*.jpg sunfold/media/perf-*.webp sunfold/media/studies.mp4 "$dest/"
 # Keep both modes on the existing static asset URLs.
 sed '/<!-- flight instruments -->/r sunfold/cockpit.html' sunfold/site/index.html > "$dest/index.html"
 cat sunfold/site/game.js sunfold/pilot.js sunfold/chart.js > "$dest/game.js"
 # The digest follows the actual assets, including builds between commits.
-build=$(cat "$dest"/{game.js,performance.js,sunfold.js,sunfold_bg.wasm,style.css,index.html} | sha256sum)
-sed -i "s/__SUNFOLD_BUILD__/${build:0:12}/g" "$dest/game.js"
+build=$(cat "$dest"/{game.js,performance.js,renderer.js,routes.js,perf.js,sunfold.js,sunfold_bg.wasm,style.css,index.html} | sha256sum)
+sed -i "s/__SUNFOLD_BUILD__/${build:0:12}/g" "$dest/game.js" "$dest/perf.js"
 echo "Built Sunfold in $dest"
