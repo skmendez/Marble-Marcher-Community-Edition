@@ -5,8 +5,8 @@ Design study against `9e6bffb`. The current preview still runs the atlas.
 ## The first flight
 
 Start at rest in a shallow pocket on Bloom Sea. The sun casts the shadow of
-a stone arch across the hull. A short burn lifts the ship. Release the stick
-and watch the ground keep falling away, slow, then come rushing back.
+a stone arch across the hull. Drag to look up, then spread two fingers to
+lift off. Let go. The ground keeps falling away, slows, then rushes back.
 The hull rolls a little on landing. A longer burn clears the ridge and
 reveals the thin blue edge of the planet against black space.
 
@@ -22,12 +22,34 @@ voices resonate in the chamber. There is a way out on the far side.
 * Keep a fixed hull size in flight. Let the equator band rotate against the
   ground. Use a short compression sound, contact shadow, rolling friction
   and a small rebound to convey speed. A parking brake can hold a landing.
-* Keep the touch pad, drag to look and give lift and braking their own
-  inputs. A selected destination gets a small approach cue showing drift
-  and when to brake. Leave the view clear otherwise.
+* A selected destination gets a small approach cue showing drift and when
+  to brake. Leave the view clear otherwise.
 * Keep the four voices and pins. Store a pin relative to its planet. Keep
   sculpting and previous atlas views in a separate survey mode. Every
   destination, including the sun's interior, is reachable by flying.
+
+### Fly by touch
+
+Use the whole view. Preserve the original [touch gestures](app/src/touch.rs)
+and [camera rotation](app/src/camera.rs). Drop the virtual stick in flight.
+
+| Gesture | Response |
+| --- | --- |
+| Drag one finger | Orbit the camera around the ship. Aim the next burn without changing course. |
+| Spread two fingers | Thrust away from the camera along the viewing direction. |
+| Pinch inward | Thrust toward the camera. A short pinch can trim forward speed. |
+| Twist two fingers | Roll the view, even during a burn. |
+| Stop moving your fingers or lift them | Cut thrust. Keep coasting under gravity. |
+
+Try two additions for the ship. Slide two fingers in parallel to
+thrust across the screen, useful for lifting off while looking at the
+horizon. Press and hold the hull to brake relative to the selected body.
+Give a drag priority over a hold. Keep pinch dedicated to thrust in flight.
+
+Read gestures in the visible camera axes, including after a roll. Use
+the rate of change of finger spacing for thrust. Integrate each change
+once across physics ticks. Track each finger by ID and reset the baseline
+when the pair changes. Reject incidental sideways motion during a pinch.
 
 ## Four different kinds of arrival
 
@@ -102,6 +124,9 @@ the entrance. Keep the same lighting precision in flight and at rest.
 * [ ] Test one working landing, a second launch and an unpowered orbit
   above Bloom Sea. Verify sustained drift, braking distance, a resting
   hull on a slope and no tunnelling through the smallest ridges.
+* [ ] Replay a pinch at different frame rates, twist while thrusting and
+  lift either finger first. Check for equal impulse, no camera jumps and
+  no extra thrust on release. Try repeated burns on a physical phone.
 * [ ] Fly from Bloom Sea to Blue Lace on touch controls. Compare sunrise,
   sunset, an eclipse and a vacuum horizon during motion and at rest.
 * [ ] Add the plane and ring fields. Verify continuous horizon and velocity
