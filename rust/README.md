@@ -1,6 +1,6 @@
 # Sunfold · A small solar system
 
-[Play on the tailnet](https://latch.tail68850f.ts.net:8445/) · [12-second flight](sunfold/media/studies.mp4) · [Phone](sunfold/media/landing.png) · [System](sunfold/media/system.png) · [Burn](sunfold/media/burn.png) · [Design](SOLAR_SYSTEM.md)
+[Play on the tailnet](https://latch.tail68850f.ts.net:8445/) · [Flight benchmark](https://latch.tail68850f.ts.net:8445/perf) · [12-second flight](sunfold/media/studies.mp4) · [Phone](sunfold/media/landing.png) · [System](sunfold/media/system.png) · [Burn](sunfold/media/burn.png) · [Design](SOLAR_SYSTEM.md)
 
 ![Leaving Bloom Sea](sunfold/media/flight.png)
 
@@ -40,6 +40,31 @@ the bottom of the map holds local pins and their share links.
 
 ![One of the open passages in the sun](sunfold/media/stellar.png)
 
+## Flight benchmark
+
+Open [the benchmark](https://latch.tail68850f.ts.net:8445/perf) or tap
+**Compass rose → ? → Flight benchmark**. Leave **Adaptive** selected and
+tap **Run all scenarios**. Keep the page visible for about 42 seconds after
+startup. Each route holds its opening view for one second, then measures
+six seconds of flight. The six [routes](sunfold/site/routes.js) cover the
+Bloom Sea ridge, low orbit, a transfer in open space, The Choir's rings,
+the descent to Amber Vault and the interior of the sun.
+
+Tap a result to inspect frame times or the play button to fly that route
+again. Adaptive runs the game's motion controller. Fixed **330k px** and
+**810k px** runs help separate changes in rendering cost from changes in
+resolution. The browser compares the latest result for each route with
+the previous one at the same budget, viewport size, pixel ratio and
+rendering backend. **Save JSON** exports the current set.
+
+Stopping, hiding the page or changing orientation discards the flight in
+progress. Completed routes stay in the browser. The benchmark uses its
+own ship and leaves the player's saves alone. Each run gets a fresh ID.
+When phone performance sharing is on, the preview receives one timing
+summary per completed route. The detailed frame graphs stay on the device.
+
+[Phone layout](sunfold/media/benchmark.png) · [In flight](sunfold/media/benchmark-flight.png)
+
 ## Phone performance
 
 The private HTTPS preview shares performance summaries automatically on
@@ -54,13 +79,15 @@ about every six seconds during play and flushes on hide. The reports exclude
 touch coordinates, poses, pins, URLs, network addresses and device IDs.
 The preview stores them outside the site in
 `~/scratch/marble-marcher/telemetry/` for seven UTC days, capped at 4 MiB
-per day for phones and separately for tests. There is no web report viewer.
+per day for phones and separately for tests. Stored reports are only
+accessible on the host.
 
 From `rust/` on latch, inspect recent sessions or break down the latest run.
 
 ```sh
 python3 -B scripts/sunfold_metrics.py
 python3 -B scripts/sunfold_metrics.py --limit 1 --timeline
+python3 -B scripts/sunfold_metrics.py --benchmark
 ```
 
 FPS measures successful motion submissions. It can differ from the display
@@ -79,6 +106,7 @@ check uses the Chromium setup described under [Build the game](#build-the-game).
 python3 -B scripts/test_sunfold_metrics.py
 node scripts/test_motion.mjs
 LIVE=1 node scripts/smoke_performance.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
+LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 python3 -B scripts/sunfold_metrics.py --test
 ```
 

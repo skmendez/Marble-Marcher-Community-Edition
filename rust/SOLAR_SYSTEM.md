@@ -46,15 +46,22 @@ counts alongside the average frame rate and rendered pixel count.
 
 ## Repeatable flight benchmark
 
-* [ ] Build a separate mobile page with six routes through the actual
+* [x] Build a separate mobile page with six routes through the actual
   flight renderer. Use the same controller for adaptive tests and offer
   fixed pixel counts for comparisons across builds.
-* [ ] Warm up each route, exclude interruptions, and report cadence,
+* [x] Warm up each route, exclude interruptions, and report cadence,
   frame-time spikes, queue delay, CPU time and resolution together.
-* [ ] Compare with previous local results. Keep optional shared summaries
+* [x] Compare with previous local results. Keep optional shared summaries
   distinct from ordinary flights and respect the browser sharing setting.
-* [ ] Run the suite in Chromium, verify single-route repeats and check
+* [x] Run the suite in Chromium, verify single-route repeats and check
   that an interrupted run leaves the flight and previous results intact.
+
+The [flight benchmark](README.md#flight-benchmark) advances its own ship
+and camera at 120 Hz. The live Chromium test confirmed that all six final
+poses and world illumination states matched at 7 and 90 updates per second.
+Software WebGPU on latch verifies the replay and reporting. Use phone runs
+to judge frame pacing. Compare the same route at both fixed sizes to see
+how much more time each frame takes when it shades more pixels.
 
 ## The first flight
 
