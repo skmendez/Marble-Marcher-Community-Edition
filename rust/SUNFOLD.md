@@ -1,5 +1,8 @@
 # Sunfold • A living atlas
 
+The [solar system plan](SOLAR_SYSTEM.md) describes the next direction.
+This page documents the playable atlas and its measurements.
+
 ## Direction
 
 The timed road at 0607409 made the geometry incidental. The new game is
