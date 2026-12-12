@@ -2,13 +2,13 @@ import {create_renderer} from './sunfold.js'
 
 // The benchmark and the game use the same presentation path. SwiftShader
 // sometimes needs the staging buffer instead of a browser swapchain.
-export async function makeRenderer(canvas,explorer){
+export async function makeRenderer(canvas,explorer,survey=false){
   const adapter=await navigator.gpu.requestAdapter()
   if(!adapter)throw Error('WebGPU adapter unavailable')
   const info=adapter.info
   const software=info?.isFallbackAdapter||info?.architecture==='swiftshader'
   const target=software?document.createElement('canvas'):canvas
-  const gpu=await create_renderer(target,explorer,software?canvas.getContext('2d'):undefined)
+  const gpu=await create_renderer(target,explorer,software?canvas.getContext('2d'):undefined,survey)
   return {gpu,target}
 }
 

@@ -181,7 +181,7 @@ fn line_mask(t:f32,width:f32,pixel:f32)->f32{
     return clamp((width+pixel-abs(t))/(pixel*2.),0.,1.)*min(1.,width/pixel*1.6);
 }
 
-fn hull(d:vec3f,n:vec3f,sun:vec3f)->vec3f{
+fn hull(d:vec3f,n:vec3f,sun:vec3f,hullLight:f32)->vec3f{
     let v=f.rotation.xyz;
     let q=n+2.*cross(v,cross(v,n)+f.rotation.w*n);
     let pos=f.pearl.xyz;
@@ -205,7 +205,7 @@ fn hull(d:vec3f,n:vec3f,sun:vec3f)->vec3f{
     let skyMetal=mix(vec3f(.85,.96,1.10),vec3f(.105,.14,.195),smoothstep(.0,.87,h));
     let groundMetal=mix(vec3f(.19,.185,.18),vec3f(.016,.022,.035),smoothstep(-.92,-.13,h));
     let horizon=mix(groundMetal,skyMetal,smoothstep(-.08,.08,h));
-    let direct=irradiance(f.star.xyz-pos)*eclipse(pos,N);
+    let direct=irradiance(f.star.xyz-pos)*hullLight;
     let incidence=max(0.,dot(n,sun));
     let glint=max(0.,dot(r,sun));
     let nearStar=1.-smoothstep(6.,14.,length(f.star.xyz-pos));

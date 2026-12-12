@@ -26,4 +26,19 @@ for(let i=0;i<360;i++){
 }
 assert.ok(changes>0 && changes<6)
 assert.ok(lowest>=330000)
+
+// Model the ridge run, where about a third of submissions took two
+// refreshes. The phone report contains counts, not a frame-by-frame trace.
+const pan=motionBudget()
+for(let i=0;i<49;i++)prev=pan(16.67,false)
+assert.equal(prev,410000)
+for(let i=0;i<2;i++)pan(16.67,false) // resize settling time
+for(let i=0;i<12;i++)prev=pan(i%3===2?33.33:16.67,false)
+assert.equal(prev,330000,'respond to repeated misses inside 12 frames')
+for(let i=0;i<96;i++)prev=pan(i%3===2?33.33:16.67,false)
+assert.equal(prev,330000,'mixed refreshes should keep the starting tier')
+for(let i=0;i<50;i++)prev=pan(16.67,false)
+assert.equal(prev,330000,'brief headroom should not immediately resize again')
+for(let i=0;i<24;i++)prev=pan(16.67,false)
+assert.equal(prev,410000)
 console.log('Motion quality tests passed, mixed cadence resizes',changes)

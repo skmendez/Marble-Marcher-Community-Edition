@@ -511,12 +511,13 @@ async function start() {
   me = new Explorer()
   me.visit(1)
   load()
-  const renderer = await makeRenderer(canvas,me)
+  const survey = new URLSearchParams(location.search).has('atlas') || location.hash.startsWith('#view=')
+  const renderer = await makeRenderer(canvas,me,survey)
   target = renderer.target
   gpu = renderer.gpu
   if(target!==canvas)budget=100000
   perf?.renderer(target,target!==canvas)
-  if (!new URLSearchParams(location.search).has('atlas') && !location.hash.startsWith('#view=')) {
+  if (!survey) {
     startFlight()
     return
   }

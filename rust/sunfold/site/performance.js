@@ -201,6 +201,9 @@ export function motionBudget(){
       let step=0
       if(severe>=3)step=-3
       else if(count===12 && mean>27 && late>=6)step=-1
+      // When a pan starts missing every third refresh, walk back an
+      // earned increase in half a window. Keep the starting tier intact.
+      else if(count===12 && tier>5 && at30>=4 && mean>20.5)step=-1
       else if(count===24){
         if(mean>20.5 || stalls>=2 || (late>=5 && mean>17.8))step=-1
         else{

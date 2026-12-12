@@ -52,6 +52,32 @@ pub fn body(i: usize, time: f64) -> Body {
 pub fn system(time: f64) -> System {
     std::array::from_fn(|i| body(i, time))
 }
+
+// All rays from one planet to the sun lie inside a capsule around the
+// centre-to-centre segment. Reject impossible eclipses once per frame.
+// The shader still traces the actual folded geometry for potential blockers.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub fn possible_eclipses(bodies: &System) -> u32 {
+    // Include the primary ray's 0.01 margin at the edge of a planet.
+    let reach = 2. * f64::from(crate::space::BOUND) + 0.02;
+    let mut mask = 0;
+    for (i, receiver) in bodies[..COUNT].iter().enumerate() {
+        let segment = receiver.p - bodies[SUN].p;
+        for (j, blocker) in bodies[..COUNT].iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            let q = blocker.p - bodies[SUN].p;
+            let t = (segment.dot(q) / segment.length_squared()).clamp(0., 1.);
+            if q.distance_squared(segment * t) <= reach * reach {
+                mask |= 1 << i;
+                break;
+            }
+        }
+    }
+    mask
+}
+
 pub fn nearest(p: DVec3, b: &System) -> usize {
     (0..BODIES)
         .min_by(|&i, &j| {
@@ -184,6 +210,23 @@ pub fn optical_depth() -> Vec<u8> {
         }
     }
     table
+}
+
+#[test]
+fn eclipses_include_grazing_blockers_and_exclude_planets_behind_the_sun() {
+    let mut b = [Body::default(); BODIES];
+    b[0].p = DVec3::X * 50.;
+    b[1].p = DVec3::NEG_X * 20.;
+    b[2].p = DVec3::Y * 40.;
+    b[3].p = DVec3::Z * 40.;
+    assert_eq!(possible_eclipses(&b), 0);
+    b[1].p = DVec3::X * 25.;
+    assert_eq!(possible_eclipses(&b), 1);
+    // The centre ray is clear, but light arriving at the limb is blocked.
+    b[1].p.y = 6.;
+    assert_eq!(possible_eclipses(&b), 1);
+    b[1].p.y = 12.;
+    assert_eq!(possible_eclipses(&b), 0);
 }
 
 #[test]

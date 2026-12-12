@@ -32,6 +32,7 @@ pub async fn create_renderer(
     canvas: HtmlCanvasElement,
     explorer: &Explorer,
     software: Option<web_sys::CanvasRenderingContext2d>,
+    survey: bool,
 ) -> Result<Renderer, JsValue> {
     let instance = Instance::new(&InstanceDescriptor {
         backends: Backends::BROWSER_WEBGPU,
@@ -150,12 +151,14 @@ pub async fn create_renderer(
         push_constant_ranges: &[],
     });
     device.push_error_scope(ErrorFilter::Validation);
+    // The survey and flight have separate page lifetimes. Compile just the
+    // active mode so the driver can drop the other material and light paths.
     let shader = device.create_shader_module(ShaderModuleDescriptor {
         label: Some("Sunfold"),
-        source: ShaderSource::Wgsl(shader::source(explorer).into()),
+        source: ShaderSource::Wgsl(shader::source(explorer, !survey).into()),
     });
     let scene = device.create_render_pipeline(&RenderPipelineDescriptor {
-        label: Some("Atlas"),
+        label: Some(if survey { "Atlas" } else { "Flight" }),
         layout: Some(&layout),
         vertex: VertexState {
             module: &shader,
@@ -275,6 +278,7 @@ impl Renderer {
                 0.
             })
             .to_array();
+        frame[5][0] = system::possible_eclipses(&ship.bodies) as f32;
         frame[5][3] = ship.awake as f32;
         frame[6] = ship.contact_normal().extend(0.).to_array();
         // Subtract in double precision before converting to the GPU frame.

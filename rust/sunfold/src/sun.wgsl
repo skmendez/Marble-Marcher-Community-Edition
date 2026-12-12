@@ -10,7 +10,7 @@ struct Field {
     up:vec4f,        // xyz, reference pixel angle
     forward:vec4f,   // xyz, current pixel angle for material filtering
     pearl:vec4f,     // xyz, visible radius
-    light:vec4f,     // sun angle, wave, phase, voices
+    light:vec4f,     // survey sun angle or flight eclipse mask, wave, phase, voices
     touch:vec4f,     // survey pick and resonance, or flight contact normal
     worlds:array<Body,N>,
     star:vec4f,      // camera relative position and radius, zero in survey
@@ -24,10 +24,15 @@ struct Field {
 struct Screen {
     @builtin(position) clip:vec4f,
     @location(0) uv:vec2f,
+    @location(1) @interpolate(flat) hullLight:f32,
 }
 @vertex fn vertex(@builtin(vertex_index) i:u32)->Screen{
     let p=vec2f(f32(i&1u),f32(i>>1u))*4.-1.;
-    return Screen(vec4f(p,0.,1.),p);
+    // Every point on the hull uses the same ray from the ship's centre.
+    // Evaluate it on the fullscreen triangle, before shading the pixels.
+    var hullLight=1.;
+    if FLIGHT && f.pearl.w>0. {hullLight=eclipse(f.pearl.xyz,N);}
+    return Screen(vec4f(p,0.,1.),p,hullLight);
 }
 
 // Two layers of pigment and the colour of the underlying material.
@@ -66,7 +71,7 @@ fn stripe(value:f32,mean:f32,limits:vec2f,h:f32,footprint:f32)->f32{
 // Skylight and aerial perspective share a horizon. A broad source
 // warms the air toward the light even when the surface is in shadow.
 fn sky(rd:vec3f,sun:vec3f)->vec3f{
-    if f.star.w>0. {return night(rd);}
+    if FLIGHT {return night(rd);}
     let h=rd.y;
     let light=.5+.5*dot(rd,sun);
     let mist=vec3f(.92,.86,.72)*(.57+.57*light);
@@ -82,8 +87,12 @@ fn rounded_max(a:f32,b:f32)->f32{
     let h=max(0.,LIP-abs(a-b));
     return max(a,b)+h*h*(.25/LIP);
 }
+// march_scene returns from the map evaluation that satisfies its hit
+// threshold. Save the uncut distance there for the inlay on that face.
+var<private> lastStone:f32;
 fn de_scene(p:vec4f)->f32{
     let stone=de_stone(p);
+    lastStone=stone;
     let cut=de_cuts(p);
     return rounded_max(stone,rounded_max(-cut,-mix(cut,stone,RELIEF)));
 }
@@ -107,7 +116,7 @@ fn visibility(p:vec3f,n:vec3f,light:vec3f,h:f32)->f32{
     return clamp(v,0.,1.);
 }
 
-fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
+fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec3f{
     let h=max(.000018,t*f.up.w*.77);
     let n=normal(p,h*1.65);
     // Only the first folds set the pigment. The full orbit contains
@@ -153,7 +162,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     let polyp=length(p);
     // On the exposed faces the colour still comes from the original orbit.
     // Grain runs through the lip. A narrow, polished edge catches the light.
-    let buried=max(0.,-de_stone(vec4f(p,1.)));
+    let buried=max(0.,-stoneAtHit);
     let inside=smoothstep(0.,max(.5*LIP,2.1*h),buried);
     let polish=inside*exp(-buried*130.);
     let fibre=.5+.5*cos(pigment*6.+1.8*grain+buried*91.);
@@ -182,12 +191,13 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     shadow*=mix(1.,shade,smoothstep(.01,.5,r/penumbra));
     var hemi=mix(vec3f(.13,.105,.17),vec3f(.28,.50,.92),n.y*.5+.5);
     var warm=vec3f(1.,.86,.68)*1.59;
-    if f.star.w>0. {
+    if FLIGHT {
         let world=f.worlds[k].sphere.xyz+p;
         let to=f.star.xyz-world;
         let radial=p/max(.0001,polyp);
         let daylight=smoothstep(-.26,.15,dot(radial,sun));
-        let direct=irradiance(to)*eclipse(world,k);
+        var direct=irradiance(to);
+        if (u32(f.light.x)&(1u<<k))!=0u {direct*=eclipse(world,k);}
         // Keep hollow airless structures open to direct illumination.
         let open=select(daylight,1.,air_radius(k)==0.);
         warm=vec3f(1.7,1.53,1.34)*sunlight(k,p,sun)*direct*open;
@@ -197,7 +207,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     // Broad occlusion from the marble is strongest directly under it.
     // The tight umbra is cast along the actual light direction above.
     let inv=1./max(.000001,dist);
-    let up=select(vec3f(0.,1.,0.),f.touch.xyz,f.star.w>0.);
+    let up=select(vec3f(0.,1.,0.),f.touch.xyz,FLIGHT);
     let height=max(0.,dot(lamp,up));
     let below=height*inv;
     let gap=r*inv;
@@ -230,7 +240,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     c+=warmth*(glint*trace+echo*(.084+glint*.93+polish*.24));
     let incidence=max(0.,dot(n,lamp*inv));
     c+=vec3f(.98,.48,.12)*albedo*min(1.4,gap*gap*5.)*incidence*f.light.z*contact;
-    if f.star.w>0. {return c;}
+    if FLIGHT {return c;}
     let haze=1.-exp(-.053*t-.003*t*t);
     return mix(c,sky(rd,sun),haze);
 }
@@ -241,7 +251,7 @@ fn reflection(origin:vec3f, rd:vec3f, sun:vec3f)->vec3f{
     for(var i=0u;i<N;i++){
         let body=f.worlds[i].sphere;
         let local=origin-body.xyz;
-        let flight=f.star.w>0.;
+        let flight=FLIGHT;
         let dist=length(local);
         if dist>body.w+select(1.,5.,flight) {continue;}
         let start=select(0.,max(0.,dist-body.w),flight);
@@ -295,7 +305,7 @@ fn film(c:vec3f)->vec3f{
     let uv=in.uv;
     let ro=f.eye.xyz;
     let rd=normalize(f.forward.xyz*f.eye.w+f.right.xyz*(uv.x*f.right.w)+f.up.xyz*uv.y);
-    let flight=f.star.w>0.;
+    let flight=FLIGHT;
     var sun=normalize(vec3f(sin(f.light.x),.6+.34*sin(f.light.x),-cos(f.light.x)));
     if flight{sun=normalize(f.star.xyz+1e-8);}
     let angle=f.up.w*.56;
@@ -303,12 +313,13 @@ fn film(c:vec3f)->vec3f{
     var nearest=limit;
     var selected=N;
     var steps=0.;
+    var stoneAtHit=0.;
     var result=vec3f(0.);
     let marble=ray_sphere_clip(ro,rd,f.pearl.xyz,max(.00001,f.pearl.w));
     if f.pearl.w>0. && marble.x>0. && marble.x<marble.y {
         nearest=marble.x;
         let n=normalize(ro+rd*nearest-f.pearl.xyz);
-        if flight {result=hull(rd,n,sun);}
+        if flight {result=hull(rd,n,sun,in.hullLight);}
         else {result=ball(rd,n,sun);}
     }
     for(var i=0u;i<N;i++){
@@ -322,6 +333,7 @@ fn film(c:vec3f)->vec3f{
             nearest=hit.t;
             selected=i;
             steps=f32(hit.iters);
+            stoneAtHit=lastStone;
         }
     }
     if flight {
@@ -331,7 +343,7 @@ fn film(c:vec3f)->vec3f{
     if selected<N {
         if flight {sun=normalize(f.star.xyz-rd*nearest+1e-8);}
         params=f.worlds[selected].slots;
-        result=surface(selected,ro-f.worlds[selected].sphere.xyz+rd*nearest,rd,nearest,sun,steps);
+        result=surface(selected,ro-f.worlds[selected].sphere.xyz+rd*nearest,rd,nearest,sun,steps,stoneAtHit);
     } else if nearest>=limit {
         result=sky(rd,sun);
     }
