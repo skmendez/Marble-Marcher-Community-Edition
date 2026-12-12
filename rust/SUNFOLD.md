@@ -80,11 +80,12 @@ in the revised light before publishing new photographs.
 
 ### Cost of a view
 
-The release WASM is 214,798 bytes. Each frame draws one triangle. A ray
+The release WASM is 224,099 bytes. Each frame draws one triangle. A ray
 entering an island's bounding sphere can spend up to 76 distance steps in
 motion or 156 at rest. Shadow rays get 7 or 18 steps. Flight is integrated
 at 120 Hz independently of rendering. On hardware the motion budget adapts
-between 85,000 and 810,000 pixels. After 220 ms of stillness the renderer
+between 85,000 and 810,000 pixels. A slow batch of three intervals averaging
+over 50 ms can halve the budget. After 220 ms of stillness the renderer
 refines once, up to 2.15 MP, and stops submitting work. The optional
 animated fold keeps the scene in motion.
 
@@ -94,10 +95,14 @@ CPU cores. The measurements exclude image readback and presentation.
 
 | Frame | Pixels | Median |
 | --- | --- | --- |
-| Still | 390 × 844 | 326 ms |
-| Motion | 390 × 844 | 288 ms |
-| Motion at the low end of the hardware budget | 198 × 428 | 76 ms |
-| Refined portrait | 507 × 1097 | 559 ms |
+| Still | 390 × 844 | 591 ms |
+| Motion | 390 × 844 | 489 ms |
+| Motion at the low end of the hardware budget | 198 × 428 | 130 ms |
+| Refined portrait | 507 × 1097 | 1027 ms |
+
+These are slower than the previous atlas on this software adapter. Both
+the arrival viewpoint and the cost per fold changed. The previous revision
+took 76 ms at 198 × 428 and 559 ms for a refined portrait.
 
 The host's software adapter renders WebGPU textures but Chromium fails
 to allocate its shared display image. Software adapters therefore use a
@@ -107,7 +112,7 @@ one arrives. The direct hardware presentation path remains unmeasured.
 
 ### Verification
 
-The 320 Rust tests include generated WGSL validation, clearance, surface
+The 325 Rust tests include generated WGSL validation, clearance, surface
 picking, excavation, all four approaches and restoring earlier pins.
 The browser test passed against the HTTPS deployment with emulated touch
 and keyboard in Chromium. It checked the presented pixels, zero extra
@@ -126,11 +131,34 @@ of the host's real-time rendering speed.
   photographs.
 * [x] Let a touch travel through the mineral veins of the surface. Let a
   discovered voice leave a trace in both the landscape and the marble.
-* [ ] Revisit the live phone view, idle rendering and saved compositions.
+* [x] Revisit the live phone viewport, idle rendering and saved compositions.
 * [x] Replace the flat banded cut faces with a material that belongs to
   the fold. Check phase, chamber, through-cut and excavation together.
 * [x] Let size change the marble's apparent diameter. Use occlusion,
   reflections and cast shadows to reveal its clearance from the surface.
-* [ ] Round the reflection planes in the fold itself and replace the sharp
+* [x] Round the reflection planes in the fold itself and replace the sharp
   terminal block. Test surface continuity, scale and the matching CPU and
   GPU paths. Retain the original hard folds for the workshop.
+* [x] Tune the mirror width and seed independently for each formation.
+  Preserve small ribs, undercuts and pores. Keep the wide silhouette
+  readable and resolve fine surface grain only where the camera can see it.
+
+### Looking closely
+
+The [surface](sunfold/media/phone.png), [open cut](sunfold/media/section.png)
+and [interior](sunfold/media/interior.png) use the same folding rule.
+Each reflection uses `sqrt(d² + width²)` along
+the mirror normal. A local width follows the shrinking cells. A second
+width in world units keeps the smallest creases curved. Both widths are
+constant within each iteration, so the slope stays at most one. Rust
+collision queries and generated WGSL use the same parameters.
+
+Bloom Sea folds nine times around a nearly spherical seed. Blue Lace keeps
+a narrow radius on its thirteen layers of fluting. The lower terraces of
+Bloom collect blue-green pigment. Thin bands follow the contour and small
+inclusions fade when they would fall below a pixel.
+
+At a cut, the buried distance field leaves a negative impression in the
+wall. The chamber, tunnel and both movable and fixed openings use that
+same relief. The marble reflects nearby ridges and casts a shadow across
+them. Its apparent diameter grows with size, even as the camera backs away.

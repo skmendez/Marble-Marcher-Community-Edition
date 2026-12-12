@@ -1,15 +1,14 @@
 # Sunfold · A living atlas
 
-[12-second flight](sunfold/media/studies.mp4) · [Phone view](sunfold/media/phone.png) · [Design and measurements](SUNFOLD.md) ·
+[12-second flight](sunfold/media/studies.mp4) · [Phone view](sunfold/media/phone.png) · [Inside a fold](sunfold/media/interior.png) · [Design and measurements](SUNFOLD.md) ·
 [Bloom Sea](sunfold/media/bloom.jpg) · [Blue Lace](sunfold/media/glacier.jpg) ·
 [Amber Vault](sunfold/media/amber.jpg)
 
 ![The Choir](sunfold/media/choir.jpg)
 
-Open in a WebGPU browser over HTTPS. You start hovering beside a spire in
-Bloom Sea. Try backing away to see the entire island. To see the interior,
-select **The Choir** in the atlas and fly straight toward its heart. Turn on
-sound to hear a new note join the others. All four voices are optional.
+Open in a WebGPU browser over HTTPS. Tap the compass rose at the bottom
+right for tools. To hear the first voice, turn on sound, choose **The Choir**
+in the atlas and fly straight toward its heart.
 
 | Action | Keyboard and mouse | Touch |
 | --- | --- | --- |
@@ -24,7 +23,7 @@ sound to hear a new note join the others. All four voices are optional.
 | Visit an island, recall or share views | M | Atlas |
 | Listen | F | Speaker |
 | See through the marble | H | Viewfinder, then tap to return |
-| Field guide | ? | ? |
+| Controls | ? | ? |
 
 In orbit, the wheel or pinch moves you closer or farther away. Click or tap
 the scene again to release. To reach a centre through solid rock, choose
@@ -32,7 +31,7 @@ the scene again to release. To reach a centre through solid rock, choose
 
 Phase subtracts a sphere around the moving marble. It opens automatically
 if changing a fold or growing would bury you. Fly into clear space to turn it off.
-In Tune, **Carve here** leaves a stationary hollow centred on the marble. Each
+**Tune → Carve** leaves a stationary hollow centred on the marble. Each
 island keeps one such cut. Set it to zero to fill the hollow.
 Atlas destinations restore the pictured approach. Pin before
 leaving to preserve the geometry, sun and camera. Pins and awakened voices

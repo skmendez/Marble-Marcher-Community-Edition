@@ -4,12 +4,10 @@
 
 ![Above the Bloom Sea](rust/sunfold/media/title.png)
 
-Pilot a marble through four folded islands in one sky. Slip through the
-rock, shrink to follow the smallest ridges, change the folding angles and
-find music in the hollow cores. Save a view to revisit it or share the
-geometry with a friend.
+Fly between four folded islands. Shrink to follow a ridge or slip through
+the stone to hear the note at its heart.
 
-[Play and build](rust/README.md) · [Watch 12 seconds](rust/sunfold/media/studies.mp4) · [The Choir](rust/sunfold/media/choir.jpg) · [Phone view](rust/sunfold/media/phone.png) · [Design and measurements](rust/SUNFOLD.md)
+[Play and build](rust/README.md) · [Watch 12 seconds](rust/sunfold/media/studies.mp4) · [The Choir](rust/sunfold/media/choir.jpg) · [Phone view](rust/sunfold/media/phone.png) · [Inside a fold](rust/sunfold/media/interior.png) · [Design and measurements](rust/SUNFOLD.md)
 
 ## Original Community Edition
 
