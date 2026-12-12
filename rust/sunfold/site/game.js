@@ -181,19 +181,21 @@ function setPanel(name) {
     $('fold').value = me.tuning()
     $('sun').value = sun
     $('radius').value = me.scale()
+    $('scale').textContent = scaleLabel(me.scale())
   }
   if (name) $('dismiss').focus({preventScroll:true})
   else document.activeElement?.blur()
   if (breath || seek) wake()
 }
 function pressed(id, state) {
-  $(id).setAttribute('aria-pressed', String(state))
+  const button = $(id)
+  if (button.getAttribute('aria-pressed') !== String(state)) button.setAttribute('aria-pressed',String(state))
 }
 function scaleLabel(log) {
   return (2**log).toLocaleString('en-US', {maximumSignificantDigits:2})+'×'
 }
 function instruments() {
-  $('scale').textContent = scaleLabel(me.scale())
+  if (panel === 'studio') $('scale').textContent = scaleLabel(me.scale())
   pressed('phase', me.phased())
   pressed('seek', seek !== null)
 }
@@ -318,10 +320,11 @@ function bindFlight() {
   pad.onlostpointercapture = e => { if (stick.id === e.pointerId) resetPad() }
   canvas.onpointerdown = e => {
     if (panel) return
+    const canPick = $('tools').hidden
     tools(false)
     canvas.setPointerCapture(e.pointerId)
     for (const f of fingers.values()) f.tap = false
-    fingers.set(e.pointerId, {x:e.clientX, y:e.clientY, tap:!fingers.size, drag:0})
+    fingers.set(e.pointerId, {x:e.clientX, y:e.clientY, tap:canPick && !fingers.size, drag:0})
   }
   canvas.onpointermove = e => {
     const f = fingers.get(e.pointerId)

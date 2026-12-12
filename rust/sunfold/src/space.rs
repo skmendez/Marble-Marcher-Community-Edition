@@ -73,7 +73,22 @@ pub struct Island {
 impl Island {
     pub fn new(index: usize) -> Self {
         let mut params = Params::new();
-        let (rock, fold) = scenes::smooth_classic(&mut params, ScalarValue::Const(0.048));
+        // The large mirrors determine the silhouette. The last cell
+        // controls the radius of the ridges and pore walls within it.
+        let (width, half, bevel) = match index {
+            0 => (0.028, 3.8, 2.3),
+            1 => (0.032, 0.02, 6.43),
+            2 => (0.008, 5.50, 0.5),
+            _ => (0.032, 3.45, 2.67),
+        };
+        let width = ScalarValue::Param(params.alloc_scalar(width));
+        let seed = Object::Offset {
+            base: Box::new(Object::Cuboid {
+                half_extent: Vec3Value::Param(params.alloc_vec3(Vec3::splat(half))),
+            }),
+            offset: ScalarValue::Param(params.alloc_scalar(bevel)),
+        };
+        let (rock, fold) = scenes::smooth_classic(&mut params, width, seed);
         let sphere = |radius| Object::Sphere {
             radius: ScalarValue::Const(radius),
         };
@@ -114,7 +129,7 @@ impl Island {
         // the scale fixed makes the dial change topology without zooming.
         let (s, a, b, shift, depth) = match self.index {
             0 => (1.66, 1.52, 0.19, vec3(-3.83, -1.94, -1.09), 11),
-            1 => (1.91, -9.83, -1.16, vec3(-2.39, -2.20, 2.19), 8),
+            1 => (1.91, -9.83, -1.16, vec3(-2.39, -2.20, 2.19), 9),
             2 => (1.473, 0., 0., vec3(-1.85, 0.59, -0.342), 13),
             _ => (1.88, 1.52, 4.91, vec3(-3.84, -1.06, 0.1), 9),
         };

@@ -47,15 +47,18 @@ pub fn classic(params: &mut Params) -> (Object, ClassicHandles) {
     )
 }
 
-/// The classic orbit with continuously rounded mirrors and a spherical seed.
-pub fn smooth_classic(params: &mut Params, width: ScalarValue) -> (Object, ClassicHandles) {
+/// Classic orbit with rounded reflection planes. The seed can range from
+/// an angular crystal to a sphere independently of the fold width.
+pub fn smooth_classic(
+    params: &mut Params,
+    width: ScalarValue,
+    seed: Object,
+) -> (Object, ClassicHandles) {
     folded(
         params,
         Fold::SmoothAbs(width),
         Fold::SmoothMenger(width),
-        Object::Sphere {
-            radius: ScalarValue::Const(6.45),
-        },
+        seed,
     )
 }
 

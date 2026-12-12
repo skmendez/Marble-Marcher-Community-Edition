@@ -52,7 +52,7 @@ async function main() {
     await ready()
     assert.equal(await control('hud').innerText(),'')
     assert.equal(await control('tools').isVisible(),false)
-    await page.waitForFunction(()=>window.draws>=2)
+    await page.waitForFunction(()=>window.draws>=2 && document.querySelector('#world').width>320)
     const n = await page.evaluate(()=>window.draws)
     await page.waitForTimeout(1000)
     assert.equal(await page.evaluate(()=>window.draws), n, 'still view kept rendering')
@@ -94,6 +94,7 @@ async function main() {
     await tap('pinView')
     const orbited = (await memory()).pins[0].view
     assert.ok(Math.abs(orbited[0]-10.5)>.01, 'surface orbit did not change position')
+    await tap('open')
     await page.touchscreen.tap(195,300)
     await page.waitForSelector('#seek[aria-pressed=false]',{state:'attached'})
     await tap('hide')

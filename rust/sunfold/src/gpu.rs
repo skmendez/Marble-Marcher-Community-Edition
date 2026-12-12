@@ -20,7 +20,7 @@ pub struct Renderer {
     group: BindGroup,
     frame: Buffer,
 }
-const BODY: usize = 11; // bounding sphere + ten parameter slots
+const BODY: usize = 14; // bounding sphere + thirteen parameter slots
 const VECTORS: usize = 7 + COUNT * BODY;
 
 #[wasm_bindgen]

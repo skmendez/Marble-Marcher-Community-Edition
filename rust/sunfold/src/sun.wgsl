@@ -26,8 +26,8 @@ struct Screen {
 }
 
 // Two layers of pigment and the colour of the underlying material.
-const moss=array<vec3f,4>(vec3f(.035,.154,.145),vec3f(.161,.059,.067),vec3f(.054,.11,.14),vec3f(.20,.052,.025));
-const stone=array<vec3f,4>(vec3f(.61,.55,.34),vec3f(.77,.428,.208),vec3f(.44,.67,.67),vec3f(.80,.51,.24));
+const moss=array<vec3f,4>(vec3f(.035,.154,.145),vec3f(.061,.039,.066),vec3f(.054,.11,.14),vec3f(.20,.052,.025));
+const stone=array<vec3f,4>(vec3f(.61,.55,.34),vec3f(.89,.46,.217),vec3f(.39,.73,.81),vec3f(.80,.51,.24));
 const core=array<vec3f,4>(vec3f(.047,.23,.21),vec3f(.051,.22,.21),vec3f(.044,.17,.29),vec3f(.193,.050,.042));
 const fire=array<vec3f,4>(vec3f(1.,.51,.19),vec3f(.89,.38,.17),vec3f(.27,.75,.76),vec3f(1.,.69,.27));
 
@@ -92,15 +92,25 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     let n=normal(p,h*1.65);
     // Only the first folds set the pigment. The full orbit contains
     // subpixel features that otherwise glitter with every camera movement.
-    let count=params[5].x;
-    params[5].x=4.;
+    let count=params[8].x;
+    params[8].x=4.;
     let orbit=col_stone(vec4f(p,1.)).xyz;
-    params[5].x=count;
+    params[8].x=count;
     let pigment=dot(orbit,vec3f(.7,.47,.58));
     let grain=noise(p.xz*12.+p.y*6.);
     let vein=.5+.5*cos(pigment*5.87+.73*p.y+.3*grain);
     let mineral=smoothstep(.04,.96,vein);
     let base=mix(moss[k],stone[k],.105+.73*mineral+.125*abs(n.y))*(.92+.12*grain);
+    // Deposit a few thin strata along the folded shape. Attenuate each
+    // octave before it becomes smaller than the ray footprint.
+    let rockUV=p.xz+vec2f(.51,.89)*p.y;
+    let speck=noise(rockUV*167.)-.5;
+    let sand=noise(rockUV*741.)-.5;
+    let tooth=speck*(1.-smoothstep(.0008,.003,h))+sand*.67*(1.-smoothstep(.0002,.0007,h));
+    let layer=vec3f(1.04,1.3,1.6)*pigment+p*vec3f(.37,2.1,.4)+.17*grain;
+    let thread=.5+.5*cos(layer.y*34.+1.8*sin(layer.x*5.)+.72*tooth);
+    let ribbon=pow(thread,7.)*(1.-smoothstep(.0004,.0032,h));
+    let shell=smoothstep(.03,.34,vein)*(1.-smoothstep(.5,.91,vein));
     let lamp=f.pearl.xyz-f.worlds[k].sphere.xyz-p;
     let dist=length(lamp);
     let polyp=length(p);
@@ -113,7 +123,9 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     let jade=core[k]*(.82+.6*grain);
     let band=smoothstep(.34,.98,fibre)*.57+.12*grain;
     let interior=mix(jade,stone[k],band);
-    let albedo=mix(base,interior,inside);
+    let albedo=mix(base,interior,inside)*(.96+.15*tooth+.08*grain);
+    let line=ribbon*(.1+.85*shell)*(.3+.7*grain);
+    let nacre=mix(albedo,mix(stone[k],vec3f(.94,.88,.68),.66),.51*line);
 
     // Occlusion at three physical scales plus the local convergence rate.
     let a=max(.006,4.*h);
@@ -130,8 +142,8 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     let penumbra=.135*along+h;
     let shade=smoothstep(r-penumbra,r+penumbra,across);
     shadow*=mix(1.,shade,smoothstep(.01,.5,r/penumbra));
-    let hemi=mix(vec3f(.24,.158,.115),vec3f(.42,.56,.73),n.y*.5+.5);
-    let warm=vec3f(1.,.82,.61)*1.46;
+    let hemi=mix(vec3f(.20,.15,.15),vec3f(.39,.55,.72),n.y*.5+.5);
+    let warm=vec3f(1.,.86,.68)*1.59;
     // Broad occlusion from the marble is strongest directly under it.
     // The tight umbra is cast along the actual light direction above.
     let inv=1./max(.000001,dist);
@@ -143,9 +155,9 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     let diffuse=(hemi*ao+warm*facing*shadow*(.47+.53*ao));
     let point=fire[k]*(.5+.5*dot(n,-p/max(.0001,polyp)))*.21/(.33+polyp*polyp);
     let bounce=vec3f(.22,.48,.5)*min(.35,4.*gap*gap)*max(.08,dot(n,lamp*inv));
-    var c=albedo*(diffuse+point+bounce+.052)*contact;
+    var c=nacre*(diffuse+point+bounce+.044)*contact;
     let fres=pow(1.-clamp(dot(n,-rd),0.,1.),3.);
-    let gloss=pow(max(0.,dot(reflect(rd,n),sun)),28.);
+    let gloss=pow(max(0.,dot(reflect(rd,n),sun)),34.)*(1.+tooth*.6);
     c+=warm*shadow*gloss*(.10+.17*inside)+hemi*ao*fres*(.086+.19*polish);
     c+=stone[k]*polish*.064;
     // A little of the sun comes through the inlay as a warm caustic.
@@ -165,7 +177,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     c+=warmth*(glint*trace+echo*(.084+glint*.93+polish*.24));
     let incidence=max(0.,dot(n,lamp*inv));
     c+=vec3f(.98,.48,.12)*albedo*min(1.4,gap*gap*5.)*incidence*f.light.z*contact;
-    let haze=1.-exp(-.021*t-.0036*t*t);
+    let haze=1.-exp(-.038*t-.004*t*t);
     return mix(c,sky(rd,sun),haze);
 }
 // Only rays on the marble pay for a second, coarser terrain intersection.
@@ -212,7 +224,7 @@ fn ball(rd:vec3f,n:vec3f,sun:vec3f)->vec3f{
     let key=.24+max(0.,dot(n,sun))+f.light.z*.19*max(0.,n.y+.2);
     let gleam=pow(max(0.,dot(r,sun)),126.);
     let env=reflection(f.pearl.xyz+n*f.pearl.w,r,sun);
-    return pigment*key+env*(.16+.21*f.light.z+.62*pow(edge,3.))+vec3f(2.4,2.,1.5)*gleam+vec3f(.19,.16,.12)*pow(edge,4.);
+    return pigment*key+env*(.134+.14*f.light.z+.62*pow(edge,3.))+vec3f(2.4,2.,1.5)*gleam+vec3f(.19,.16,.12)*pow(edge,4.);
 }
 fn film(c:vec3f)->vec3f{
     let x=max(c*.74,vec3f(0.));
@@ -266,5 +278,5 @@ fn film(c:vec3f)->vec3f{
         result+=vec3f(.93,.85,.67)*(1.-smoothstep(.072,.083,d));
         result+=color*f.light.y*exp(-abs(d-.18-(1.-f.light.y)*.65)*86.);
     }
-    return vec4f(film(result*(1.-.042*dot(uv,uv)))+(hash(in.clip.xy)-.5)*.018,1.);
+    return vec4f(film(result*(1.-.042*dot(uv,uv)))+(hash(in.clip.xy)-.5)*.009,1.);
 }

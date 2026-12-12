@@ -41,10 +41,10 @@ fn validate_full_ray_marcher() {
     for (i, b) in me.islands.iter().enumerate() {
         // These fields are also used by the colouring pass.
         let slots = b.params.slots();
-        assert_eq!(slots.len(), 10);
-        assert_eq!(slots[5].x, [11., 8., 13., 9.][i]);
-        assert_eq!(slots[7].x, -1.);
-        assert_eq!(slots[9].x, -1.);
+        assert_eq!(slots.len(), 13);
+        assert_eq!(slots[8].x, [11., 9., 13., 9.][i]);
+        assert_eq!(slots[10].x, -1.);
+        assert_eq!(slots[12].x, -1.);
         assert!(src.contains(&generate_named_scene_functions(&b.stone, "stone")));
         assert!(src.contains(&generate_named_scene_functions(&b.cuts, "cuts")));
     }
