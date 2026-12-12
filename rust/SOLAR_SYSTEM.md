@@ -21,6 +21,15 @@
 * [x] Check the same manoeuvre at different frame rates, then record
   the launch and a turn on the live renderer.
 
+## Phone performance
+
+* [ ] Separate active play, full-resolution stills and intentional pauses.
+  Check submission cadence, stalls, CPU time, queue delay and pixel budget.
+* [ ] Keep bounded summaries on latch, with a browser switch to stop
+  sharing. Group by build and broad scene for repeatable comparisons.
+* [ ] Exercise the production path with isolated browser test data.
+* [ ] Compare real phone runs across scenes before tuning the renderer.
+
 ## The first flight
 
 The ship sits on a ridge on Bloom Sea. The windshield and side jets

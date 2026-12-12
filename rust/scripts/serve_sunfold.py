@@ -1,20 +1,63 @@
-"""Tailnet preview for the static Sunfold bundle on latch."""
+"""Tailnet preview and write-only performance collector for Sunfold on latch."""
 
+import json
 import re
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from sunfold_metrics import MAX_BODY, Reports, valid
+
 BIND = ("100.73.6.61", 5185)
 HOSTS = {"latch", "latch.tail68850f.ts.net", BIND[0]}
 ALLOWED = HOSTS | {f"{host}:{BIND[1]}" for host in HOSTS}
 ALLOWED.update({"latch:8445", "latch.tail68850f.ts.net:8445"})
-FILES = {"index.html", "sun.svg", "style.css", "game.js", "sound.js",
+FILES = {"index.html", "sun.svg", "style.css", "game.js", "sound.js", "performance.js",
          "sunfold.js", "sunfold_bg.wasm", "choir.jpg", "bloom.jpg",
          "glacier.jpg", "amber.jpg", "studies.mp4"}
 
+class Server(ThreadingHTTPServer):
+    def __init__(self, handler):
+        self.reports = Reports()
+        super().__init__(BIND, handler)
+
+    def service_actions(self):
+        super().service_actions()
+        self.reports.expire()
+
 
 class Preview(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        # Do not keep peer addresses, page URLs or browser headers.
+        pass
+
+    def do_POST(self):
+        if self.path != "/performance":
+            return self.send_error(404)
+        if (self.headers.get("Host", "").lower() != "latch.tail68850f.ts.net:8445"
+                or self.headers.get("Origin") != "https://latch.tail68850f.ts.net:8445"):
+            return self.send_error(403)
+        if self.headers.get_content_type() != "application/json":
+            return self.send_error(415)
+        length = self.headers.get("Content-Length", "")
+        if ("Transfer-Encoding" in self.headers or not re.fullmatch("[0-9]{1,5}", length)
+                or not 0 < int(length) <= MAX_BODY):
+            return self.send_error(413)
+        self.connection.settimeout(4)
+        try:
+            data = json.loads(self.rfile.read(int(length)))
+        except (ValueError, RecursionError, TimeoutError):
+            return self.send_error(400)
+        if not valid(data):
+            return self.send_error(400)
+        try:
+            if not self.server.reports.append(data):
+                return self.send_error(429)
+        except OSError:
+            return self.send_error(503)
+        self.send_response(204)
+        self.end_headers()
+
     def send_head(self):
         if self.headers.get("Host", "").lower() not in ALLOWED:
             self.send_error(403)
@@ -66,5 +109,5 @@ if __name__ == "__main__":
     for asset in FILES:
         if not (root / asset).is_file():
             raise SystemExit(f"Missing asset {asset} in {root}")
-    with ThreadingHTTPServer(BIND, lambda *args: Preview(*args, directory=root)) as server:
+    with Server(lambda *args: Preview(*args, directory=root)) as server:
         server.serve_forever()

@@ -1,0 +1,191 @@
+"""Private, bounded Sunfold timing summaries and a local report reader."""
+
+import argparse
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+import json
+import math
+import os
+from pathlib import Path
+import re
+from threading import Lock
+
+ROOT = Path.home() / "scratch/marble-marcher/telemetry"
+MAX_BODY = 8192
+MAX_DAILY = 4 * 1024 * 1024
+DAYS = 7
+BOUNDS = (8.6, 11.5, 14, 17.5, 20, 25, 30, 34.5, 42, 50, 67, 84, 100, 150, 200, 250, 500)
+SCENES = ("Choir", "Bloom", "Lace", "Amber", "Sun", "Space")
+EVENTS = ("start", "ready", "sample", "unavailable", "init_failed", "render_failed", "lost")
+HEADER = set("v build id seq source event backend page age skipped display rows".split())
+ROW = set("scene task n ms worst bins update draw kpx lo hi resizes queue qmax probes".split())
+
+
+def integer(x, limit):
+    return type(x) is int and 0 <= x <= limit
+
+
+def valid_row(r, page):
+    if not isinstance(r, dict) or set(r) != ROW or not integer(r["scene"], 5):
+        return False
+    tasks = ("detail", "atlas") if page == "atlas" else ("detail", "flight", "look")
+    n, bins = r["n"], r["bins"]
+    if r["task"] not in tasks or not integer(n, 100000) or n == 0:
+        return False
+    if not isinstance(bins, list) or len(bins) != len(BOUNDS) + 1:
+        return False
+    if not all(integer(x, n) for x in bins) or sum(bins) > n:
+        return False
+    if r["task"] == "detail" and sum(bins):
+        return False
+    if not all(integer(r[k], n) for k in ("resizes", "probes")):
+        return False
+    if not all(integer(r[k], 17000) for k in ("lo", "hi")) or not integer(r["kpx"], 17000*n):
+        return False
+    if not r["lo"]*n <= r["kpx"] <= r["hi"]*n:
+        return False
+    for key in ("ms", "worst", "update", "draw", "queue", "qmax"):
+        value = r[key]
+        if type(value) not in (int, float) or not 0 <= value <= n*60000:
+            return False
+    return r["qmax"] <= r["queue"] and r["worst"] <= r["ms"]
+
+
+def valid(data):
+    if not isinstance(data, dict) or set(data) != HEADER:
+        return False
+    for key, width in (("id", 16), ("build", 12)):
+        value = data[key]
+        if type(value) is not str or len(value) != width or not re.fullmatch("[0-9a-f]+", value):
+            return False
+    if not integer(data["v"], 1) or data["v"] != 1:
+        return False
+    if data["source"] not in ("phone", "test") or data["page"] not in ("flight", "atlas"):
+        return False
+    if data["backend"] not in ("webgpu", "software", "unknown") or data["event"] not in EVENTS:
+        return False
+    if not all(integer(data[k], 2**40) for k in ("seq", "age", "display", "skipped")):
+        return False
+    rows = data["rows"]
+    return isinstance(rows, list) and len(rows) <= 18 and all(valid_row(r, data["page"]) for r in rows)
+
+
+class Reports:
+    """One file per UTC day and source. No network read endpoint."""
+
+    def __init__(self, root=ROOT):
+        self.root = Path(root)
+        self.lock = Lock()
+        self.today = None
+        self.expire()
+
+    def expire(self):
+        day = datetime.now(timezone.utc).date()
+        if self.today == day:
+            return
+        with self.lock:
+            self._expire(day)
+
+    def _expire(self, day):
+        cutoff = (day - timedelta(days=DAYS-1)).isoformat()
+        for source in ("phone", "test"):
+            for path in (self.root / source).glob("????-??-??.jsonl"):
+                if path.stem < cutoff:
+                    path.unlink(missing_ok=True)
+        self.today = day
+
+    def append(self, report):
+        now = datetime.now(timezone.utc)
+        record = {"utc": now.isoformat(timespec="seconds"), **report}
+        line = (json.dumps(record, separators=(",", ":"), allow_nan=False) + "\n").encode()
+        with self.lock:
+            if self.today != now.date():
+                self._expire(now.date())
+            self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            folder = self.root / report["source"]
+            folder.mkdir(mode=0o700, exist_ok=True)
+            path = folder / (now.date().isoformat() + ".jsonl")
+            fd = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "ab") as out:
+                if os.fstat(fd).st_size + len(line) > MAX_DAILY:
+                    return False
+                out.write(line)
+        return True
+
+
+def percentile(histogram, fraction):
+    left = math.ceil(fraction*sum(histogram))
+    if left == 0:
+        return "-"
+    for bound, count in zip(BOUNDS, histogram):
+        left -= count
+        if left <= 0:
+            return str(bound)
+    return ">500"
+
+
+def summary(rows):
+    def total(key):
+        return sum(row[key] for row in rows)
+    bins = list(map(sum, zip(*(r["bins"] for r in rows))))
+    intervals, duration, n = sum(bins), total("ms"), total("n")
+    slow = sum(bins[BOUNDS.index(50)+1:])
+    fps = f"{1000*intervals/duration:.1f}" if duration else "-"
+    stalls = f"{100*slow/intervals:.1f}%" if intervals else "-"
+    queue = f"{total('queue')/total('probes'):.1f}" if total('probes') else "-"
+    return (f"{n:6} {fps:>5} {percentile(bins,.5):>5} {percentile(bins,.95):>5} "
+            f"{max(r['worst'] for r in rows):6.1f} {stalls:>6} "
+            f"{total('update')/n:6.2f} {total('draw')/n:6.2f} {queue:>6} "
+            f"{total('kpx')/n:5.0f} {min(r['lo'] for r in rows):4}-{max(r['hi'] for r in rows):<4} "
+            f"{total('resizes'):4}")
+
+
+def show(session, timeline=False):
+    first = session[0]
+    ready = next((r["age"] for r in session if r["event"] == "ready"), None)
+    backend = session[-1]["backend"]
+    events = [r["event"] for r in session if r["event"] not in ("start", "ready", "sample")]
+    print(first["utc"][:19], first["id"], first["build"], first["page"], backend,
+          f"display {first['display']}kpx, first submit {ready if ready is not None else '-'} ms,",
+          sum(r["skipped"] for r in session), "skipped", *events)
+    groups = defaultdict(list)
+    for r in session:
+        for row in r["rows"]:
+            key = f"{SCENES[row['scene']]} {row['task']}"
+            if timeline:
+                key = f"{r['age']/1000:6.1f}s " + key
+            groups[key].append(row)
+    if not groups:
+        return
+    width = 21 if timeline else 13
+    print(f"{'Scene':<{width}} frames   fps   p50   p95  worst    >50 update   draw  queue   kpx min-max   sizeΔ")
+    for key, rows in groups.items():
+        print(f"{key:<{width}}", summary(rows))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Review local Sunfold frame submissions. Times in ms, percentiles are bin ceilings.")
+    parser.add_argument("--test", action="store_true", help="read isolated test sessions")
+    parser.add_argument("--timeline", action="store_true", help="show individual windows")
+    parser.add_argument("--limit", type=int, default=3)
+    parser.add_argument("--session", default="", help="session prefix")
+    args = parser.parse_args()
+    sessions = defaultdict(list)
+    directory = ROOT / ("test" if args.test else "phone")
+    for path in sorted(directory.glob("????-??-??.jsonl"), reverse=True):
+        with path.open() as stream:
+            for line in stream:
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if record["id"].startswith(args.session):
+                    sessions[record["id"]].append(record)
+    if not sessions:
+        print("No matching sessions.")
+    for session in sorted(sessions.values(), key=lambda s:s[-1]["utc"], reverse=True)[:args.limit]:
+        show(sorted(session, key=lambda r:r["seq"]), args.timeline)
+
+
+if __name__ == "__main__":
+    main()

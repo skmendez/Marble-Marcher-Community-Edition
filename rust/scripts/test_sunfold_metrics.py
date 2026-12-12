@@ -1,0 +1,82 @@
+"""Exercise the preview handler without opening an extra TCP port."""
+
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import socket
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from serve_sunfold import Preview
+from sunfold_metrics import BOUNDS, Reports, summary, valid
+
+
+def sample():
+    return dict(v=1, build="a"*12, id="b"*16, seq=1, source="test", page="flight",
+                backend="webgpu", event="sample", age=6000, skipped=2, display=2130,
+                rows=[dict(scene=1, task="flight", n=4, ms=100, worst=66.6,
+                           bins=[0,0,0,2,0,0,0,0,0,0,1,0,0,0,0,0,0,0],
+                           update=2, draw=4, kpx=800, lo=200, hi=200, resizes=0,
+                           queue=32, qmax=32, probes=1)])
+
+
+class Collection(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.reports = Reports(self.root)
+
+    def send(self, body, origin="https://latch.tail68850f.ts.net:8445", method="POST"):
+        host = "latch.tail68850f.ts.net:8445"
+        request = (f"{method} /performance HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\n"
+                   f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n")
+        client, server = socket.socketpair()
+        with client, server:
+            client.sendall(request.encode()+body)
+            Preview(server, ("100.0.0.1", 1), SimpleNamespace(reports=self.reports), directory=self.root)
+            return int(client.recv(1024).split()[1])
+
+    def test_report_and_expiry(self):
+        data = sample()
+        self.assertEqual(self.send(json.dumps(data).encode()), 204)
+        path, = (self.root/"test").glob("*.jsonl")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        saved = json.loads(path.read_text())
+        self.assertEqual(set(saved), set(data) | {"utc"})
+        self.assertFalse((self.root/"phone").exists())
+        self.assertEqual(self.send(b"", method="GET"), 404)
+        with patch("sunfold_metrics.MAX_DAILY", 10):
+            self.assertEqual(self.send(json.dumps(data).encode()), 429)
+        day = datetime.now(timezone.utc).date()
+        self.reports._expire(day+timedelta(days=7))
+        self.assertFalse(path.exists())
+
+    def test_reject(self):
+        payload = json.dumps(sample()).encode()
+        self.assertEqual(self.send(payload, origin="https://example.com"), 403)
+        self.assertEqual(self.send(b"x"*8193), 413)
+        self.assertEqual(self.send(b"no"), 400)
+        data = sample()
+        data["url"] = "excluded"
+        self.assertEqual(self.send(json.dumps(data).encode()), 400)
+        data = sample()
+        data["rows"][0]["scene"] = "unexpected"
+        self.assertFalse(valid(data))
+        data = sample()
+        data["rows"][0]["draw"] = float("nan")
+        self.assertFalse(valid(data))
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_intervals(self):
+        rows = sample()["rows"]
+        self.assertEqual(len(rows[0]["bins"]), len(BOUNDS)+1)
+        fields = summary(rows).split()
+        self.assertEqual(fields[:6], ["4", "30.0", "17.5", "67", "66.6", "33.3%"])
+        self.assertEqual(fields[6:9], ["0.50", "1.00", "32.0"])
+
+
+if __name__ == "__main__":
+    unittest.main()
