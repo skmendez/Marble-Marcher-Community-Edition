@@ -116,3 +116,53 @@ main {background:linear-gradient(#717f82,#c9bfad)}
 @media (prefers-reduced-motion:reduce) {
   * {animation:none!important; transition:none!important}
 }
+
+/* Flight instruments */
+#flight {--glass:#0b141fef; color:#f2eee3; --gold:#ffd08c; --muted:#a5b7c8}
+#readout, #instruments, #back {position:absolute; bottom:var(--base); display:flex; align-items:center}
+#flight [hidden] {display:none!important}
+#readout {left:var(--left);right:var(--right);justify-content:space-between;pointer-events:none}
+#readout button, #instruments, #back {pointer-events:auto;background:#0913208c;border:1px solid #d6edff44;backdrop-filter:blur(16px);box-shadow:0 2px 12px #020d1822}
+#readout button, #back {min-width:50px;min-height:50px}
+#readout button svg {width:26px;height:26px;stroke-width:1.35}
+#readout #roseKey svg {width:31px;height:31px;stroke-width:1}
+#readout #drive {min-height:39px;padding:0 15px;gap:8px;font-size:12px;letter-spacing:.025em;white-space:nowrap}
+#drive i {background:var(--gold);width:6px;height:6px;border-radius:100%}
+#drive[data-mode=Coast] i {background:#9cdfe7}
+#drive small {font-size:11px;color:#ccd8e2;font-variant-numeric:tabular-nums}
+#instruments {right:var(--right);bottom:calc(var(--base) + 60px);padding:3px;border-radius:26px}
+#bearing {position:absolute;left:var(--left);top:max(24px,env(safe-area-inset-top));text-shadow:0 1px 5px #000;pointer-events:none}
+#bearing span {font:19px Georgia,serif}
+#bearing i {font:12px system-ui;display:block;margin-top:3px;color:#ffdfa9;font-variant-numeric:tabular-nums}
+#cover {position:absolute;inset:0;background:#0109126e;display:grid;place-items:center;backdrop-filter:blur(8px);padding:max(12px,env(safe-area-inset-top)) 12px calc(58px + var(--base))}
+#back {right:var(--right)}
+#cover section {width:min(580px,100%);background:var(--glass);padding:19px;border-radius:25px}
+#cover #guide {width:min(375px,100%)}
+#cover h2 {font:25px Georgia,serif;margin:0}
+#guide h2 {margin-bottom:20px}
+#planner header,#destination,#routes,#planner .tabs {display:flex;align-items:center;justify-content:space-between;gap:6px}
+#planner .tabs {background:#040b15;border-radius:25px;border:var(--line);padding:3px;gap:0}
+.tabs button {min-height:31px;font-size:12px;padding:0 13px;color:var(--muted)}
+.tabs button[aria-pressed=true] {background:#243441;color:#fff4db}
+#mapPane {width:100%;height:clamp(195px,42dvh,475px);position:relative;margin:12px 0;background:radial-gradient(ellipse at center,#101f30,#030912);border-radius:15px;overflow:hidden;border:1px solid #e8fafc13}
+#planner:has(#burn:not([hidden])) #mapPane {height:clamp(165px,30dvh,358px)}
+#mapPane span {position:absolute;bottom:10px;font-size:11px;color:var(--muted);pointer-events:none;letter-spacing:.045em}
+#frameLabel {left:13px}
+#spanLabel {right:13px}
+#orrery {cursor:crosshair}
+#destination {padding:0 0 10px}
+#body {font:18px Georgia,serif;color:var(--gold);background:#101b27;border:none;min-height:42px}
+#range {font:12px system-ui;font-variant-numeric:tabular-nums;color:var(--muted);flex:auto;text-align:right}
+#planner #aim {min-width:50px;min-height:36px;border:1px solid #d6edff36;margin-left:6px}
+#routes button {flex:1;background:#e3f5ff0d;border:var(--line);white-space:nowrap;font-size:13px}
+#routes #go, #burn #execute {background:var(--gold);color:#18232c;font-weight:600}
+#burn label {grid-template-columns:66px 1fr 64px;height:36px;font-size:13px}
+#burn input {grid-column:2}
+#burn output {text-align:right;color:var(--gold)}
+#logbook .saved {margin-top:12px;padding:6px 0 0}
+#guide .actions {margin-top:24px}
+@media(max-height:560px){
+  #cover {display:block; padding:8px 70px 8px 8px}
+  #cover section {margin:auto}
+}
+@media(max-width:390px){#cover section{padding:13px}#cover h2{font-size:22px}.tabs button{padding:0 10px}}

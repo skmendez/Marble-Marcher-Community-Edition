@@ -1,4 +1,4 @@
-import init, {Explorer, create_renderer} from './sunfold.js'
+import init, {Explorer, Flight, create_renderer} from './sunfold.js'
 import {Choir} from './sound.js'
 
 const $ = id => document.getElementById(id)
@@ -458,7 +458,7 @@ function adapt(ms) {
   if (avg > 26) budget = Math.max(85000, Math.round(budget * .70))
   if (avg < 18.5) budget = Math.min(810000, Math.round(budget * 1.18))
 }
-function render(detail) {
+function viewport(detail) {
   const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1
   // Keep the lens and light probes fixed as we vary the number of rays.
   const maxPixels = target === canvas ? 2150000 : 560000
@@ -471,7 +471,11 @@ function render(detail) {
     target.height = height
     gpu.resize(width,height)
   }
-  return gpu.draw(me,w/h,Math.max(1,Math.round(h*full)),quiet,sun,pulse,resonance)
+  return [w/h,Math.max(1,Math.round(h*full))]
+}
+function render(detail) {
+  const [aspect,height]=viewport(detail)
+  return gpu.draw(me,aspect,height,quiet,sun,pulse,resonance)
 }
 function frame(now) {
   scheduled = false
@@ -537,6 +541,11 @@ async function start() {
     budget = 100000
   }
   gpu = await create_renderer(target, me, target === canvas ? undefined : canvas.getContext('2d'))
+  if (!new URLSearchParams(location.search).has('atlas') && !location.hash.startsWith('#view=')) {
+    startFlight()
+    return
+  }
+  $('toFlight').onclick = () => location.assign('/')
   bindUI()
   bindFlight()
   $('hud').hidden = false

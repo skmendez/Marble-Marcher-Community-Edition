@@ -1,0 +1,54 @@
+<div id="flight" hidden>
+  <div id="readout">
+    <button id="plot" aria-label="Flight plan" title="Flight plan (M)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.3" fill="currentColor" stroke="none"/><ellipse cx="12" cy="12" rx="11" ry="5.8" transform="rotate(-36 12 12)"/><circle cx="17.5" cy="4" r="1.7" fill="currentColor"/></svg>
+    </button>
+    <button id="drive" title="Toggle assist (Space)"><i></i><span id="mode"></span><small id="velocity"></small></button>
+    <button id="roseKey" aria-label="Flight tools" title="Tools"><svg viewBox="0 0 24 24"><use href="#rose"/></svg></button>
+  </div>
+  <nav id="instruments" hidden>
+    <button id="listen" aria-label="Sound" title="Sound (F)"><svg viewBox="0 0 24 24"><use href="#muted"/></svg></button>
+    <button id="visor" aria-label="First person" title="First person (H)"><svg viewBox="0 0 24 24"><use href="#frame"/></svg></button>
+    <button id="bookmark" aria-label="Pin flight" title="Pin flight (P)"><svg viewBox="0 0 24 24"><use href="#pin"/></svg></button>
+    <button id="flightHelp" aria-label="Controls" title="Controls (?)"><svg viewBox="0 0 24 24"><use href="#keys"/></svg></button>
+  </nav>
+  <div id="bearing" hidden><span></span><i></i></div>
+  <div id="cover" hidden>
+    <section id="guide" hidden>
+      <h2>Flight</h2>
+      <dl>
+        <dt>Look around</dt><dd class="touch">Drag</dd><dd class="keys">Drag or arrows</dd>
+        <dt>Forward / reverse</dt><dd class="touch">Spread / pinch</dd><dd class="keys">W / S</dd>
+        <dt>Lift / strafe</dt><dd class="touch">Slide two fingers</dd><dd class="keys">E Q / A D</dd>
+        <dt>Roll view</dt><dd class="touch">Twist</dd><dd class="keys">Z / X</dd>
+        <dt>Brake / park</dt><dd class="touch">Hold the hull</dd><dd class="keys">B</dd>
+        <dt>Assist / coast</dt><dd class="touch">Tap speed</dd><dd class="keys">Space</dd>
+        <dt>Flight plan</dt><dd class="touch">Orbit icon</dd><dd class="keys">M</dd>
+      </dl>
+      <div class="actions"><button id="home">Return home</button><button id="survey">Survey atlas</button></div>
+    </section>
+    <section id="planner" hidden>
+      <header><h2>Flight plan</h2>
+        <div class="tabs"><button id="local">Local</button><button id="global">System</button></div>
+      </header>
+      <div id="mapPane">
+        <canvas id="orrery" aria-label="Predicted course"></canvas>
+        <span id="frameLabel"></span><span id="spanLabel"></span>
+      </div>
+      <div id="destination">
+        <select id="body" aria-label="Destination"></select><span id="range"></span><button id="aim">Aim</button>
+      </div>
+      <div id="routes">
+        <button id="insert">Orbit</button><button id="plan">Plan burn</button><button id="go">Transfer</button>
+      </div>
+      <div id="burn" hidden>
+        <label>Prograde<input type="range" min="-200" max="200" value="0" id="pro"><output></output></label>
+        <label>Radial<input type="range" min="-200" max="200" value="0" id="radial"><output></output></label>
+        <label>Normal<input type="range" min="-200" max="200" value="0" id="normal"><output></output></label>
+        <div class="actions"><button id="cancel">Cancel</button><button id="execute">Burn</button></div>
+      </div>
+      <div id="logbook"></div>
+    </section>
+    <button id="back" aria-label="Resume flight"><svg viewBox="0 0 24 24"><use href="#close"/></svg></button>
+  </div>
+</div>

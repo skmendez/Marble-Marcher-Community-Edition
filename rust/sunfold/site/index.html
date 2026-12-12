@@ -31,6 +31,7 @@
     </defs>
   </svg>
   <canvas id="world" width="320" height="180" aria-label="Fractal sky"></canvas>
+  <!-- flight instruments -->
   <div id="hud" hidden>
     <div id="stick" aria-label="Fly"><i></i></div>
     <button id="open" aria-label="Tools" aria-controls="tools" aria-expanded="false" title="Tools"><svg viewBox="0 0 24 24"><use href="#rose"/></svg></button>
@@ -49,6 +50,7 @@
     <section id="chart" aria-label="Atlas" hidden>
       <div id="islands"></div>
       <div id="pins" aria-label="Pins"></div>
+      <div class="actions"><button id="toFlight">Return to flight</button></div>
     </section>
     <section id="studio" aria-label="Tune" hidden>
       <label>Fold<input id="fold" type="range" min="-1" max="1" step=".001"></label>

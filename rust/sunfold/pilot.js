@@ -1,0 +1,303 @@
+
+// Flight and survey share the renderer, audio device and saved voices.
+// Only one input loop runs. Flight never changes the survey's camera.
+function startFlight() {
+  const ship = new Flight()
+  ship.restore_voices(memory.voices)
+  const speed = $('velocity')
+  const control = $('drive')
+  const fingers = new Map()
+  const archive = 'sunfold.orbits1'
+  let pins = []
+  try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&p.state.length===19) } catch {}
+  let modal = null, first = false, tracking = false, hold, previous, stamp = 0
+  let drawn = 0, lastInput = 0, timer, queued = false, lastMode = '', lastSound = 0
+  let active = true
+  const chart = flightChart(ship, dismiss, n=>{tracking=n}, logbook)
+  const bodyName = i=>ship.name(i)
+  // 100 metres per simulation unit. Show altitude only close to the ground.
+  function telemetry() {
+    const mode=ship.mode(), i=ship.nearest()
+    const heading=mode==='Transfer'||tracking
+    const relative=heading?ship.target():i
+    if(mode!==lastMode) {
+      control.dataset.mode=mode
+      $('mode').textContent=mode
+      lastMode=mode
+    }
+    const value = mode==='Parked' ? ship.name(i) : (ship.speed(relative)*100).toFixed(1)+' m/s'
+    if (speed.textContent !== value) speed.textContent=value
+    const cue=$('bearing')
+    cue.hidden=first||(!heading && !['Coast','Burn','Orbit burn'].includes(mode))
+    if(!cue.hidden) {
+      cue.firstElementChild.textContent=bodyName(relative)
+      cue.lastElementChild.textContent=distanceText(ship.distance(relative))+'  ·  '+(mode==='Transfer'?'closing':'to centre')
+    }
+    $('readout').hidden=first
+  }
+  function disturb(){
+    lastInput=performance.now()
+    active=true
+    clearTimeout(timer)
+    wakeShip()
+  }
+  function setTools(open){
+    $('instruments').hidden=!open
+    $('roseKey').setAttribute('aria-expanded',String(open))
+    $('roseKey').querySelector('use').setAttribute('href',open?'#close':'#rose')
+  }
+  function clearInput() {
+    down.clear()
+    fingers.clear()
+    previous=null
+    clearTimeout(hold)
+  }
+  function dismiss(){
+    modal=null
+    $('cover').hidden=true
+    $('planner').hidden=$('guide').hidden=true
+    clearInput()
+    stamp=0
+    disturb()
+  }
+  function openPanel(id){
+    clearInput()
+    setTools(false)
+    modal=id
+    $('cover').hidden=false
+    $('guide').hidden=id!=='guide'
+    $('planner').hidden=id!=='planner'
+    if (id==='planner') chart.open()
+  }
+  function logbook(){
+    $('logbook').replaceChildren()
+    pins.forEach(({state,name},i)=>{
+      const row=document.createElement('div')
+      row.className='saved'
+      const btn=document.createElement('button')
+      btn.textContent=name
+      btn.onclick=()=>{
+        if(ship.restore(state)){tracking=false;dismiss()}
+      }
+      const link=iconButton('Copy link','share',async ()=>{
+        const url=location.origin+location.pathname+'#flight='+state.join(',')
+        try {await navigator.clipboard.writeText(url); acknowledge(link)}
+        catch { prompt('Link',url) }
+      })
+      const del=iconButton('Remove pin','close',()=>{
+        pins.splice(i,1)
+        save()
+        logbook()
+      })
+      row.append(btn,link,del)
+      $('logbook').append(row)
+    })
+  }
+  function save() {
+    try {localStorage.setItem(archive,JSON.stringify(pins))}
+    catch {warn('Storage unavailable')}
+  }
+  function pinShip(){
+    pins.unshift({name:ship.name(ship.nearest())+' · '+ship.mode(),state:Array.from(ship.snapshot())})
+    save()
+    acknowledge($('bookmark'))
+  }
+  function link(){
+    const view=new URLSearchParams(location.hash.slice(1)).get('flight')
+    if(view && !ship.restore(view.split(',').map(Number))) warn('View unavailable')
+    tracking=false
+    dismiss()
+  }
+  function toggleDrive(){
+    ship.manual(!ship.assisted())
+    tracking=false
+    setTools(false)
+    disturb()
+  }
+  function brake(){
+    tracking=false
+    ship.brake()
+    disturb()
+  }
+  function cockpit(){
+    first=!first
+    setTools(false)
+    disturb()
+  }
+  function listen(){
+    try{
+      const on=choir.toggle()
+      $('listen').querySelector('use').setAttribute('href',on?'#speaker':'#muted')
+      pressed('listen',on)
+      choir.listen(ship)
+    } catch {warn('Sound unavailable')}
+    disturb()
+  }
+  $('drive').onclick=toggleDrive
+  $('plot').onclick=()=>openPanel('planner')
+  $('roseKey').onclick=()=>setTools($('instruments').hidden)
+  $('flightHelp').onclick=()=>openPanel('guide')
+  $('listen').onclick=listen
+  $('visor').onclick=cockpit
+  $('bookmark').onclick=pinShip
+  $('survey').onclick=()=>location.assign('?atlas')
+  $('home').onclick=()=>{ship.home();tracking=false;dismiss()}
+  $('back').onclick=dismiss
+  $('cover').onclick=e=>{if(e.target===$('cover'))dismiss()}
+
+  // Pair by pointer ID. Read translation, log-free span change and roll
+  // together. A paired update consumes the two displacement samples once.
+  function snapshot() {
+    return [...fingers.values()].slice(0,2).map(p=>[p.x,p.y])
+  }
+  function gestures(){
+    const now=snapshot()
+    const old=previous
+    previous=now
+    if(!old||old.length!==now.length||!now.length)return
+    if(now.length===1){
+      const dx=now[0][0]-old[0][0],dy=now[0][1]-old[0][1]
+      if(dx||dy){tracking=false;ship.look(dx*.006,dy*.006,0)}
+      return
+    }
+    const pair=([a,b])=>{
+      const dx=b[0]-a[0],dy=b[1]-a[1]
+      return [(a[0]+b[0])/2,(a[1]+b[1])/2,Math.hypot(dx,dy),Math.atan2(dy,dx)]
+    }
+    const a=pair(old),b=pair(now)
+    if(Math.min(a[2],b[2])<16)return
+    const angle=Math.atan2(Math.sin(b[3]-a[3]),Math.cos(b[3]-a[3]))
+    if(Math.abs(angle)>2.3)return
+    const span=b[2]-a[2]
+    let x=b[0]-a[0],y=a[1]-b[1]
+    // Aim a burn with one finger. Parallel fingers translate in the
+    // displayed axes, including when the pilot has rolled the camera.
+    if(Math.hypot(x,y)<.65*(Math.abs(span)+Math.abs(angle)*b[2]))x=y=0
+    const gain=2.3/Math.min(innerHeight,innerWidth)
+    ship.look(0,0,angle)
+    ship.gesture(x*gain,y*gain,span*gain)
+  }
+  canvas.onpointerdown=e=>{
+    if(modal||fingers.size>=2)return
+    setTools(false)
+    canvas.setPointerCapture(e.pointerId)
+    gestures()
+    fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,moved:0,solo:!fingers.size})
+    previous=snapshot()
+    clearTimeout(hold)
+    if(fingers.size>1)for(const p of fingers.values())p.solo=false
+    else if(!first && Math.hypot(e.clientX-innerWidth*.5,e.clientY-innerHeight*.62)<Math.max(52,innerHeight*.11)){
+      hold=setTimeout(brake,320)
+    }
+    disturb()
+  }
+  canvas.onpointermove=e=>{
+    const p=fingers.get(e.pointerId)
+    if(!p)return
+    p.moved+=Math.hypot(e.clientX-p.x,e.clientY-p.y)
+    if(p.moved>4)clearTimeout(hold)
+    p.x=e.clientX;p.y=e.clientY
+    disturb()
+  }
+  function end(e){
+    const p=fingers.get(e.pointerId)
+    if(!p)return
+    clearTimeout(hold)
+    if(e.type==='pointerup'){
+      gestures()
+      if(p.solo&&p.moved<4&&first)cockpit()
+    }
+    fingers.delete(e.pointerId)
+    previous=snapshot()
+    disturb()
+  }
+  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=end
+  canvas.onwheel=e=>{
+    if(modal)return
+    e.preventDefault()
+    ship.gesture(0,0,clamp(-e.deltaY*.001,-.28,.28))
+    disturb()
+  }
+  document.onkeydown=e=>{
+    if(e.metaKey||e.ctrlKey||e.altKey)return
+    if(e.code==='Escape'){
+      if(modal)dismiss()
+      else if(first)cockpit()
+      else setTools(false)
+      return
+    }
+    if(modal)return
+    if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()
+    if(e.repeat)return
+    const one={Space:toggleDrive,KeyB:brake,KeyP:pinShip,KeyM:()=>openPanel('planner'),
+      KeyH:cockpit,KeyF:listen,Slash:()=>openPanel('guide'),KeyR:()=>{tracking=false;ship.home()},
+      KeyO:()=>{ship.orbit();tracking=true}}
+    if(one[e.code])one[e.code]()
+    else down.add(e.code)
+    disturb()
+  }
+  document.onkeyup=e=>down.delete(e.code)
+  window.onblur=clearInput
+  window.onhashchange=link
+  window.onresize=()=>{
+    if(modal==='planner')chart.draw()
+    disturb()
+  }
+  document.onvisibilitychange=()=>{
+    clearInput();stamp=0
+    choir.focus(!document.hidden)
+    if(!document.hidden)disturb()
+  }
+
+  function wakeShip(){
+    if(!queued&&!modal&&!document.hidden) {
+      queued=true
+      requestAnimationFrame(update)
+    }
+  }
+  function update(now){
+    queued=false
+    if(modal||document.hidden)return
+    const elapsed=stamp?(now-stamp):0
+    const dt=Math.max(0,Math.min(elapsed/1000,ship.parked()?2:.4))
+    stamp=now
+    gestures()
+    const dx=axis('ArrowRight','ArrowLeft'),dy=axis('ArrowUp','ArrowDown'),roll=axis('KeyX','KeyZ')
+    if(dx||dy||roll){
+      tracking=false
+      ship.look(dx*dt*1.6,dy*dt*1.6,roll*dt*1.6)
+    }
+    ship.advance(dt,axis('KeyD','KeyA'),axis('KeyE','KeyQ'),axis('KeyW','KeyS'),down.has('ShiftLeft'))
+    if(tracking)ship.aim()
+    if(memory.voices!==ship.voices()){
+      memory.voices=ship.voices()
+      persist()
+      choir.chime(ship.nearest())
+    }
+    if(now-lastSound>70) {
+      choir.listen(ship)
+      choir.engines(ship.power(),ship.landing())
+      lastSound=now
+    }
+    const resting=ship.parked() || (ship.assisted() && ship.speed(ship.nearest())<.003)
+    const refine=resting && !down.size && !fingers.size && now-lastInput>=220
+    telemetry()
+    if(!gpu.busy()){
+      try{
+        if(target===canvas && !refine)adapt(elapsed)
+        const [aspect,height]=viewport(refine)
+        active=!gpu.fly(ship,aspect,height,first)
+        settled=refine&&!active
+        drawn=now
+      }catch(e){$('flight').hidden=true;return gallery(e)}
+    }
+    // A parked ship moves with its world. Refresh slow planetary light
+    // without continuously submitting expensive full-resolution frames.
+    if(refine && settled && !active) timer=setTimeout(wakeShip,target===canvas?460:1400)
+    else wakeShip()
+  }
+  $('loading').hidden=true
+  $('flight').hidden=false
+  document.body.dataset.ready='flight'
+  link()
+}

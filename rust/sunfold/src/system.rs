@@ -27,6 +27,9 @@ pub struct Body {
 }
 pub type System = [Body; BODIES];
 
+pub fn period(i: usize) -> f64 {
+    std::f64::consts::TAU * (ELEMENTS[i][0].powi(3) / MU[SUN]).sqrt()
+}
 pub fn body(i: usize, time: f64) -> Body {
     if i == SUN {
         return Body::default();

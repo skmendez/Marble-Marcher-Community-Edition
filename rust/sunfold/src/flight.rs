@@ -136,6 +136,16 @@ impl Flight {
     pub fn name(&self, i: usize) -> String {
         NAMES[i.min(SUN)].into()
     }
+    pub fn period(&self, i: usize) -> f64 {
+        if i < SUN {
+            period(i)
+        } else {
+            0.
+        }
+    }
+    pub fn velocity(&self, i: usize) -> Vec<f64> {
+        (self.v - self.bodies[i.min(SUN)].v).to_array().to_vec()
+    }
     pub fn speed(&self, i: usize) -> f64 {
         self.v.distance(self.bodies[i.min(SUN)].v)
     }

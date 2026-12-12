@@ -68,7 +68,7 @@ async function main() {
       if (url.origin !== origin || !fs.existsSync(file)) return route.abort()
       return route.fulfill({path:file})
     })
-    await page.goto(origin)
+    await page.goto(origin+'/?atlas')
     const ready = () => page.waitForSelector('body[data-ready]',{state:'attached'})
     const memory = () => page.evaluate(() => JSON.parse(localStorage.getItem('sunfold.atlas1')))
     const control = id => page.locator('#'+id)

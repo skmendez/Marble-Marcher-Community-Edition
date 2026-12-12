@@ -1,6 +1,6 @@
 // One slowly beating pair per island, in just intonation around D.
 // The nearest unawakened note can already be heard through the rock.
-const notes = [146.83, 220.25, 367.08, 489.43]
+const notes = [146.83, 220.25, 367.08, 489.43, 293.66]
 
 export class Choir {
   enabled = false
@@ -20,6 +20,14 @@ export class Choir {
     overtone.frequency.value = 146.83 * 4
     overtone.connect(this.bridge)
     overtone.start()
+    this.motor = ctx.createGain()
+    this.motor.gain.value=0
+    this.motor.connect(this.mix)
+    const hum=ctx.createOscillator()
+    hum.type='triangle'
+    hum.frequency.value=55
+    hum.connect(this.motor)
+    hum.start()
     this.parts = notes.map((frequency, index) => {
       const part = ctx.createGain()
       part.gain.value = 0
@@ -54,10 +62,26 @@ export class Choir {
     this.bridge.gain.setTargetAtTime(.052 * contact, t, .14)
     this.mix.gain.setTargetAtTime(.29, t, .45)
     this.parts.forEach((volume, i) => {
+      if(i===4 && typeof me.clock!=='function')return
       const echo = me.nearest() === i ? .044 : .003
       const gain = (me.voices() & (1 << i) ? .054 : 0) + echo + .087 / (1 + me.distance(i) ** 2)
       volume.setTargetAtTime(gain, t, .32)
     })
+  }
+
+  engines(power,impact) {
+    if(!this.enabled)return
+    const t=this.ctx.currentTime
+    this.motor.gain.setTargetAtTime(.14*power,t,.085)
+    if(impact<.06)return
+    const note=this.ctx.createOscillator(),gain=this.ctx.createGain()
+    note.frequency.setValueAtTime(116,t)
+    note.frequency.exponentialRampToValueAtTime(28,t+.19)
+    gain.gain.setValueAtTime(Math.min(.67,impact),t)
+    gain.gain.exponentialRampToValueAtTime(.0001,t+.32)
+    note.connect(gain).connect(this.mix)
+    note.start(t)
+    note.stop(t+.34)
   }
 
   touch(index, distance) {

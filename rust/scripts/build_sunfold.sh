@@ -10,4 +10,7 @@ mkdir -p "$dest"
 wasm-bindgen --no-typescript --target web --out-dir "$dest" --out-name sunfold \
   "$target/wasm32-unknown-unknown/release/sunfold.wasm"
 cp sunfold/site/* sunfold/media/*.jpg sunfold/media/studies.mp4 "$dest/"
+# Keep both modes on the existing static asset URLs.
+sed '/<!-- flight instruments -->/r sunfold/cockpit.html' sunfold/site/index.html > "$dest/index.html"
+cat sunfold/site/game.js sunfold/pilot.js sunfold/chart.js > "$dest/game.js"
 echo "Built Sunfold in $dest"
