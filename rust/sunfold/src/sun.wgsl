@@ -57,10 +57,14 @@ fn sky(rd:vec3f,sun:vec3f)->vec3f{
 
 // A CSG difference whose interior follows the grain of the buried fold.
 // Mirrors Island::de. Both subtrees are evaluated just once per march step.
+fn rounded_max(a:f32,b:f32)->f32{
+    let h=max(0.,LIP-abs(a-b));
+    return max(a,b)+h*h*(.25/LIP);
+}
 fn de_scene(p:vec4f)->f32{
     let stone=de_stone(p);
     let cut=de_cuts(p);
-    return max(max(stone,-cut),-mix(cut,stone,RELIEF));
+    return rounded_max(stone,rounded_max(-cut,-mix(cut,stone,RELIEF)));
 }
 
 fn normal(p:vec3f,h:f32)->vec3f{
@@ -103,7 +107,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     // On the exposed faces the colour still comes from the original orbit.
     // Grain runs through the lip. A narrow, polished edge catches the light.
     let buried=max(0.,-de_stone(vec4f(p,1.)));
-    let inside=smoothstep(h*.64,h*2.35+.0002,buried);
+    let inside=smoothstep(0.,max(.5*LIP,2.1*h),buried);
     let polish=inside*exp(-buried*130.);
     let fibre=.5+.5*cos(pigment*6.+1.8*grain+buried*91.);
     let jade=core[k]*(.82+.6*grain);
@@ -133,7 +137,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     let inv=1./max(.000001,dist);
     let below=max(0.,lamp.y*inv);
     let gap=r*inv;
-    let foot=length(lamp.xz+sun.xz*max(0.,lamp.y)*.18)/(r+.14*dist+.000001);
+    let foot=length(lamp.xz-sun.xz*max(0.,lamp.y)*.18)/(r+.14*dist+.000001);
     let shadeBelow=exp(-foot*foot)*smoothstep(.035,.25,gap)*below;
     let contact=clamp(1.-.86*gap*gap-.84*shadeBelow,.065,1.);
     let diffuse=(hemi*ao+warm*facing*shadow*(.47+.53*ao));

@@ -530,6 +530,36 @@ mod tests {
         assert_eq!(me.voices(), 15);
     }
     #[test]
+    fn scale_changes_the_silhouette_and_growth_respects_the_floor() {
+        let mut me = Explorer::new();
+        me.visit(1);
+        let old_pos = me.pos;
+        let old_angle = me.radius() / me.camera(false).distance(me.pos);
+        me.resize(2.);
+        assert!(!me.phased());
+        assert_ne!(me.pos, old_pos);
+        assert!(me.clearance(me.pos) >= me.radius());
+        assert!(me.radius() / me.camera(false).distance(me.pos) > old_angle * 1.2);
+    }
+
+    #[test]
+    fn phase_encloses_the_eye_through_a_turn_at_every_scale() {
+        let mut me = Explorer::new();
+        me.visit(1);
+        me.toggle_phase();
+        me.pos = vec3(-10.26, 4.84, -7.6);
+        for size in -5..=1 {
+            me.resize(size as f32 - me.scale());
+            for _ in 0..28 {
+                me.look(0.26, -0.06);
+                let r = me.radius();
+                assert!(me.clearance(me.pos) > 2. * r);
+                assert!(me.clearance(me.camera(false)) > 2. * r);
+            }
+        }
+    }
+
+    #[test]
     fn phase_opens_a_real_cavity_and_will_not_close_on_the_player() {
         let mut me = Explorer::new();
         let p = (-400..=400)

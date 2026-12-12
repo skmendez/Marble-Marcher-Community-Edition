@@ -37,6 +37,29 @@ pub fn rotation_mat2(angle: f32) -> Mat2 {
 /// `fractal`, src/Scene.cpp): a Menger-sponge-like Abs/Rotate/Menger/Rotate/
 /// ScaleTranslate loop, repeated `iters` times, folded into a cuboid.
 pub fn classic(params: &mut Params) -> (Object, ClassicHandles) {
+    folded(
+        params,
+        Fold::Abs,
+        Fold::Menger,
+        Object::Cuboid {
+            half_extent: Vec3Value::Const(Vec3::splat(6.0)),
+        },
+    )
+}
+
+/// The classic orbit with continuously rounded mirrors and a spherical seed.
+pub fn smooth_classic(params: &mut Params, width: ScalarValue) -> (Object, ClassicHandles) {
+    folded(
+        params,
+        Fold::SmoothAbs(width),
+        Fold::SmoothMenger(width),
+        Object::Sphere {
+            radius: ScalarValue::Const(6.45),
+        },
+    )
+}
+
+fn folded(params: &mut Params, mirror: Fold, sort: Fold, seed: Object) -> (Object, ClassicHandles) {
     let scale = params.alloc_scalar(1.0);
     let rot1 = params.alloc_mat2(Mat2::IDENTITY);
     let rot2 = params.alloc_mat2(Mat2::IDENTITY);
@@ -54,12 +77,12 @@ pub fn classic(params: &mut Params) -> (Object, ClassicHandles) {
     };
 
     let inner = Fold::Series(vec![
-        Fold::Abs,
+        mirror,
         Fold::Rotate {
             axis: Axis::Z,
             mat: Mat2Value::Param(rot1),
         },
-        Fold::Menger,
+        sort,
         Fold::Rotate {
             axis: Axis::X,
             mat: Mat2Value::Param(rot2),
@@ -81,9 +104,7 @@ pub fn classic(params: &mut Params) -> (Object, ClassicHandles) {
 
     let object = Object::Fractal {
         fold,
-        base: Box::new(Object::Cuboid {
-            half_extent: Vec3Value::Const(Vec3::splat(6.0)),
-        }),
+        base: Box::new(seed),
     };
 
     (object, handles)

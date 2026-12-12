@@ -13,6 +13,14 @@ pub const BOUND: f32 = 4.5;
 // Taking the maximum with a convex combination of two signed distances
 // preserves the unit Lipschitz bound and never blocks the original bore.
 pub const RELIEF: f32 = 0.46;
+pub const LIP: f32 = 0.0032;
+
+/// Differentiable maximum. In the blend region the derivative is a convex
+/// combination of the two gradients, retaining the sphere-tracing bound.
+fn rounded_max(a: f32, b: f32) -> f32 {
+    let h = (LIP - (a - b).abs()).max(0.);
+    a.max(b) + h * h * (0.25 / LIP)
+}
 pub const INNER: f32 = 0.96;
 pub const CENTRES: [Vec3; COUNT] = [
     Vec3::ZERO,
@@ -65,7 +73,7 @@ pub struct Island {
 impl Island {
     pub fn new(index: usize) -> Self {
         let mut params = Params::new();
-        let (rock, fold) = scenes::classic(&mut params);
+        let (rock, fold) = scenes::smooth_classic(&mut params, ScalarValue::Const(0.048));
         let sphere = |radius| Object::Sphere {
             radius: ScalarValue::Const(radius),
         };
@@ -138,6 +146,9 @@ impl Island {
         let local = (p - CENTRES[self.index]).extend(1.);
         let stone = self.stone.de(local, &self.params);
         let cut = self.cuts.de(local, &self.params);
-        stone.max(-cut).max(-(cut * (1. - RELIEF) + stone * RELIEF))
+        rounded_max(
+            stone,
+            rounded_max(-cut, -(cut * (1. - RELIEF) + stone * RELIEF)),
+        )
     }
 }

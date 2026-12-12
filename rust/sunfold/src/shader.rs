@@ -1,5 +1,5 @@
 use crate::{
-    space::{COUNT, RELIEF},
+    space::{COUNT, LIP, RELIEF},
     Explorer,
 };
 use marble_csg::codegen::{generate_named_scene_functions, HELPERS, MARCH_CORE};
@@ -15,6 +15,7 @@ pub(crate) fn source(explorer: &Explorer) -> String {
     format!(
         "const N:u32={COUNT}u;
 const RELIEF:f32={RELIEF};
+const LIP:f32={LIP};
 alias Slots=array<vec4f,{slots}>;
 var<private> params: Slots;
 {HELPERS}

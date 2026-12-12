@@ -123,6 +123,15 @@ impl CodeWriter {
         match fold {
             Fold::Abs => self.writeln("p = vec4<f32>(abs(p.xyz), p.w);"),
             Fold::Menger => self.writeln("menger_fold(&p);"),
+            Fold::SmoothAbs(width) => {
+                let w = width.wgsl();
+                self.writeln(&format!(
+                    "p = vec4<f32>(sqrt(p.xyz*p.xyz + vec3<f32>({w}*{w})),p.w);"
+                ));
+            }
+            Fold::SmoothMenger(width) => {
+                self.writeln(&format!("p = smooth_menger(p, {});", width.wgsl()));
+            }
             Fold::Rotate { axis, mat } => {
                 // Cyclic component pairs (DESIGN.md §4): X->(y,z), Y->(z,x), Z->(x,y).
                 let func = match axis {
@@ -476,6 +485,19 @@ fn de_box(p: vec4<f32>, s: vec3<f32>) -> f32 {
 fn de_torus(p: vec4<f32>, major: f32, minor: f32) -> f32 {
     let q = vec2<f32>(length(p.xz) - major, p.y);
     return (length(q) - minor) / p.w;
+}
+
+fn smooth_pair(pair: vec2<f32>, width: f32) -> vec2<f32> {
+    let mean = 0.5*(pair.x+pair.y);
+    let d = 0.5*(pair.x-pair.y);
+    let r = sqrt(d*d + 0.5*width*width);
+    return vec2<f32>(mean+r,mean-r);
+}
+fn smooth_menger(p:vec4<f32>, width:f32) -> vec4<f32> {
+    let xy = smooth_pair(p.xy,width);
+    let xz = smooth_pair(vec2<f32>(xy.x,p.z),width);
+    let yz = smooth_pair(vec2<f32>(xy.y,xz.y),width);
+    return vec4<f32>(xz.x,yz,p.w);
 }
 
 fn menger_fold(p: ptr<function, vec4<f32>>) {
