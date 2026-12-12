@@ -51,13 +51,14 @@ pub fn classic(params: &mut Params) -> (Object, ClassicHandles) {
 /// an angular crystal to a sphere independently of the fold width.
 pub fn smooth_classic(
     params: &mut Params,
-    width: ScalarValue,
+    local: ScalarValue,
+    world: ScalarValue,
     seed: Object,
 ) -> (Object, ClassicHandles) {
     folded(
         params,
-        Fold::SmoothAbs(width),
-        Fold::SmoothMenger(width),
+        Fold::SmoothAbs { local, world },
+        Fold::SmoothMenger { local, world },
         seed,
     )
 }

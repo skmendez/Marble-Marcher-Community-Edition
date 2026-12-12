@@ -439,12 +439,19 @@ function sculpt(dt) {
 // During sustained motion, adjust the pixel budget from batches of frame
 // intervals. Exclude the first frame after a resize or a full-quality still.
 function adapt(ms) {
-  if (settled || ms > 300) {
+  if (settled) {
     samples = elapsed = 0
     return
   }
   samples++
-  if (samples > 1) elapsed += ms
+  // Count slow GPUs too. Cap the influence of a single browser stall,
+  // but react promptly to sustained frames slower than 20 Hz.
+  if (samples > 1) elapsed += Math.min(ms, 90)
+  if (samples === 4 && elapsed > 150) {
+    budget = Math.max(85000, Math.round(budget * .5))
+    samples = elapsed = 0
+    return
+  }
   if (samples < 10) return
   const avg = elapsed / (samples-1)
   samples = elapsed = 0

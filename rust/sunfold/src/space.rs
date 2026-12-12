@@ -75,20 +75,21 @@ impl Island {
         let mut params = Params::new();
         // The large mirrors determine the silhouette. The last cell
         // controls the radius of the ridges and pore walls within it.
-        let (width, half, bevel) = match index {
-            0 => (0.028, 3.8, 2.3),
-            1 => (0.032, 0.02, 6.43),
-            2 => (0.008, 5.50, 0.5),
-            _ => (0.032, 3.45, 2.67),
+        let (local, world, half, bevel) = match index {
+            0 => (0.021, 0.00072, 3.8, 2.3),
+            1 => (0.023, 0.00057, 0.02, 6.43),
+            2 => (0.006, 0.00021, 5.50, 0.5),
+            _ => (0.024, 0.00083, 3.45, 2.67),
         };
-        let width = ScalarValue::Param(params.alloc_scalar(width));
+        let local = ScalarValue::Param(params.alloc_scalar(local));
+        let world = ScalarValue::Param(params.alloc_scalar(world));
         let seed = Object::Offset {
             base: Box::new(Object::Cuboid {
                 half_extent: Vec3Value::Param(params.alloc_vec3(Vec3::splat(half))),
             }),
             offset: ScalarValue::Param(params.alloc_scalar(bevel)),
         };
-        let (rock, fold) = scenes::smooth_classic(&mut params, width, seed);
+        let (rock, fold) = scenes::smooth_classic(&mut params, local, world, seed);
         let sphere = |radius| Object::Sphere {
             radius: ScalarValue::Const(radius),
         };

@@ -123,14 +123,18 @@ impl CodeWriter {
         match fold {
             Fold::Abs => self.writeln("p = vec4<f32>(abs(p.xyz), p.w);"),
             Fold::Menger => self.writeln("menger_fold(&p);"),
-            Fold::SmoothAbs(width) => {
-                let w = width.wgsl();
+            Fold::SmoothAbs { local, world } => {
+                let w = format!("({} + abs(p.w)*{})", local.wgsl(), world.wgsl());
                 self.writeln(&format!(
                     "p = vec4<f32>(sqrt(p.xyz*p.xyz + vec3<f32>({w}*{w})),p.w);"
                 ));
             }
-            Fold::SmoothMenger(width) => {
-                self.writeln(&format!("p = smooth_menger(p, {});", width.wgsl()));
+            Fold::SmoothMenger { local, world } => {
+                self.writeln(&format!(
+                    "p = smooth_menger(p, {} + abs(p.w)*{});",
+                    local.wgsl(),
+                    world.wgsl()
+                ));
             }
             Fold::Rotate { axis, mat } => {
                 // Cyclic component pairs (DESIGN.md §4): X->(y,z), Y->(z,x), Z->(x,y).

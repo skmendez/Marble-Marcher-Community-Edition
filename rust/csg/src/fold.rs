@@ -16,10 +16,17 @@ pub enum Fold {
     Menger,
     /// Mirror each coordinate through sqrt(x² + width²). This rounds the
     /// crease without stretching space, so the distance bound still holds.
-    SmoothAbs(ScalarValue),
+    /// The local part shrinks with each repetition. The world part
+    /// keeps a minimum physical radius for the last, smallest creases.
+    SmoothAbs {
+        local: ScalarValue,
+        world: ScalarValue,
+    },
     /// Round each of the Menger sorting planes in its normal direction.
-    /// Width is in local space, as for SmoothAbs.
-    SmoothMenger(ScalarValue),
+    SmoothMenger {
+        local: ScalarValue,
+        world: ScalarValue,
+    },
     /// src/fractals/FoldRotate.hpp
     Rotate { axis: Axis, mat: Mat2Value },
     /// src/fractals/FoldScaleTranslate.hpp
@@ -164,15 +171,16 @@ impl Fold {
                 *p = Vec4::new(p.x.abs(), p.y.abs(), p.z.abs(), p.w);
             }
             Fold::Menger => menger_fold(p),
-            Fold::SmoothAbs(width) => {
-                let w = width.get(params);
+            Fold::SmoothAbs { local, world } => {
+                let w = local.get(params) + p.w.abs() * world.get(params);
                 for i in 0..3 {
                     p[i] = (p[i] * p[i] + w * w).sqrt();
                 }
             }
-            Fold::SmoothMenger(width) => {
+            Fold::SmoothMenger { local, world } => {
+                let w = local.get(params) + p.w.abs() * world.get(params);
                 for (i, j) in PAIRS {
-                    rounded_pair(p, i, j, width.get(params));
+                    rounded_pair(p, i, j, w);
                 }
             }
             Fold::Rotate { axis, mat } => {
@@ -237,8 +245,8 @@ impl Fold {
         match self {
             Fold::Abs
             | Fold::Menger
-            | Fold::SmoothAbs(_)
-            | Fold::SmoothMenger(_)
+            | Fold::SmoothAbs { .. }
+            | Fold::SmoothMenger { .. }
             | Fold::Plane { .. }
             | Fold::Modulo { .. }
             | Fold::PolarModulo { .. } => {
@@ -280,18 +288,18 @@ impl Fold {
                     n.z = -n.z;
                 }
             }
-            Fold::SmoothAbs(width) => {
+            Fold::SmoothAbs { local, world } => {
                 let p = hist.pop().expect("fold history underflow");
-                let w = width.get(params);
+                let w = local.get(params) + p.w.abs() * world.get(params);
                 for i in 0..3 {
                     n[i] = (n[i] * n[i] - w * w).max(0.).sqrt().copysign(p[i]);
                 }
             }
-            Fold::SmoothMenger(width) => {
+            Fold::SmoothMenger { local, world } => {
                 // Replay the three comparisons to recover which sheet of
                 // each reflection the original point came from.
                 let mut p = hist.pop().expect("fold history underflow");
-                let w = width.get(params);
+                let w = local.get(params) + p.w.abs() * world.get(params);
                 let mut signs = [0.; 3];
                 for (k, (i, j)) in PAIRS.into_iter().enumerate() {
                     signs[k] = p[i] - p[j];
@@ -401,7 +409,7 @@ impl Fold {
             // origin with radius `‖c‖ + r` is the exact enclosing sphere of
             // that union (not merely a conservative pad).
             // Rounding only increases the magnitude of the folded point.
-            Fold::Abs | Fold::Menger | Fold::SmoothAbs(_) | Fold::SmoothMenger(_) => {
+            Fold::Abs | Fold::Menger | Fold::SmoothAbs { .. } | Fold::SmoothMenger { .. } => {
                 Some((Vec3::ZERO, c.length() + r))
             }
             Fold::Rotate { axis, mat } => {
@@ -481,13 +489,20 @@ impl Fold {
         match self {
             Fold::Abs => out.push(0),
             Fold::Menger => out.push(1),
-            Fold::SmoothAbs(w) => {
-                out.push(12);
-                w.encode(out);
-            }
-            Fold::SmoothMenger(w) => {
-                out.push(13);
-                w.encode(out);
+            Fold::SmoothAbs { local, world } | Fold::SmoothMenger { local, world } => {
+                let tag = if matches!(self, Fold::SmoothAbs { .. }) {
+                    12
+                } else {
+                    13
+                };
+                if matches!(world, ScalarValue::Const(0.)) {
+                    out.push(tag);
+                    local.encode(out);
+                } else {
+                    out.push(tag + 2);
+                    local.encode(out);
+                    world.encode(out);
+                }
             }
             Fold::Rotate { axis, mat } => {
                 out.push(2);
@@ -553,7 +568,9 @@ impl Fold {
     pub(crate) fn handles_valid_for(&self, slot_count: usize) -> bool {
         match self {
             Fold::Abs | Fold::Menger => true,
-            Fold::SmoothAbs(w) | Fold::SmoothMenger(w) => w.handle_valid_for(slot_count),
+            Fold::SmoothAbs { local, world } | Fold::SmoothMenger { local, world } => {
+                local.handle_valid_for(slot_count) && world.handle_valid_for(slot_count)
+            }
             Fold::Rotate { mat, .. } => mat.handle_valid_for(slot_count),
             Fold::ScaleTranslate { scale, shift } => {
                 scale.handle_valid_for(slot_count) && shift.handle_valid_for(slot_count)
@@ -657,13 +674,19 @@ impl Fold {
                 let (phase, pos) = ScalarValue::decode_at(bytes, pos)?;
                 (Fold::PolarModulo { axis, count, phase }, pos)
             }
-            12 => {
-                let (w, pos) = ScalarValue::decode_at(bytes, pos)?;
-                (Fold::SmoothAbs(w), pos)
-            }
-            13 => {
-                let (w, pos) = ScalarValue::decode_at(bytes, pos)?;
-                (Fold::SmoothMenger(w), pos)
+            12..=15 => {
+                let (local, pos) = ScalarValue::decode_at(bytes, pos)?;
+                let (world, pos) = if tag >= 14 {
+                    ScalarValue::decode_at(bytes, pos)?
+                } else {
+                    (ScalarValue::Const(0.), pos)
+                };
+                let fold = if tag % 2 == 0 {
+                    Fold::SmoothAbs { local, world }
+                } else {
+                    Fold::SmoothMenger { local, world }
+                };
+                (fold, pos)
             }
             _ => return None,
         };
@@ -684,9 +707,13 @@ mod tests {
     #[test]
     fn rounded_folds_preserve_the_march_bound_and_invert() {
         let params = Params::new();
-        let width = ScalarValue::Const(0.048);
+        let local = ScalarValue::Const(0.048);
+        let world = ScalarValue::Const(0.004);
         let mut hist = Vec::new();
-        for fold in [Fold::SmoothAbs(width), Fold::SmoothMenger(width)] {
+        for fold in [
+            Fold::SmoothAbs { local, world },
+            Fold::SmoothMenger { local, world },
+        ] {
             let mut bytes = vec![];
             fold.encode(&mut bytes);
             let (decoded, end) = Fold::decode_at(&bytes, 0).unwrap();
@@ -710,13 +737,43 @@ mod tests {
     }
 
     #[test]
+    fn mirror_width_has_a_world_space_floor() {
+        let params = Params::new();
+        let local = ScalarValue::Const(0.024);
+        for radius in [0., 0.0007] {
+            let world = ScalarValue::Const(radius);
+            let abs = Fold::SmoothAbs { local, world };
+            let sort = Fold::SmoothMenger { local, world };
+            for fold in [abs, sort] {
+                let mut bytes = vec![];
+                fold.encode(&mut bytes);
+                let (decoded, end) = Fold::decode_at(&bytes, 0).unwrap();
+                assert_eq!(end, bytes.len());
+                assert!(Fold::decode_at(&bytes[..end - 1], 0).is_none());
+                for scale in [1., 32., 512.] {
+                    // Measure displacement normal to one mirror. Keep the
+                    // other Menger planes well outside the sample.
+                    let mut p = Vec4::new(0., 0., -1000., scale);
+                    decoded.fold(&mut p, &params);
+                    let shift = match fold {
+                        Fold::SmoothAbs { .. } => p.x,
+                        _ => (p.x - p.y) * std::f32::consts::FRAC_1_SQRT_2,
+                    };
+                    assert!((shift / scale - (0.024 / scale + radius)).abs() < 0.00005);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn normals_do_not_flip_at_the_rounded_mirror() {
         let params = Params::new();
-        let w = ScalarValue::Const(0.048);
+        let local = ScalarValue::Const(0.048);
+        let world = ScalarValue::Const(0.);
         let eps = 0.0001;
         for (f, centre) in [
-            (Fold::SmoothAbs(w), Vec4::new(0., 0.3, 0.4, 1.)),
-            (Fold::SmoothMenger(w), Vec4::new(0.3, 0.3, -1., 1.)),
+            (Fold::SmoothAbs { local, world }, Vec4::new(0., 0.3, 0.4, 1.)),
+            (Fold::SmoothMenger { local, world }, Vec4::new(0.3, 0.3, -1., 1.)),
         ] {
             let sample = |offset: f32| {
                 let mut p = centre + Vec4::X * offset;
