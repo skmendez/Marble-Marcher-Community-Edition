@@ -672,12 +672,24 @@ impl Flight {
                 self.spin = self.spin.clamp_length_max(SLEW);
                 self.trim = (Quat::from_scaled_axis(self.spin * 0.11) * self.hull).normalize();
             }
-            if (self.attitude.conjugate() * pilot).z < -0.02 {
-                self.trim = self.attitude;
+            let forward = -(self.attitude.conjugate() * pilot).z;
+            if forward > 0.02 {
+                // A short pinch should only nudge the bow, even if the
+                // pilot was looking straight back over the ship.
+                self.trim = self
+                    .trim
+                    .rotate_towards(self.attitude, dt * SLEW * forward.min(1.));
             } else if self.mode == Mode::Transfer {
                 let direction = (self.bodies[self.target].p - self.p).as_vec3();
                 if direction.length_squared() > 0.01 {
                     self.trim = camera_rotation(direction, self.trim * Vec3::Y);
+                }
+            } else if self.mode == Mode::Insert {
+                let radial = self.p - self.bodies[self.target].p;
+                let tangent = self.normal.cross(radial);
+                if radial.length() > RADIUS[self.target] && tangent.length_squared() > 0.01 {
+                    let prograde = camera_rotation(tangent.as_vec3(), radial.as_vec3().normalize());
+                    self.trim = self.trim.rotate_towards(prograde, dt * 0.86);
                 }
             }
             let local = self.trim.conjugate() * thrust;
@@ -1066,6 +1078,24 @@ mod tests {
         let settled = f.hull;
         run(&mut f, 120);
         assert!(settled.angle_between(f.hull) < 0.001);
+    }
+
+    #[test]
+    fn a_short_pinch_cannot_flip_the_ship() {
+        let mut f = Flight::new();
+        f.manual(false);
+        f.p = DVec3::Y * 25.;
+        f.contact = false;
+        let facing = f.hull;
+        f.gesture(0., 0., 0.17);
+        run(&mut f, 160);
+        assert!((0.05..0.17).contains(&facing.angle_between(f.hull)));
+        assert!(!f.stabilizing());
+        for _ in 0..300 {
+            f.tick((f.attitude * Vec3::NEG_Z).as_dvec3(), false);
+        }
+        run(&mut f, 160);
+        assert!(f.hull.angle_between(f.attitude) < 0.002);
     }
 
     #[test]

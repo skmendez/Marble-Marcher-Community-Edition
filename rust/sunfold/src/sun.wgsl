@@ -15,7 +15,7 @@ struct Field {
     worlds:array<Body,N>,
     star:vec4f,      // camera relative position and radius, zero in survey
     rotation:vec4f,  // inverse hull orientation
-    engine:vec4f,    // thruster vector and system time
+    engine:vec4f,    // thruster vector and ground clearance in hull radii
 }
 @group(0) @binding(0) var<uniform> f: Field;
 @group(0) @binding(1) var depthLut:texture_2d<f32>;
@@ -241,15 +241,21 @@ fn reflection(origin:vec3f, rd:vec3f, sun:vec3f)->vec3f{
     for(var i=0u;i<N;i++){
         let body=f.worlds[i].sphere;
         let local=origin-body.xyz;
-        if length(local)>body.w+1. {continue;}
+        let flight=f.star.w>0.;
+        let dist=length(local);
+        if dist>body.w+select(1.,5.,flight) {continue;}
+        let start=select(0.,max(0.,dist-body.w),flight);
         params=f.worlds[i].slots;
-        let stop=min(2.,f.pearl.w*68.);
-        let hit=march_scene(local,rd,0.,.012,stop,26);
+        let stop=select(min(2.,f.pearl.w*68.),dist+2.,flight);
+        let hit=march_scene(local,rd,start,.012,stop,26);
         if hit.hit {
             let at=local+rd*hit.t;
             let n=normal(at,max(f.pearl.w*.075,hit.t*.034));
             let rock=mix(moss[i],stone[i],.45+.35*max(0.,n.y));
             let lit=rock*(.17+.65*max(0.,dot(n,sun)));
+            if flight {
+                return mix(lit,air,smoothstep(7.,9.5,dist));
+            }
             return mix(lit,air,smoothstep(.55*stop,stop,hit.t));
         }
     }

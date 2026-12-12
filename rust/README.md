@@ -6,7 +6,9 @@
 
 Start parked on Bloom Sea. Drag to look up, then spread two fingers to
 lift off. Tap the speed to cut the engines and fall back. Keep some
-sideways speed on the way down and watch the copper band turn as you roll.
+sideways speed on the way down and watch the glass screen turn as you roll.
+Lift off again and the spin settles. A brief turn banks the hull. Sustained
+forward thrust brings the nose around to your heading.
 
 For a first orbit, open the lower-left orbit icon and choose **Orbit**.
 Wait for **Coast**. The map now shows your unpowered path around the

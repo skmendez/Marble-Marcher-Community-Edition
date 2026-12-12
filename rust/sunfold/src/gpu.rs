@@ -290,7 +290,10 @@ impl Renderer {
             .extend(system::RADIUS[system::SUN] as f32)
             .to_array();
         frame[VECTORS - 2] = ship.hull.conjugate().to_array();
-        frame[VECTORS - 1] = ship.thrust.extend(ship.clock() as f32).to_array();
+        frame[VECTORS - 1] = ship
+            .thrust
+            .extend(ship.clearance_in_radii() as f32)
+            .to_array();
         self.present(&frame)
     }
 }

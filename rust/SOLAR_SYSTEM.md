@@ -16,15 +16,15 @@
 
 * [x] Keep ground roll. Arrest inherited spin at liftoff and bank gently
   into turns and acceleration. Keep attitude control separate from thrust.
-* [ ] Give the sphere a silver metal shell and one curved glass windshield.
+* [x] Give the sphere a silver metal shell and one curved glass windshield.
   Check it against terrain, open space and the interior of the sun.
-* [ ] Check the same manoeuvre at different frame rates, then record
+* [x] Check the same manoeuvre at different frame rates, then record
   the launch and a turn on the live renderer.
 
 ## The first flight
 
-The ship sits on a ridge on Bloom Sea. The copper belt gives away a
-roll. The terrain darkens where the hull meets the stone. Moving the
+The ship sits on a ridge on Bloom Sea. The windshield and side jets
+show the roll. The terrain darkens where the hull meets the stone. Moving the
 camera leaves the trajectory alone. Lift off until the atmosphere thins
 and the bright patch between the rocks turns out to be a whole star.
 
@@ -71,6 +71,14 @@ A gentle impact transfers tangential travel into hull rotation. A harder
 one rebounds. A parked ship inherits the planet's velocity. The camera
 keeps its own attitude, even when gravity changes direction.
 
+On takeoff a rotation damper catches the spin within about nine degrees
+of follow-through. A spring banks the hull briefly into a drag or sideways
+burn. Sustained forward thrust brings the curved glass screen around to
+face the direction of thrust. Coasting lets the pilot look back at the
+ship. The same 120 Hz controller runs in both flight modes. Tests replay
+a turn with input at 30 and 120 Hz, compare its trajectory with a hands-off
+coast and check that a short pinch cannot flip the ship.
+
 Assist counters gravity and damps drift relative to a nearby body, with
 finite thrust and a gradual fade into free flight. Coast cuts power.
 The orbit controller establishes tangential velocity before cutting its
@@ -104,6 +112,11 @@ computes the light direction per hit, bounds inverse-square irradiance
 near the star and checks for eclipses against the folded rock. The ship
 casts a shadow along the solar direction and a contact shadow along the
 local surface normal. There is no global fog in flight.
+
+The silver shell reflects a broad horizon and a second ray into nearby
+folded terrain. The blue glass has a darker tint and a raised metal rim.
+The side jets and rear drive glow in response to thrust. A contact shadow
+on the hull fades as the ship lifts off.
 
 Bloom and Amber have separate extinction and radii. Ten samples integrate
 single scattering along the visible path, clipped at the closest solid

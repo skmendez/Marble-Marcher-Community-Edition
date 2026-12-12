@@ -29,8 +29,8 @@ async function main(){
     let index=0
     // Starting simulation time, duration, number of film frames.
     for(const [scene,start,duration,count] of [
-      ['launch',0,1.8,48], ['orbit',7.4,6.1,52],
-      ['choir',9.2,5.4,44], ['sun',0,10.5,96]
+      ['launch',0,2.44,68], ['orbit',7.4,5.2,46],
+      ['choir',9.2,5.4,42], ['sun',0,10.5,84]
     ]){
       for(let j=0;j<count;j++){
         const [png,state]=await page.evaluate(async([scene,j,start,step])=>{
@@ -41,6 +41,11 @@ async function main(){
               // One continuous unpowered crossing, entering the +Z vent.
               if(!ship.restore([0,4,4,0,0,.2,.13,12.8,0,0,-1.7,0,0,0,1,0,0,0,1]))throw Error('pose')
             }else ship.orbit()
+          }
+          // A single drag during launch, followed by a hands-off coast.
+          if(scene==='launch'&&j>=13&&j<=42){
+            const angle=Math.sin((j-12.5)*Math.PI/30)*.021
+            ship.look(-angle,angle*.24,0)
           }
           for(let dt=j===0?start:step;dt>0;dt-=1)ship.advance(Math.min(dt,1),0,0,0,false)
           if(scene==='orbit'||scene==='choir')ship.aim()
