@@ -151,7 +151,8 @@ impl Renderer {
     pub fn draw(
         &mut self,
         me: &Explorer,
-        detail: bool,
+        aspect: f32,
+        reference_height: u32,
         quiet: bool,
         sun: f32,
         pulse: f32,
@@ -176,7 +177,6 @@ impl Renderer {
             &target.insert(frame).texture
         };
         let view = texture.create_view(&Default::default());
-        let aspect = self.config.width as f32 / self.config.height as f32;
         let eye = me.camera(quiet);
         let [right, up, forward] = me.axes();
         let focal = Explorer::focal(aspect);
@@ -184,10 +184,14 @@ impl Renderer {
         let mut frame = [[0f32; 4]; VECTORS];
         frame[0] = eye.extend(focal).to_array();
         frame[1] = right.extend(aspect).to_array();
+        // The reference pixel sets geometric tolerances even when the
+        // display samples fewer rays. Only material filtering uses the latter.
         frame[2] = up
+            .extend(1. / (reference_height.max(1) as f32 * focal))
+            .to_array();
+        frame[3] = forward
             .extend(1. / (self.config.height as f32 * focal))
             .to_array();
-        frame[3] = forward.extend(if detail { 1. } else { 0. }).to_array();
         frame[4] = me
             .pos
             .extend(if eye.distance(me.pos) > r * 2.7 {

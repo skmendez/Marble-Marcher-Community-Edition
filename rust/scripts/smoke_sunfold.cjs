@@ -15,6 +15,38 @@ function countDraws() {
     window.draws++
     return submit.call(this, buffers)
   }
+
+  // Software presentation gives us both frames at the very same pose.
+  // Compare average brightness in small patches so extra fine detail
+  // in the second frame doesn't count as a change of illumination.
+  window.lights = []
+  const put = CanvasRenderingContext2D.prototype.putImageData
+  CanvasRenderingContext2D.prototype.putImageData = function(image, ...args) {
+    put.call(this, image, ...args)
+    if (this.canvas.id !== 'world' || window.lights.length >= 2) return
+    const {width:w, height:h} = this.canvas
+    const sum = new Float64Array(12*24), count = new Uint32Array(sum.length)
+    const pixels = image.data
+    for (let y=0;y<h;y++) {
+      const row = 12*Math.floor((y+.5)*24/h)
+      for (let x=0;x<w;x++) {
+        const k = row+Math.floor((x+.5)*12/w)
+        const p = (y*image.width+x)*4 // readback rows include alignment padding
+        sum[k] += .2126*pixels[p]+.7152*pixels[p+1]+.0722*pixels[p+2]
+        count[k]++
+      }
+    }
+    window.lights.push(Array.from(sum,(v,i)=>v/count[i]))
+  }
+}
+
+async function checkLighting(page, scene) {
+  const [motion, still] = await page.evaluate(()=>window.lights)
+  assert.ok(motion && still, 'missing motion or still image')
+  const delta = motion.map((v,i)=>Math.abs(v-still[i]))
+  const mean = delta.reduce((a,b)=>a+b)/delta.length
+  console.log(scene, 'mean patch brightness change', mean.toFixed(2), '/ 255')
+  assert.ok(mean < 2, scene+' lighting changed when motion stopped')
 }
 
 async function main() {
@@ -67,6 +99,8 @@ async function main() {
       return w>320 && pixels.at(-1)===255 && new Set(pixels).size>100
     })
     assert.ok(filled, 'empty WebGPU frame')
+    const software = await control('world').evaluate(c=>!!c.getContext('2d'))
+    if (software) await checkLighting(page, 'Bloom Sea')
     console.log('Motion and refined view submitted, idle draws 0')
     if (process.argv[3]) await page.screenshot({path:process.argv[3]})
     await tap('audio')
@@ -134,6 +168,21 @@ async function main() {
     await page.waitForSelector('#hud')
     await tap('pinView')
     assert.deepEqual((await memory()).pins[0].view,saved)
+    if (software) {
+      await page.goto(origin+'/?lighting#view=-10.26,4.84,-7.6,0.36,-0.9,-1.6,1,0,0,0,0,-1.86')
+      await page.waitForFunction(()=>window.lights.length===2)
+      assert.equal(await pressed('phase'),'true')
+      await checkLighting(page, 'Phase')
+
+      // One drag event gives a new pose and the same pose again at rest.
+      await page.mouse.move(170,380)
+      await page.mouse.down()
+      await page.evaluate(()=>{ window.lights = [] })
+      await page.mouse.move(203,365)
+      await page.mouse.up()
+      await page.waitForFunction(()=>window.lights.length===2)
+      await checkLighting(page, 'Phase after rotation')
+    }
     assert.deepEqual(errors,[])
     console.log('Touch and keyboard flight, voice, persistence and shared URL verified')
   } finally { await browser.close() }

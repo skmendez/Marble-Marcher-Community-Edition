@@ -7,8 +7,8 @@ struct Body {
 struct Field {
     eye:vec4f,       // xyz, focal length
     right:vec4f,     // xyz, aspect
-    up:vec4f,        // xyz, pixel angle
-    forward:vec4f,   // xyz, still-frame quality
+    up:vec4f,        // xyz, reference pixel angle
+    forward:vec4f,   // xyz, current pixel angle for material filtering
     pearl:vec4f,     // xyz, visible radius
     light:vec4f,     // sun angle, wave, phase, voices
     touch:vec4f,     // last picked point and remaining resonance
@@ -51,6 +51,13 @@ fn dust(q:vec3f)->f32{
     let a=q.xy+vec2f(37.,17.)*p;
     return mix(noise(a),noise(a+vec2f(37.,17.)),z*z*(3.-2.*z))-.5;
 }
+// A narrow stripe covers part of a coarse pixel. Replace just the
+// unresolved portion by its average coverage instead of losing its light.
+fn stripe(value:f32,mean:f32,limits:vec2f,h:f32,footprint:f32)->f32{
+    let coverage=1.-smoothstep(limits.x,limits.y,h);
+    let resolved=1.-smoothstep(limits.x,limits.y,footprint);
+    return mean*coverage+(value-mean)*resolved;
+}
 // Skylight and aerial perspective share a horizon. A broad source
 // warms the air toward the light even when the surface is in shadow.
 fn sky(rd:vec3f,sun:vec3f)->vec3f{
@@ -85,8 +92,7 @@ fn visibility(p:vec3f,n:vec3f,light:vec3f,h:f32)->f32{
     var t=h*3.;
     var v=1.;
     let start=p+n*h*2.;
-    let steps=select(7,18,f.forward.w>.5);
-    for(var i=0;i<steps;i++){
+    for(var i=0;i<18;i++){
         let d=map(start+light*t);
         v=min(v,10.*d/t);
         t+=max(d,h);
@@ -111,14 +117,16 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
     var base=mix(moss[k],stone[k],.105+.73*mineral+.125*abs(n.y))*(.92+.12*grain);
     // Deposit a few thin strata along the folded shape. Attenuate each
     // octave before it becomes smaller than the ray footprint.
+    let footprint=max(h,t*f.forward.w*.77);
     var speck=0.;
     var sand=0.;
-    if h<.0012 {speck=dust(p*432.)*(1.-smoothstep(.00035,.0012,h));}
-    if h<.00034 {sand=dust(p*1480.)*(1.-smoothstep(.00009,.00034,h));}
+    if footprint<.0012 {speck=dust(p*432.)*(1.-smoothstep(.00035,.0012,footprint));}
+    if footprint<.00034 {sand=dust(p*1480.)*(1.-smoothstep(.00009,.00034,footprint));}
     let tooth=speck+.67*sand;
     let layer=vec3f(1.04,1.3,1.6)*pigment+p*vec3f(.37,2.1,.4)+.17*grain;
     let thread=.5+.5*cos(layer.y*34.+1.8*sin(layer.x*5.)+.72*tooth);
-    let ribbon=pow(thread,7.)*(1.-smoothstep(.0004,.0032,h));
+    // Mean of ((1 + cos(x))/2)^n is binomial(2n,n) / 4^n.
+    let ribbon=stripe(pow(thread,7.),.20947,vec2f(.0004,.0032),h,footprint);
     let shell=smoothstep(.03,.34,vein)*(1.-smoothstep(.5,.91,vein));
     // On Bloom, the lower terraces collect verdigris. Fine streaks of
     // opal follow the tide line, with the peaks left in the sun.
@@ -127,7 +135,8 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32)->vec3f{
         let water=1.-smoothstep(-.14,.20,pool);
         let tide=pool*143.+2.*grain+.51*tooth+.82*dust(p*95.);
         let ridge=.5+.5*cos(tide+.46*sin(tide*2.7));
-        let seam=pow(ridge,6.)*(1.-smoothstep(.0,.3,abs(pool)))*(1.-smoothstep(.001,.004,h));
+        let seam=stripe(pow(ridge,6.),.22559,vec2f(.001,.004),h,footprint)
+                 *(1.-smoothstep(.0,.3,abs(pool)));
         let coral=mix(vec3f(.125,.042,.022),vec3f(.93,.52,.245),mineral);
         let teal=mix(vec3f(.009,.039,.061),vec3f(.063,.275,.232),mineral);
         base=mix(coral,teal,water);
@@ -213,7 +222,7 @@ fn reflection(origin:vec3f, rd:vec3f, sun:vec3f)->vec3f{
         if length(local)>body.w+1. {continue;}
         params=f.worlds[i].slots;
         let stop=min(2.,f.pearl.w*68.);
-        let hit=march_scene(local,rd,0.,.012,stop,select(12,26,f.forward.w>.5));
+        let hit=march_scene(local,rd,0.,.012,stop,26);
         if hit.hit {
             let at=local+rd*hit.t;
             let n=normal(at,max(f.pearl.w*.075,hit.t*.034));
@@ -259,8 +268,7 @@ fn film(c:vec3f)->vec3f{
     let ro=f.eye.xyz;
     let rd=normalize(f.forward.xyz*f.eye.w+f.right.xyz*(uv.x*f.right.w)+f.up.xyz*uv.y);
     let sun=normalize(vec3f(sin(f.light.x),.6+.34*sin(f.light.x),-cos(f.light.x)));
-    let full=f.forward.w>.5;
-    let angle=f.up.w*select(.98,.56,full);
+    let angle=f.up.w*.56;
     var nearest=MAX_DIST;
     var selected=N;
     var steps=0.;
@@ -276,7 +284,7 @@ fn film(c:vec3f)->vec3f{
         let end=min(nearest,range.y);
         if range.x>=end {continue;}
         params=f.worlds[i].slots;
-        let hit=march_scene(ro-body.xyz,rd,range.x,angle,end,select(76,156,full));
+        let hit=march_scene(ro-body.xyz,rd,range.x,angle,end,156);
         if hit.hit && hit.t<nearest {
             nearest=hit.t;
             selected=i;

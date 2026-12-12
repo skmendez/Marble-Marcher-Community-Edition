@@ -460,16 +460,18 @@ function adapt(ms) {
 }
 function render(detail) {
   const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1
-  const maxPixels = detail ? (target === canvas ? 2150000 : 560000) : budget
-  const ratio = Math.min(4096/Math.max(w,h), Math.sqrt(maxPixels/(w*h)),
-                         detail ? Math.max(devicePixelRatio,1.3) : devicePixelRatio)
+  // Keep the lens and light probes fixed as we vary the number of rays.
+  const maxPixels = target === canvas ? 2150000 : 560000
+  const full = Math.min(4096/Math.max(w,h), Math.sqrt(maxPixels/(w*h)),
+                        Math.max(devicePixelRatio,1.3))
+  const ratio = detail ? full : Math.min(full, Math.sqrt(budget/(w*h)), devicePixelRatio)
   const width = Math.max(1, Math.round(w * ratio)), height = Math.max(1, Math.round(h * ratio))
   if (width !== target.width || height !== target.height) {
     target.width = width
     target.height = height
     gpu.resize(width,height)
   }
-  return gpu.draw(me,detail,quiet,sun,pulse,resonance)
+  return gpu.draw(me,w/h,Math.max(1,Math.round(h*full)),quiet,sun,pulse,resonance)
 }
 function frame(now) {
   scheduled = false

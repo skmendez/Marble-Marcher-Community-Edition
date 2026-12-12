@@ -80,9 +80,9 @@ in the revised light before publishing new photographs.
 
 ### Cost of a view
 
-The release WASM is 224,099 bytes. Each frame draws one triangle. A ray
-entering an island's bounding sphere can spend up to 76 distance steps in
-motion or 156 at rest. Shadow rays get 7 or 18 steps. Flight is integrated
+The release WASM is 224,601 bytes. Each frame draws one triangle. A ray
+entering an island's bounding sphere can spend up to 156 distance steps.
+Shadows get 18 steps and reflections get 26. Flight is integrated
 at 120 Hz independently of rendering. On hardware the motion budget adapts
 between 85,000 and 810,000 pixels. A slow batch of three intervals averaging
 over 50 ms can halve the budget. After 220 ms of stillness the renderer
@@ -95,14 +95,15 @@ CPU cores. The measurements exclude image readback and presentation.
 
 | Frame | Pixels | Median |
 | --- | --- | --- |
-| Still | 390 × 844 | 591 ms |
-| Motion | 390 × 844 | 489 ms |
+| Still | 390 × 844 | 471 ms |
+| Motion | 390 × 844 | 490 ms |
 | Motion at the low end of the hardware budget | 198 × 428 | 130 ms |
-| Refined portrait | 507 × 1097 | 1027 ms |
+| Refined portrait | 507 × 1097 | 814 ms |
 
-These are slower than the previous atlas on this software adapter. Both
-the arrival viewpoint and the cost per fold changed. The previous revision
-took 76 ms at 198 × 428 and 559 ms for a refined portrait.
+Keeping the same lighting during movement costs about 24% more per
+motion frame at fixed resolution on this software adapter. In the same
+session, the previous build took 394 ms at 390 × 844 in motion and
+105 ms at 198 × 428. Its refined portrait took 849 ms.
 
 The host's software adapter renders WebGPU textures but Chromium fails
 to allocate its shared display image. Software adapters therefore use a
@@ -162,3 +163,19 @@ At a cut, the buried distance field leaves a negative impression in the
 wall. The chamber, tunnel and both movable and fixed openings use that
 same relief. The marble reflects nearby ridges and casts a shadow across
 them. Its apparent diameter grows with size, even as the camera backs away.
+
+### Lighting in motion
+
+* [x] Keep the projection, hit precision and lighting probes stable when the
+  render budget changes. Keep the fine grain filtered at the sample spacing.
+* [x] Compare the same camera rays in flight and at rest across the four
+  islands and inside Phase. Check the transition in the live browser.
+
+The renderer now uses the display aspect and the settled pixel size for
+ray hits, normals, occlusion and shadows. Thin mineral bands keep their
+average brightness when a motion pixel covers several stripes.
+
+The browser test divides a portrait into 12 × 24 patches and measures the
+mean absolute change in patch brightness on a 0–255 scale. At the same
+pose, Bloom Sea fell from 6.25 to 0.33 and Phase from 16.25 to 0.33.
+After a camera drag inside Phase the change was 0.34.
