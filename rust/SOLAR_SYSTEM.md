@@ -23,12 +23,26 @@
 
 ## Phone performance
 
-* [ ] Separate active play, full-resolution stills and intentional pauses.
+* [x] Separate active play, full-resolution stills and intentional pauses.
   Check submission cadence, stalls, CPU time, queue delay and pixel budget.
-* [ ] Keep bounded summaries on latch, with a browser switch to stop
+* [x] Keep bounded summaries on latch, with a browser switch to stop
   sharing. Group by build and broad scene for repeatable comparisons.
-* [ ] Exercise the production path with isolated browser test data.
-* [ ] Compare real phone runs across scenes before tuning the renderer.
+* [x] Exercise the production path with isolated browser test data.
+* [x] Compare real phone performance across scenes before tuning the renderer.
+* [ ] Check the revised motion controller against another phone flight.
+
+The first phone flight showed steadier pacing in open space than near
+the folds. In some intervals the render size repeatedly climbed and fell.
+The [motion controller](sunfold/site/performance.js) now changes the pixel
+budget in steps. It waits for sustained headroom before raising resolution.
+After a drop, it waits longer before another increase. Three consecutive
+frames over 50 ms can still trigger a quick reduction. A steady 30 Hz
+cadence alone no longer pushes the budget all the way to its minimum.
+Still frames use the original resolution and lighting.
+
+Use the [local timing report](README.md#phone-performance) to compare
+the same scenes on the next build. Check the slowest intervals and resize
+counts alongside the average frame rate and rendered pixel count.
 
 ## The first flight
 

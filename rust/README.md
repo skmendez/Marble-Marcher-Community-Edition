@@ -40,6 +40,48 @@ the bottom of the map holds local pins and their share links.
 
 ![One of the open passages in the sun](sunfold/media/stellar.png)
 
+## Phone performance
+
+The private HTTPS preview shares performance summaries automatically on
+mobile browsers. Tap **Compass rose → ? → Share performance data** to
+turn sharing off. This setting stays in the browser. The same switch is in
+the survey controls. The recorder is disabled on other origins.
+
+Each page load gets a fresh random ID. The preview records the build digest,
+server receipt time, startup status, approximate display pixel count, WebGPU
+or software rendering, and summaries by scene and activity. It sends a batch
+about every six seconds during play and flushes on hide. The reports exclude
+touch coordinates, poses, pins, URLs, network addresses and device IDs.
+The preview stores them outside the site in
+`~/scratch/marble-marcher/telemetry/` for seven UTC days, capped at 4 MiB
+per day for phones and separately for tests. There is no web report viewer.
+
+From `rust/` on latch, inspect recent sessions or break down the latest run.
+
+```sh
+python3 -B scripts/sunfold_metrics.py
+python3 -B scripts/sunfold_metrics.py --limit 1 --timeline
+```
+
+FPS measures successful motion submissions. It can differ from the display
+rate. The p50 and p95 columns give upper bounds from timing bins in milliseconds.
+`>50` counts the share of intervals over 50 ms. Pauses and full-resolution
+detail frames are excluded from cadence. Update and draw show mean CPU time
+before and during frame submission. Where available, queue measures the
+delay until outstanding GPU work finishes and the browser runs the callback.
+This includes queued work and scheduling. A dash means no sample. The final
+columns show mean and range in thousands of rendered pixels and resize count.
+
+To check the collector and controller, run the following commands. The browser
+check uses the Chromium setup described under [Build the game](#build-the-game).
+
+```sh
+python3 -B scripts/test_sunfold_metrics.py
+node scripts/test_motion.mjs
+LIVE=1 node scripts/smoke_performance.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
+python3 -B scripts/sunfold_metrics.py --test
+```
+
 ## Survey atlas
 
 The [earlier atlas](SUNFOLD.md) remains available from the controls panel

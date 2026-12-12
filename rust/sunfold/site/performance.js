@@ -150,3 +150,61 @@ export function performanceLog(build) {
   }
   return {renderer,frame,pause,flush,skip:()=>{if(enabled)skipped++},time:()=>enabled?performance.now():0}
 }
+
+// Motion only. The controller runs locally even when sharing is off.
+// Keep a single slow frame from causing a resize, then another slow frame.
+// A stable run earns a higher tier. Repeated misses drop a tier faster.
+export function motionBudget(){
+  const levels=[85,110,145,190,250,330,410,510,640,810]
+  let tier=5, ignore=1, clean=0, hold=0, severe=0
+  let count=0, sum=0, late=0, stalls=0, at30=0
+  function clear(){
+    count=sum=late=stalls=at30=0
+  }
+  return (interval,paused)=>{
+    if(paused || interval<=0){
+      clear()
+      clean=severe=0
+      ignore=1
+    }else if(ignore)ignore--
+    else{
+      const dt=Math.min(interval,90)
+      count++
+      sum+=dt
+      if(dt>25)late++
+      if(dt>42)stalls++
+      severe=dt>50?severe+1:0
+      if(dt>=30 && dt<=36)at30++
+      const mean=sum/count
+      let step=0
+      if(severe>=3)step=-3
+      else if(count===12 && mean>27 && late>=6)step=-1
+      else if(count===24){
+        if(mean>20.5 || stalls>=2 || (late>=5 && mean>17.8))step=-1
+        else{
+          if(hold)hold--
+          if(mean<17.8 && late<=1 && stalls===0)clean++
+          else clean=0
+          if(!hold && (clean>=2 || (clean===1 && mean<13)))step=1
+        }
+        if(!step)clear()
+      }
+      if(step){
+        // Keep moderate jitter and a fixed 30 Hz browser cadence from
+        // driving the resolution to the minimum. Sustained heavier
+        // loads can still use the tiers below the starting resolution.
+        const mild=mean<23 && !stalls
+        const floor=step===-1 && (mild || at30>=count*.83) ? Math.min(tier,5) : 0
+        const next=Math.max(floor,Math.min(levels.length-1,tier+step))
+        if(next!==tier){
+          ignore=2
+          hold=step<0?3:0
+          tier=next
+        }
+        clean=severe=0
+        clear()
+      }
+    }
+    return levels[tier]*1000
+  }
+}

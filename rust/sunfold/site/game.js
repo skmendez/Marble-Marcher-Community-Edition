@@ -1,6 +1,6 @@
 import init, {Explorer, Flight, create_renderer} from './sunfold.js'
 import {Choir} from './sound.js'
-import {performanceLog} from './performance.js'
+import {performanceLog,motionBudget} from './performance.js'
 
 const $ = id => document.getElementById(id)
 const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']
@@ -18,7 +18,8 @@ const savedKey = 'sunfold.atlas1'
 let me, gpu, sun = homeSun, memory = {pins:[], voices:0}
 let panel, quiet = false, seek = null, breath = null, pulse = 0, resonance = 0
 let notice, dirty = true, settled = false, lastChange = 0, lastFrame = 0
-let budget = 330000, samples = 0, elapsed = 0, scheduled = false
+const motionPixels = motionBudget()
+let budget = 330000, scheduled = false
 
 function warn(message) {
   clearTimeout(notice)
@@ -439,27 +440,8 @@ function sculpt(dt) {
     dirty = true
   }
 }
-// During sustained motion, adjust the pixel budget from batches of frame
-// intervals. Exclude the first frame after a resize or a full-quality still.
 function adapt(ms) {
-  if (settled) {
-    samples = elapsed = 0
-    return
-  }
-  samples++
-  // Count slow GPUs too. Cap the influence of a single browser stall,
-  // but react promptly to sustained frames slower than 20 Hz.
-  if (samples > 1) elapsed += Math.min(ms, 90)
-  if (samples === 4 && elapsed > 150) {
-    budget = Math.max(85000, Math.round(budget * .5))
-    samples = elapsed = 0
-    return
-  }
-  if (samples < 10) return
-  const avg = elapsed / (samples-1)
-  samples = elapsed = 0
-  if (avg > 26) budget = Math.max(85000, Math.round(budget * .70))
-  if (avg < 18.5) budget = Math.min(810000, Math.round(budget * 1.18))
+  budget = motionPixels(ms,settled)
 }
 function viewport(detail) {
   const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1
