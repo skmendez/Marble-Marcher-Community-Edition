@@ -11,7 +11,7 @@ struct Field {
     forward:vec4f,   // xyz, current pixel angle for material filtering
     pearl:vec4f,     // xyz, visible radius
     light:vec4f,     // survey sun angle or flight eclipse mask, wave, phase, voices
-    touch:vec4f,     // survey pick and resonance, or flight contact normal
+    touch:vec4f,     // survey pick and resonance, or flight contact normal and time
     worlds:array<Body,N>,
     star:vec4f,      // camera relative position and radius, zero in survey
     rotation:vec4f,  // inverse hull orientation
@@ -504,9 +504,11 @@ fn illuminate(rd:vec3f,uv:vec2f,pixel:vec2f,hullLight:f32,hit:Hit)->Painted {
         if PAINT_HULL {result=hull(rd,n,sun,hullLight);}
         if !flight {result=ball(rd,n,sun);}
     }
+    var gas=vec4f(0.,0.,0.,1.);
     if flight {
         let stellar=stellar_ray(rd,nearest);
-        if stellar.w<nearest {result=stellar.xyz;nearest=stellar.w;selected=N+2u;}
+        if stellar.depth<nearest {result=stellar.light;nearest=stellar.depth;selected=N+2u;}
+        else {gas=vec4f(stellar.light,stellar.transmission);}
     }
     if selected<N {
         if flight {sun=normalize(f.star.xyz-rd*nearest+1e-8);}
@@ -527,7 +529,7 @@ fn illuminate(rd:vec3f,uv:vec2f,pixel:vec2f,hullLight:f32,hit:Hit)->Painted {
         result+=vec3f(.93,.85,.67)*(1.-smoothstep(.072,.083,d));
         result+=color*f.light.y*exp(-abs(d-.18-(1.-f.light.y)*.65)*86.);
     }
-    if flight {result=atmosphere(rd,nearest,result+corona(rd,nearest));}
+    if flight {result=atmosphere(rd,nearest,result*gas.w+gas.xyz+corona(rd,nearest));}
     let colour=film(result*(1.-.042*dot(uv,uv)))+(hash(pixel)-.5)*.009;
     return Painted(colour,nearest,selected);
 }

@@ -21,6 +21,8 @@ FILES = {"index.html", "sun.svg", "style.css", "game.js", "sound.js", "performan
          "perf.html", "perf.css", "perf.js", "renderer.js", "routes.js",
          "sunfold.js", "sunfold_bg.wasm", "choir.jpg", "bloom.jpg",
          "glacier.jpg", "amber.jpg", "studies.mp4"}
+if GALLERY:
+    FILES.update(("solar-routes.jpg", "solar-transit.mp4"))
 FILES.update("perf-" + name + ".webp" for name in
              ("cover", "ridge", "orbit", "cruise", "choir", "amber", "sun"))
 
@@ -82,13 +84,13 @@ class Preview(SimpleHTTPRequestHandler):
             self.send_error(404)
             return
         # Phone video players probe a small byte range before playback.
-        if path == "/studies.mp4":
-            self.video()
+        if path in ("/studies.mp4", "/solar-transit.mp4"):
+            self.video(path[1:])
             return
         return super().send_head()
 
-    def video(self):
-        clip = Path(self.directory, "studies.mp4")
+    def video(self, name):
+        clip = Path(self.directory, name)
         size = clip.stat().st_size
         start, end = 0, size - 1
         span = re.fullmatch(r"bytes=([0-9]{1,16})-([0-9]{0,16})", self.headers.get("Range", ""))

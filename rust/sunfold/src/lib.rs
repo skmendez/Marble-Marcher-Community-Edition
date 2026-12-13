@@ -8,6 +8,7 @@ mod shader;
 #[cfg(target_arch = "wasm32")]
 mod software;
 mod space;
+mod stellar;
 mod system;
 pub use flight::Flight;
 

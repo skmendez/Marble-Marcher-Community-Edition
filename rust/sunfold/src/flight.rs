@@ -20,6 +20,7 @@ const SLEW: f32 = 1.45;
 enum Mode {
     Assist,
     Coast,
+    Transit,
     Insert,
     Transfer,
     Align,
@@ -185,6 +186,78 @@ impl Flight {
         self.overview = !self.park;
         self.zoom = 0.;
     }
+    pub fn sun_name(&self, index: usize) -> String {
+        [
+            "Sun",
+            "Dawn Rim",
+            "Skylight",
+            "Halo Rail",
+            "Arcades",
+            "Inner Sea",
+            "Rose Heart",
+            "Transit",
+        ]
+        .get(index)
+        .unwrap_or(&"Sun")
+        .to_string()
+    }
+    pub fn sun_overview(&self) -> bool {
+        self.gallery == Gallery::Off && self.overview
+    }
+    /// Leave the orbit viewer over the exact point beneath the reticle.
+    pub fn drop_in(&mut self) {
+        if self.sun_overview() {
+            let ray = (self.attitude * Vec3::Z).as_dvec3().normalize();
+            self.start_at(SUN, ray * 6.32, false);
+            self.v = -ray * 0.18;
+        }
+    }
+    pub fn visit_sun(&mut self, index: usize) {
+        if self.gallery != Gallery::Off || index >= 8 {
+            return;
+        }
+        self.time = 0.;
+        self.bodies = system(0.);
+        self.zoom = 0.;
+        let ray = dvec3(0.39, 0.26, 1.).normalize();
+        let rim = dvec3(1., 0.232, 0.121).normalize();
+        // Hover starts are in free space. For the rolling starts trace
+        // the actual inflated CSG, including the rail's curved crown.
+        let (mut q, mut forward, mut up) = match index {
+            1 => (rim * 6.2, -dvec3(0., 0.232, 0.121), rim),
+            2 => (dvec3(0.52, 0.31, 7.26), dvec3(-0.15, -0.09, -1.), DVec3::Y),
+            3 => (dvec3(4.97, 0.91924, 0.91924), dvec3(0., -1., 1.), DVec3::X),
+            4 => (dvec3(4.35, 1.6, 1.37), dvec3(-0.26, 0.15, -1.), DVec3::X),
+            5 => (
+                dvec3(1., 0.39, 0.14).normalize() * 3.84,
+                -DVec3::Y,
+                dvec3(1., 0.39, 0.14).normalize(),
+            ),
+            6 => (dvec3(0., 0., 0.21), DVec3::ONE, DVec3::Y),
+            7 => (DVec3::Z * 7.42, DVec3::NEG_Z, DVec3::Y),
+            _ => (ray * 13.5, -ray, DVec3::Y),
+        };
+        let mut parked = false;
+        if matches!(index, 1 | 3 | 5) {
+            for _ in 0..96 {
+                let step = self.field(SUN, q) - HULL;
+                if step < SKIN * 1.6 {
+                    up = self.outward(SUN, q);
+                    forward = tangent(up, forward) - up * if index == 1 { 0.65 } else { 0.26 };
+                    parked = true;
+                    break;
+                }
+                q -= up * step;
+            }
+        }
+        self.attitude = camera_rotation(forward.as_vec3(), up.as_vec3());
+        self.start_at(SUN, q, parked);
+        self.overview = index == 0;
+        if index == 7 {
+            self.mode = Mode::Transit;
+            self.v = DVec3::NEG_Z * 0.96;
+        }
+    }
     pub fn home(&mut self) {
         if self.gallery != Gallery::Off {
             return self.visit(
@@ -256,6 +329,7 @@ impl Flight {
         match self.mode {
             Mode::Assist => "Assist",
             Mode::Coast => "Coast",
+            Mode::Transit => "Transit",
             Mode::Insert => "Orbit burn",
             Mode::Transfer => "Transfer",
             Mode::Align | Mode::Descend if self.target == SUN => "Ingress",
@@ -309,6 +383,12 @@ impl Flight {
             self.attitude = camera_rotation(dir, self.attitude * Vec3::Y);
         }
     }
+    pub fn zoom_sun(&mut self, fraction: f64) {
+        if self.sun_overview() && fraction.is_finite() {
+            self.zoom = fraction.clamp(0., 1.);
+            self.look(0., 0., 0.);
+        }
+    }
     pub fn zoom_relief(&mut self, fraction: f64) {
         if !self.overview || self.gallery != Gallery::Relief || !fraction.is_finite() {
             return;
@@ -320,14 +400,20 @@ impl Flight {
         let rot = Vec3::new(dy, -dx, -twist);
         if rot.is_finite() {
             if self.overview {
-                let i = self.nearest();
-                let wide = self.gallery.pose(i).1;
-                let scale = 0.005_f64.powf(self.zoom);
+                let (i, wide, scale) = if self.sun_overview() {
+                    (SUN, 13.5, 0.10_f64.powf(self.zoom))
+                } else {
+                    let i = self.nearest();
+                    (i, self.gallery.pose(i).1, 0.005_f64.powf(self.zoom))
+                };
                 let turn = rot * Vec3::new(scale as f32, scale as f32, 1.);
                 self.attitude = (self.attitude * Quat::from_scaled_axis(turn)).normalize();
                 let ray = (self.attitude * Vec3::Z).as_dvec3().normalize();
                 let mut radius = wide;
-                if self.zoom > 0. {
+                if i == SUN {
+                    // Hold a constant altitude even across an open well.
+                    radius = 6.04 + (wide - 6.04) * (scale - 0.1) / 0.9;
+                } else if self.zoom > 0. {
                     if let Some(r) = self.landing_radius(i, ray) {
                         radius = r + (wide - r) * scale;
                     }
@@ -642,6 +728,9 @@ impl Flight {
     }
     fn take_control(&mut self) {
         self.overview = false;
+        if self.mode == Mode::Transit {
+            self.manual(true);
+        }
         if !matches!(self.mode, Mode::Assist | Mode::Coast) {
             self.manual(false);
         }
@@ -887,6 +976,18 @@ impl Flight {
                     let a = (next[self.target].v - self.bodies[self.target].v) / dt;
                     self.guidance(i) + a - g
                 }
+                Mode::Transit => {
+                    // Constant speed through the core, then brake outside
+                    // the far lip. Input can interrupt guidance at any time.
+                    if self.p.z < -5.66 {
+                        if self.v.z >= -0.01 {
+                            self.manual(true);
+                        }
+                        -g + (-self.v * 3.).clamp_length_max(0.39)
+                    } else {
+                        -g + (DVec3::NEG_Z * 0.96 - self.v) * 3.
+                    }
+                }
                 Mode::Assist if !self.contact => {
                     // Only damp relative to a nearby planet. In deep space
                     // the pilot can coast with no automatic change of frame.
@@ -919,6 +1020,16 @@ impl Flight {
             let mid = self.v + g * dt * 0.5 + force * dt + dv;
             let p = self.p + mid * dt;
             let v = mid + gravity(p, &next) * dt * 0.5;
+            if self.mode == Mode::Transit {
+                // Add a half-turn over the central crossing. A drag
+                // still changes the pilot's view throughout the turn.
+                let yaw = |z: f64| {
+                    let t = ((2.85 - z) / 5.7).clamp(0., 1.);
+                    (std::f64::consts::PI * t * t * (3. - 2. * t)) as f32
+                };
+                self.attitude =
+                    (Quat::from_rotation_y(yaw(p.z) - yaw(self.p.z)) * self.attitude).normalize();
+            }
             let grounded = self.contact;
             self.contact = false;
             if self.p.distance(current.p) > RADIUS[i] + HULL + mid.length() * dt + 0.02 {
@@ -933,6 +1044,7 @@ impl Flight {
             let support = if matches!(
                 self.mode,
                 Mode::Assist
+                    | Mode::Transit
                     | Mode::Match
                     | Mode::Transfer
                     | Mode::Descend
@@ -1021,6 +1133,60 @@ mod tests {
         for _ in 0..n {
             s.tick(DVec3::ZERO, false);
         }
+    }
+    #[test]
+    fn solar_routes_are_clear_and_rollable() {
+        let mut f = Flight::new();
+        for index in 0..8 {
+            f.visit_sun(index);
+            let name = f.sun_name(index);
+            assert!(f.gap(f.p, &f.bodies) >= -SKIN, "{name}");
+            let roll = matches!(index, 1 | 3 | 5);
+            assert_eq!(f.parked(), roll);
+            if !roll {
+                continue;
+            }
+            assert!(f.eye(false).distance(f.p) > HULL * 10., "{name}");
+            let start = f.p;
+            let mut ticks = 0;
+            for _ in 0..120 {
+                f.advance(STEP, 0., 0., 1., false);
+                ticks += usize::from(f.contact);
+                assert!(f.gap(f.p, &f.bodies) >= -SKIN, "{name}");
+            }
+            let travel = f.p.distance(start) / HULL;
+            println!("{name}: {ticks} ticks, {travel:.2} radii");
+            assert!(ticks >= 60 && travel > 4., "{name}");
+            f.visit_sun(index);
+            f.advance(0.15, 0., 1., 0., true);
+            assert!(!f.parked() && f.clearance() > 0.001, "{name}");
+        }
+        f.visit_sun(0);
+        for i in 0..100 {
+            f.zoom_sun(i as f64 / 99.);
+            f.look(0.4, -0.2, 0.);
+            assert!(f.sun_overview() && f.clearance() > 0.);
+            assert!(f.p.normalize().dot((f.attitude * Vec3::Z).as_dvec3()) > 0.99999);
+        }
+        let ray = f.p.normalize();
+        f.drop_in();
+        assert!(!f.overview && f.assisted() && f.clearance() > 0.29);
+        assert!(f.p.normalize().dot(ray) > 0.99999 && f.v.dot(ray) < 0.);
+    }
+    #[test]
+    fn solar_transit_turns_brakes_and_releases() {
+        let mut f = Flight::new();
+        f.visit_sun(7);
+        for _ in 0..2400 {
+            run(&mut f, 1);
+            assert!(f.clearance() > 0.1);
+        }
+        assert!(f.p.z < -6.3 && f.p.z > -7.5 && f.awake & 16 != 0);
+        assert!(f.assisted() && f.speed(SUN) < 0.01);
+        assert!((f.attitude * Vec3::NEG_Z).z > 0.999);
+        f.visit_sun(7);
+        f.advance(0.1, 1., 0., 0., false);
+        assert!(f.assisted() && f.v.x > 0.);
     }
     #[test]
     fn voyage_land_roll_and_lift() {

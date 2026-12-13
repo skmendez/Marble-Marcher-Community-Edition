@@ -111,71 +111,118 @@ fn atmosphere(d:vec3f,t:f32,incoming:vec3f)->vec3f{
     return c;
 }
 
-fn plasma(q:vec3f)->f32{
-    let drift=dust(q*2.7)+.42*dust(q*8.);
-    let p=q*14.+drift*2.;
-    return .55*drift+.4*dust(p)+.22*dust(p*2.7)+.085*dust(p*7.1);
+// Move filaments through a stationary, solid landscape. The visible
+// spectrum changes with heat, while even the coldest rock emits light.
+fn convection(q:vec3f, pixel:f32)->f32{
+    let phase=f.touch.w*.18;
+    let curl=vec3f(dust(q*1.7),dust(q.yzx*1.9+7.),dust(q.zxy*1.6-8.));
+    let p=q*5.+curl*2.7+.23*sin(phase+q.zxy*2.);
+    let bend=dot(sin(p),cos(p.yzx));
+    var heat=.5+.24*bend+.36*dust(p*1.6);
+    let wave=p*2.5+bend*1.3;
+    heat+=.3*exp(-abs(dot(sin(wave),cos(wave.zxy)))*5.);
+    if pixel<.05 {
+        heat+=.32*dust(wave*1.7)*(1.-smoothstep(.012,.05,pixel));
+    }
+    if pixel<.012 {
+        let fine=wave*7.+curl*11.;
+        let cracks=abs(dot(sin(fine),cos(fine.yzx)));
+        heat+=(.28*dust(fine)+.35*exp(-cracks*6.)-.07)*(1.-smoothstep(.002,.012,pixel));
+    }
+    if pixel<.002 {heat+=.16*dust(q*830.)*(1.-smoothstep(.0006,.002,pixel));}
+    return clamp(heat,0.,1.);
 }
-// Outside the photosphere, the distant emitting layer hides unresolved
-// openings. The passage walls below it are the same CSG used by the ship.
-fn stellar_ray(d:vec3f,limit:f32)->vec4f{
+
+fn photosphere(q:vec3f, d:vec3f, pixel:f32)->vec3f{
+    let cell=convection(q,pixel);
+    let hot=cell*cell;
+    let rim=pow(1.-clamp(-dot(d,normalize(q)),0.,1.),3.);
+    return vec3f(2.7,.52,.06)+vec3f(4.5,2.4,.51)*hot
+        +vec3f(2.2,2.,1.4)*(hot*hot+rim*.85);
+}
+
+fn solar_wall(q:vec3f,d:vec3f,t:f32)->vec3f{
+    let e=max(.00012,t*f.up.w*.85);
+    let k=vec2f(1.,-1.);
+    let n=normalize(k.xyy*de_star(vec4f(q+k.xyy*e,1.))
+                   +k.yyx*de_star(vec4f(q+k.yyx*e,1.))
+                   +k.yxy*de_star(vec4f(q+k.yxy*e,1.))
+                   +k.xxx*de_star(vec4f(q+k.xxx*e,1.))+1e-8);
+    let r=length(q);
+    let pixel=t*f.forward.w;
+    let cell=convection(q,pixel);
+    let hot=cell*cell;
+    let rim=1.-clamp(-dot(n,d),0.,1.);
+    let outer=smoothstep(.15,.95,dot(n,q/r));
+    let deep=1.-smoothstep(2.6,4.,r);
+    let open=clamp(de_star(vec4f(q+.22*n,1.))/.22,0.,1.);
+    let facing=.5+.5*dot(n,normalize(vec3f(.38,.72,.56)));
+    let light=(.14+.86*open)*(.18+.64*facing+.94*outer);
+    // Fine seams run around the throats and arches at constant radius.
+    let bands=.5+.5*cos(r*42.+2.*cell);
+    let vein=pow(bands,18.)*(1.-smoothstep(.006,.045,pixel))*(1.-outer);
+    let ember=mix(vec3f(.73,.043,.005),vec3f(.64,.013,.046),deep);
+    let gold=mix(vec3f(2.7,.93,.125),vec3f(3.2,1.04,.55),deep);
+    let skin=smoothstep(5.68,5.91,r)*outer;
+    let rail=1.-smoothstep(.0,.09,abs(r-4.85));
+    var c=light*(ember+gold*hot)*mix(vec3f(.87,.64,.65),vec3f(1.8,1.85,1.94),skin);
+    c+=vec3f(.17,.015,.006)+rail*vec3f(.22,.045,.02);
+    c+=gold*(.45*vein+rim*rim*1.1+hot*hot*.27);
+    c+=vec3f(.22,.034,.007)*(1.-exp(-.38*t));
+    if f.pearl.w>0. {
+        let marble=length(q+f.star.xyz-f.pearl.xyz)/f.pearl.w;
+        c*=.14+.86*smoothstep(1.,2.55,marble);
+    }
+    return c;
+}
+
+// A transparent layer of incandescent gas fills distant apertures.
+// Its opacity goes to zero before entry. Only the CSG can stop a ship.
+struct SolarRay { light:vec3f, depth:f32, transmission:f32 }
+fn stellar_ray(d:vec3f,limit:f32)->SolarRay{
     let o=-f.star.xyz;
     let range=clip_body(vec3f(0.),d,f.star.xyz,f.star.w+.002);
     let stop=min(limit,range.y);
-    if range.x>=stop {return vec4f(0.,0.,0.,limit);}
+    if range.x>=stop {return SolarRay(vec3f(0.),limit,1.);}
     let distance=length(o);
-    let opacity=smoothstep(6.6,17.,distance);
+    let opacity=.068*smoothstep(6.15,12.,distance)+.932*smoothstep(13.5,20.,distance);
     var t=range.x;
     var hit=false;
-    if opacity<1. {
-        for(var j=0;j<110;j++){
+    if distance<20. {
+        for(var j=0;j<125;j++){
             let s=de_star(vec4f(o+d*t,1.));
-            if s<max(.000018,t*f.up.w*.6){hit=true;break;}
+            if s<max(.000018,t*f.up.w*.44){hit=true;break;}
             t+=s;
             if t>=stop {break;}
         }
     }
-    if !hit && opacity<=0. {return vec4f(0.,0.,0.,limit);}
     var c=vec3f(0.);
-    if hit{
-        let q=o+d*t;
-        let e=max(.0004,t*f.up.w*2.);
-        let x=vec4f(e,0.,0.,0.);
-        let at=vec4f(q,1.);
-        let n=normalize(vec3f(de_star(at+x)-de_star(at-x),
-            de_star(at+x.yxzw)-de_star(at-x.yxzw),
-            de_star(at+x.yzxw)-de_star(at-x.yzxw))+1e-8);
-        let scale=length(q);
-        let flow=plasma(q);
-        let cell=.5+.5*cos(24.*scale+flow*6.);
-        let filament=pow(cell,12.);
-        let rim=pow(1.-clamp(-dot(n,d),0.,1.),2.);
-        let dark=vec3f(.042,.003,.001);
-        let bright=vec3f(1.5,.27,.043);
-        c=mix(dark,bright,smoothstep(-.19,.37,flow+.17*n.y));
-        c+=vec3f(2.4,1.06,.27)*(.39*filament+.74*rim+.02);
-        let clearance=de_star(vec4f(q+n*.2,1.))/.2;
-        c*=(.15+.85*clamp(clearance,0.,1.))*(.45+.84*smoothstep(-.72,.8,dot(n,normalize(q+1e-6))));
-        c+=vec3f(.29,.034,.006)*(1.-exp(-.28*t));
-    }
+    if hit {c=solar_wall(o+d*t,d,t);}
     if opacity>0. {
-        let q=o+d*range.x;
-        let centre=max(0.,-dot(d,normalize(q)));
-        let grain=plasma(q);
-        let disc=vec3f(6.8,3.8,1.74)*(.48+.65*centre+grain*.47);
+        let disc=photosphere(o+d*range.x,d,range.x*f.forward.w);
+        // Misses retain the stars or planets visible through a well.
+        if !hit && distance<20. {return SolarRay(disc*opacity,limit,1.-opacity);}
         c=mix(c,disc,opacity);
-    }
-    return vec4f(c,select(range.x,t,hit));
+    }else if !hit {return SolarRay(vec3f(0.),limit,1.);}
+    return SolarRay(c,select(range.x,t,hit),0.);
 }
 fn corona(d:vec3f,limit:f32)->vec3f{
     let a=dot(d,f.star.xyz);
     if a<0. || a-f.star.w>limit {return vec3f(0.);}
-    let impact=length(f.star.xyz-a*d);
-    let r=max(impact/f.star.w-1.,0.);
-    var glow=exp(-r*14.)*.63+exp(-r*3.1)*.19+exp(-r*1.65)*.054;
+    let v=a*d-f.star.xyz;
+    let height=length(v)/f.star.w-1.;
+    let r=max(height,0.);
+    var glow=exp(-r*4.2)*.18+exp(-r*1.7)*.043;
+    if height>-.14 && r<1. {
+        let radial=normalize(v+1e-7);
+        let plume=dust(radial*8.+r*.8);
+        let sparks=dust(radial*67.+plume*5.+sin(f.touch.w*.18)*.15);
+        let fall=exp(-r*(19.+13.*plume+10.*sparks));
+        glow+=(.82+plume+.56*sparks)*fall+1.1*exp(-r*85.);
+    }
+    glow*=smoothstep(-.14,.0,height)*smoothstep(6.,12.,length(f.star.xyz));
     if GALLERY {glow*=smoothstep(0.,f.star.w,a);}
-    let stream=dust(5.*normalize(a*d-f.star.xyz+1e-6));
-    return vec3f(1.,.54,.18)*glow*(1.+.33*stream)*smoothstep(6.,13.,length(f.star.xyz));
+    return vec3f(1.,.44,.095)*glow;
 }
 
 // Analytic coverage on the spherical shell. Keep thin recesses visible

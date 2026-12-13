@@ -7,11 +7,12 @@ const $ = id => document.getElementById(id)
 const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']
 const photos = ['choir.jpg', 'bloom.jpg', 'glacier.jpg', 'amber.jpg']
 const search = new URLSearchParams(location.search)
+const solarTour = search.has('sun')
 const world = Number(search.get('voyage'))
-const voyage = search.has('voyage') ? (Number.isInteger(world) && world>=1 && world<=12 ? world : 2) : 0
+const voyage = !solarTour && search.has('voyage') ? (Number.isInteger(world) && world>=1 && world<=12 ? world : 2) : 0
 const systemIndex = Math.floor((voyage-1)/4)
-const relief = !voyage && search.has('relief')
-const planetoids = voyage>0 || relief || search.has('planetoids')
+const relief = !solarTour && !voyage && search.has('relief')
+const planetoids = voyage>0 || relief || (!solarTour && search.has('planetoids'))
 const canvas = $('world')
 const choir = new Choir()
 const perf = performanceLog('__SUNFOLD_BUILD__')

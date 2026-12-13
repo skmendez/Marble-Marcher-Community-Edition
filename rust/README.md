@@ -2,6 +2,8 @@
 
 [Play on the tailnet](https://latch.tail68850f.ts.net:8445/) · [Flight benchmark](https://latch.tail68850f.ts.net:8445/perf) · [12-second flight](sunfold/media/studies.mp4) · [Phone](sunfold/media/landing.png) · [System](sunfold/media/system.png) · [Burn](sunfold/media/burn.png) · [Design](SOLAR_SYSTEM.md)
 
+[Explore the Sun](https://latch.tail68850f.ts.net:8446/?sun) · [17-second crossing](sunfold/media/solar-transit.mp4) · [Routes, geometry and timings](SUN.md). Drag the globe and choose **Drop in** or use **Dive** for a guided flight.
+
 [Voyage · twelve playable worlds](https://latch.tail68850f.ts.net:8446/?voyage=2) · [Screenshots, math and performance](VOYAGE.md). Tap the name to choose a world, then land and hold Roll.
 
 [Explore four new planetoids](https://latch.tail68850f.ts.net:8446/) · [Screenshots, folds and timings](PLANETOIDS.md). Add `?planetoids` to any build of this branch.
@@ -44,7 +46,7 @@ gravity in charge. The arrow beside the speed shows estimated clearance in
 metres close to rock. Flight plans pause the simulation. The flight log at
 the bottom of the map holds local pins and their share links.
 
-![One of the open passages in the sun](sunfold/media/stellar.png)
+![Eight ways to explore the Sun](sunfold/media/solar-routes.jpg)
 
 ## Flight benchmark
 

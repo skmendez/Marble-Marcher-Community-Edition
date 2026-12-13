@@ -1,10 +1,8 @@
 //! Prescribed Kepler orbits. All navigation, gravity and rendering sample
 //! the same clock, including predictions made while the map is open.
 use crate::space::COUNT;
-use glam::{dvec3, DVec3, Vec3};
-use marble_csg::{
-    scenes::rotation_mat2, Axis, Fold, Mat2Value, Object, ScalarValue::Const, Vec3Value,
-};
+pub use crate::stellar::star;
+use glam::{dvec3, DVec3};
 
 pub const SUN: usize = COUNT;
 pub const BODIES: usize = COUNT + 1;
@@ -113,80 +111,6 @@ pub fn gravity(p: DVec3, b: &System) -> DVec3 {
         g += local.lerp(radial, ease((r - 3.1) / 1.8)) * (1. - ease((r - 6.0) / 4.0));
     }
     g
-}
-
-// Carve a central chamber, six open axial routes, and successively
-// smaller branching passages through a ball. A single CSG tree drives
-// collision and the generated GPU distance function.
-pub fn star() -> Object {
-    let cylinder = |r| Object::Cylinder { radius: Const(r) };
-    let sphere = |r| Object::Sphere { radius: Const(r) };
-    let mut cuts = Object::Union(Box::new(sphere(2.65)), Box::new(cylinder(0.82)));
-    let mut folds = Vec::new();
-    for level in 0..4 {
-        let half = if level == 0 { 2.35 } else { 1.25 };
-        folds.extend([
-            Fold::SmoothAbs {
-                local: Const(0.11),
-                world: Const(0.012),
-            },
-            Fold::Rotate {
-                axis: Axis::Y,
-                mat: Mat2Value::Const(rotation_mat2(if level == 0 { 0.0 } else { 0.42 })),
-            },
-            Fold::ScaleTranslate {
-                scale: Const(if level == 0 { 1. } else { 2. }),
-                shift: Vec3Value::Const(Vec3::new(-half, 0., -half)),
-            },
-        ]);
-        let veins = Object::Fractal {
-            fold: Fold::Series(folds.clone()),
-            base: Box::new(cylinder(1.04)),
-        };
-        cuts = Object::Union(Box::new(cuts), Box::new(veins));
-    }
-    // Bisect the angular sectors too. The openings overlap near the
-    // core, leaving a network of branching arches between the two skins.
-    let mut sectors = Vec::new();
-    for (j, angle) in [-0.41, 0.245, -0.202, 0.117, -0.101, 0.06]
-        .into_iter()
-        .enumerate()
-    {
-        sectors.extend([
-            Fold::SmoothAbs {
-                local: Const(0.048),
-                world: Const(0.),
-            },
-            Fold::Rotate {
-                axis: if j % 2 == 0 { Axis::Z } else { Axis::X },
-                mat: Mat2Value::Const(rotation_mat2(angle)),
-            },
-        ]);
-        if j % 2 == 1 {
-            let vents = Object::Fractal {
-                fold: Fold::Series(sectors.clone()),
-                base: Box::new(cylinder([0.75, 0.47, 0.28][j / 2])),
-            };
-            cuts = Object::Union(Box::new(cuts), Box::new(vents));
-        }
-    }
-    // Sort into the sector nearest the Y axis. Pull the largest
-    // coordinate into Y, leaving the other two for the passage field.
-    let holes = Object::Fractal {
-        fold: Fold::Series(vec![
-            Fold::Abs,
-            Fold::Menger,
-            Fold::Rotate {
-                axis: Axis::Z,
-                mat: Mat2Value::Const(rotation_mat2(std::f32::consts::FRAC_PI_2)),
-            },
-        ]),
-        base: Box::new(cuts),
-    };
-    Object::Offset {
-        base: Box::new(Object::Difference(Box::new(sphere(5.945)), Box::new(holes))),
-        offset: Const(0.055),
-    }
 }
 
 // Optical depth to the top of a unit atmosphere. Both atmosphere profiles
