@@ -415,11 +415,9 @@ impl Flight {
         // the actual inflated CSG, including the rail's curved crown.
         let (mut q, mut forward, mut up) = match index {
             1 => (rim * 6.2, -dvec3(0., 0.051, -0.069), rim),
-            2 => (
-                dvec3(0.33, 0.25, 8.29),
-                dvec3(-0.17, -0.08, -1.),
-                dvec3(0.37, 1., 0.),
-            ),
+            // Point down the throat so early thrust can wait on the
+            // closed crust without glancing off the future opening.
+            2 => (DVec3::Z * 8.29, DVec3::NEG_Z, dvec3(0.37, 1., 0.)),
             3 => (dvec3(4.97, 0.91924, 0.91924), dvec3(0., -1., 1.), DVec3::X),
             4 => (dvec3(4.35, 1.6, 1.37), dvec3(-0.26, 0.15, -1.), DVec3::X),
             5 => (
@@ -1656,6 +1654,44 @@ mod tests {
         assert!(!f.overview && f.assisted() && f.clearance() > 0.29);
         assert!(f.p.normalize().dot(ray) > 0.99999 && f.v.dot(ray) < 0.);
     }
+
+    #[test]
+    fn fly_through_the_first_warning_without_guidance() {
+        fn fly(ship: &mut Flight, delay: usize) {
+            for _ in 0..delay {
+                ship.advance(1., 0., 0., 0., false);
+            }
+            if ship.sun_overview() {
+                ship.drop_in();
+            }
+            for _ in 0..960 {
+                ship.advance(STEP, 0., 0., 1., false);
+                if ship.distance(SUN) < 5.3 {
+                    return;
+                }
+            }
+            panic!(
+                "Missed after {delay}s, seed {}, {:?}",
+                ship.star.weather().seed,
+                ship.p
+            );
+        }
+
+        for seed in 0..16u32 {
+            for delay in [4, 6, 12, 15] {
+                let mut ship = Flight::new();
+                ship.seed_sun(seed.wrapping_mul(0x9e3779b9));
+                ship.visit_sun(0);
+                fly(&mut ship, delay);
+            }
+        }
+        for delay in [0, 4, 6, 12] {
+            let mut ship = Flight::new();
+            ship.visit_sun(2);
+            fly(&mut ship, delay);
+        }
+    }
+
     #[test]
     fn solar_transit_turns_brakes_and_releases() {
         let mut f = Flight::new();
@@ -2076,7 +2112,7 @@ mod tests {
         let mut low = [f64::MAX; 2];
         let mut high = [f64::MIN; 2];
         let initial = f.star.weather();
-        for _ in 0..330 {
+        for _ in 0..396 {
             f.advance(0.1, 0., 0., 0., false);
             for (j, p) in points.iter().enumerate() {
                 let v = f.field(SUN, *p);
@@ -2101,8 +2137,8 @@ mod tests {
     #[test]
     fn solar_gates_wait_through_relocation_and_pins_keep_the_opening() {
         for (position, peak, wait) in [
-            (DVec3::Z * 5.7, 3.45, 11.),
-            (dvec3(1., 0.23, 0.23).normalize() * 3.37, 1.1, 3.3),
+            (DVec3::Z * 5.7, 5.8, 18.),
+            (dvec3(1., 0.23, 0.23).normalize() * 3.37, 6.3, 10.),
         ] {
             let mut f = Flight::new();
             f.time = peak;
@@ -2117,7 +2153,7 @@ mod tests {
             }
             let saved = f.snapshot();
             let held = f.star.weather();
-            if peak > 3. {
+            if position.length() > 5. {
                 assert_ne!(held.keys[0], f.star.at(f.time).keys[0]);
             }
             let mut other = Flight::new();
@@ -2129,7 +2165,7 @@ mod tests {
             bad[26] = 100.;
             assert!(!other.restore(&bad));
             f.start_at(SUN, position.normalize() * 6.45, false);
-            run(&mut f, 180);
+            run(&mut f, 600);
             assert_eq!(f.star.weather().keys, f.star.at(f.time).keys);
             assert!((f.star.weather().petals - f.star.at(f.time).petals).abs() < 0.001);
         }
@@ -2142,7 +2178,7 @@ mod tests {
         let r = f.landing_radius(SUN, DVec3::Z).unwrap();
         f.start_at(SUN, DVec3::Z * r, true);
         assert!(f.parked());
-        run(&mut f, 400);
+        run(&mut f, 720);
         assert!(!f.parked() && !f.contact && f.clearance() > 0.2);
     }
 

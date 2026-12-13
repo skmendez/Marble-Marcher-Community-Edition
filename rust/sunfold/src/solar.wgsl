@@ -135,12 +135,19 @@ fn convection(q:vec3f, pixel:f32)->f32{
     return clamp(heat,0.,1.);
 }
 
-fn photosphere(q:vec3f, d:vec3f, pixel:f32)->vec3f{
+fn photosphere(q:vec3f, d:vec3f, pixel:f32,range:f32)->vec3f{
     let cell=convection(q,pixel);
     let hot=cell*cell;
     let rim=pow(1.-clamp(-dot(d,normalize(q)),0.,1.),3.);
-    return vec3f(2.7,.52,.06)+vec3f(4.5,2.4,.51)*hot
+    let gas=vec3f(2.7,.52,.06)+vec3f(4.5,2.4,.51)*hot
         +vec3f(2.2,2.,1.4)*(hot*hot+rim*.85);
+    // Keep the warning visible on approach as the distant gas layer
+    // hands off to the real crust. Avoid tracing the distant interior.
+    if range>13.5 && range<32. {
+        let amount=smoothstep(13.5,16.,range)*(1.-smoothstep(24.,32.,range));
+        return mix(gas,flare(normalize(q)*5.93,cell,5.93,gas),amount);
+    }
+    return gas;
 }
 
 // Orthographic projection into each local tangent plane. Each tapered
@@ -154,45 +161,70 @@ fn branch(q:vec2f,seg:Branch)->f32{
     let t=clamp(dot(v,b.xy)+side*a.w,0.,b.z);
     return length(v-b.xy*t)-a.z-b.w*t;
 }
-fn fissures(p:vec3f,limit:f32)->vec2f{
+fn spine_distance(p:vec3f,i:u32)->f32{
+    let x=f.vents[i].right.xyz;
+    let q=vec2f(dot(p,x),dot(p,cross(f.vents[i].axis.xyz,x)));
+    var spine=100.;
+    for(var j=0u;j<SEGMENTS;j++){
+        spine=min(spine,branch(q,f.vents[i].cuts[j]));
+    }
+    return spine;
+}
+fn floor_guard(p:vec3f)->f32{
+    let v=abs(p);
+    let along=(.77*max(v.x,max(v.y,v.z))+.23*(v.x+v.y+v.z))*inverseSqrt(1.1058);
+    return 1.15-sqrt(max(0.,dot(p,p)-along*along));
+}
+// Only evaluate the forecast on a shading hit, never along the march.
+// At full width the cut is max(bound,spine,roof) + shell rounding.
+fn fissures(p:vec3f,limit:f32,paint:bool)->vec4f{
     var edge=limit;
     var heat=0.;
+    var warning=vec2f(0.);
+    let roof=floor_guard(p);
     for(var i=0u;i<VENTS;i++){
         let n=f.vents[i].axis;
         let bound=length(p-5.7*n.xyz)-2.35;
         if bound>=limit || -n.w>=limit {continue;}
-        let x=f.vents[i].right.xyz;
-        let q=vec2f(dot(p,x),dot(p,cross(n.xyz,x)));
-        var spine=100.;
-        for(var j=0u;j<SEGMENTS;j++){
-            spine=min(spine,branch(q,f.vents[i].cuts[j]));
-        }
-        let d=max(bound,spine+.39-n.w);
+        let spine=spine_distance(p,i);
+        let d=max(bound,spine+(.39-n.w));
         edge=min(edge,d);
-        heat=max(heat,smoothstep(-.09,.31,n.w)*(1.-smoothstep(.24,.62,d)));
+        if paint {
+            heat=max(heat,smoothstep(.0,.25,n.w)*(1.-smoothstep(.24,.62,d)));
+            let future=max(roof,max(bound,spine))+.045;
+            let lead=f.vents[i].right.w;
+            let blush=1.-smoothstep(.02,.23,future);
+            let line=1.-smoothstep(0.,.068,abs(future));
+            warning=max(warning,lead*vec2f(blush,line));
+        }
     }
-    let v=abs(p);
-    let along=(.77*max(v.x,max(v.y,v.z))+.23*(v.x+v.y+v.z))*inverseSqrt(1.1058);
-    let roof=1.15-sqrt(max(0.,dot(p,p)-along*along));
-    return vec2f(max(edge,roof),heat);
+    return vec4f(max(edge,roof),heat,warning);
 }
 fn de_star(v:vec4f)->f32{
     var deck=de_deck(v);
-    if deck<.39 {deck=max(deck,-fissures(v.xyz,-deck).x);}
+    if deck<.39 {deck=max(deck,-fissures(v.xyz,-deck,false).x);}
     return min(deck-.045,de_inside(v));
 }
 fn flare(q:vec3f,cell:f32,r:f32,c:vec3f)->vec3f{
-    let vent=fissures(q,.64);
+    let vent=fissures(q,.64,true);
     let edge=vent.x+.045;
     let activity=vent.y;
     let heat=cell-.5;
     let wave=edge+.124*heat;
     let tongue=1.-smoothstep(.0,.086,abs(wave-.108));
     let bank=(1.-smoothstep(.06,.46,wave))*smoothstep(5.36,5.9,r);
-    let fire=c*vec3f(1.,.18,.34)+vec3f(.85,.082,.021);
+    let fire=c*vec3f(.83,.095,.24)+vec3f(.68,.039,.018);
     let braid=pow(.5+.5*cos(wave*46.+heat*9.),4.);
-    let spark=vec3f(3.2,1.64,.52)*(tongue+.24*braid);
-    return mix(c,fire+spark,bank*activity);
+    let spark=vec3f(2.9,1.4,.51)*(tongue+.17*braid);
+    // A red convective seam with a white-hot outline traces the branches
+    // while the roof is still solid. The moving lip takes over as it parts.
+    let pulse=.5+.5*cos(f.touch.w*4.2+heat*3.);
+    let coal=vec3f(.78,.009,.038)+vec3f(3.2,.23,.09)*cell*cell;
+    let filaments=pow(vent.w,3.)*(.04+cell*cell*1.6)*(.35+1.4*pulse);
+    let warning=mix(c,coal,vent.z*(.91+.09*pulse))
+        +vec3f(5.,2.6,.93)*(filaments+.045*vent.w);
+    let crust=mix(c,warning,smoothstep(5.69,5.9,r));
+    return mix(crust,fire+spark,bank*activity);
 }
 
 // The bowl points to four diagonal exits. The same rose light outlines
@@ -223,7 +255,12 @@ fn waymarks(q:vec3f,r:f32,c:vec3f)->vec3f{
         let mask=(1.-smoothstep(.04,.18,edge))*smoothstep(3.12,3.15,r)*(1.-smoothstep(3.64,3.7,r));
         let halo=1.-smoothstep(.005,.042,abs(edge-.046));
         let rose=c*vec3f(1.,.22,.84)+vec3f(.66,.03,.095)+vec3f(2.6,.9,.74)*halo;
-        return mix(c,rose,mask*(.15+.85*pulse));
+        // The entire lens remains legible between openings.
+        let full=edge+f.openings.w-.39;
+        let stain=(1.-smoothstep(.0,.13,full))*smoothstep(3.12,3.15,r)*(1.-smoothstep(3.64,3.7,r));
+        let seam=1.-smoothstep(.0,.045,abs(full));
+        let bud=c*vec3f(.8,.19,.5)+vec3f(3.6,.78,.62)*seam;
+        return mix(mix(c,bud,stain*(1.-pulse)*.78),rose,mask*(.15+.85*pulse));
     }
     return c;
 }
@@ -287,7 +324,7 @@ fn stellar_ray(d:vec3f,limit:f32)->SolarRay{
     var c=vec3f(0.);
     if hit {c=solar_wall(o+d*t,d,t);}
     if opacity>0. {
-        let disc=photosphere(o+d*range.x,d,range.x*f.forward.w);
+        let disc=photosphere(o+d*range.x,d,range.x*f.forward.w,distance);
         // Misses retain the stars or planets visible through a well.
         if !hit && distance<20. {return SolarRay(disc*opacity,limit,1.-opacity);}
         c=mix(c,disc,opacity);

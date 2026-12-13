@@ -219,7 +219,7 @@ function startFlight(detail,native) {
     roll.onlostpointercapture=roll.onpointercancel=roll.onpointerup=()=>{rolling=false}
     roll.oncontextmenu=e=>e.preventDefault()
     roll.onkeydown=e=>{if(e.key==='Enter'){rolling=true;wakeShip()}}
-    roll.onkeyup=()=>{rolling=false}
+    roll.onkeyup=e=>{if(e.key==='Enter')rolling=false}
     roll.onblur=()=>{rolling=false}
     const slot=Number(search.get(tourKey))-1
     if(localTour)visit(Number.isInteger(slot)&&slot>=0&&slot<routeCount?slot:0)

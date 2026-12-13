@@ -156,42 +156,56 @@ fn unit(x: u32) -> f32 {
 pub fn cycle(time: f64) -> Weather {
     weather(time, 0, 0)
 }
-fn weather(time: f64, seed: u32, tour: usize) -> Weather {
-    let pulse = |phase: f64| {
-        let wave = (std::f64::consts::TAU * phase).cos() as f32;
-        let t = ((wave + 0.78) / 1.52).clamp(0., 1.);
-        (MIN + (MAX - MIN) * t * t * (3. - 2. * t)).min(MAX)
+
+// Time in seconds relative to the beginning of the fully open interval.
+// Switch sites only in the dark gap, even with +/- 0.65 s of jitter.
+const ERUPTIONS: [(f64, f64); GUIDE] = [(5.8, 24.5), (-3., 26.), (11., 27.), (-10., 25.5)];
+fn eruption(time: f64, seed: u32, tour: usize, i: usize) -> (u32, f64) {
+    let (mut start, period) = ERUPTIONS[i];
+    if tour == 7 && i == 0 {
+        start = 0.65; // opposite poles on entry and exit, 24.5 seconds apart
+    }
+    let event = ((time - start + 8.) / period).floor() as i32;
+    let key = match (tour, i, event) {
+        (1 | 2 | 7, 0, 0) => 3,
+        (7, 0, 1) => 6,
+        (1 | 2 | 7, 1, 0) => 1,
+        _ => {
+            8 + (seed.wrapping_add(((event + 1) as u32).wrapping_mul(4) + i as u32)
+                % (u32::MAX - 7))
+        }
     };
+    let jitter = if key <= 6 {
+        0.
+    } else {
+        1.3 * (unit(key) as f64 - 0.5)
+    };
+    (key, time - start - event as f64 * period - jitter)
+}
+
+fn ease(t: f64) -> f32 {
+    let x = t.clamp(0., 1.) as f32;
+    x * x * (3. - 2. * x)
+}
+
+fn aperture(age: f64, rise: f64, hold: f64, fall: f64) -> f32 {
+    let amount = ease(1. + age / rise).min(ease(1. - (age - hold) / fall));
+    MIN + (MAX - MIN) * amount
+}
+
+fn weather(time: f64, seed: u32, tour: usize) -> Weather {
     let mut w = Weather {
         seed,
         tour,
         keys: [0; VENTS],
         widths: [MIN; VENTS],
-        petals: pulse((time - 1.1) / 6.6),
+        // Both crossings of the inner shell lie on the open plateau.
+        petals: aperture((time - 6.3 + 3.).rem_euclid(13.2) - 3., 2.4, 3.2, 6.),
     };
-    for (i, (peak, period)) in [(3.45, 11.), (-0.4, 12.7), (5.3, 11.9), (7.0, 10.6)]
-        .into_iter()
-        .enumerate()
-    {
-        let phase = (time - peak) / period;
-        let event = phase.round() as i32;
-        // Reserve 1..6 for guided approaches and the first two landmarks.
-        let key = match (tour, i, event) {
-            (1 | 2 | 7, 0, 0) => 3,
-            (7, 0, 2) => 6, // far side during the guided crossing
-            (1 | 2 | 7, 1, 0) => 1,
-            _ => {
-                8 + (seed.wrapping_add(((event + 1) as u32).wrapping_mul(4) + i as u32)
-                    % (u32::MAX - 7))
-            }
-        };
+    for i in 0..GUIDE {
+        let (key, age) = eruption(time, seed, tour, i);
         w.keys[i] = key;
-        let jitter = if key <= 6 {
-            0.
-        } else {
-            0.14 * (unit(key) as f64 - 0.5)
-        };
-        w.widths[i] = pulse(phase - event as f64 - jitter);
+        w.widths[i] = aperture(age, 3., 6.5, 9.);
     }
     w
 }
@@ -346,34 +360,9 @@ impl Star {
         weather(time, self.state.seed, self.state.tour)
     }
     pub fn orbit_direction(&self) -> Vec3 {
-        // Find an opening view of several upcoming eruptions, even if
-        // the first one happens to be alone on the far hemisphere.
-        let axes = [
-            self.vents[1].n,
-            self.vents[0].n,
-            self.vents[2].n,
-            Fissure::new(self.at(7.).keys[3]).n,
-            Fissure::new(self.at(12.).keys[1]).n,
-        ];
-        let mut best = axes[0];
-        let mut score = 0.;
-        for (i, &a) in axes.iter().enumerate() {
-            for &b in &axes[i + 1..] {
-                let ray = (a + b).normalize_or_zero();
-                let coverage = axes
-                    .iter()
-                    .enumerate()
-                    .map(|(j, n)| {
-                        ((n.dot(ray) - 0.44) * 2.6).clamp(0., 1.) * if j == 0 { 1.5 } else { 1. }
-                    })
-                    .sum::<f32>();
-                if coverage > score {
-                    best = ray;
-                    score = coverage;
-                }
-            }
-        }
-        best
+        // Drop in follows the centre ray. Put the first warning directly
+        // under it so the pilot can enter without first hunting for a vent.
+        self.vents[0].n
     }
     pub fn weather(&self) -> Weather {
         self.state
@@ -387,12 +376,25 @@ impl Star {
         self.state = w;
         self.params.set_scalar(self.handle, w.petals);
     }
+    // Paint only the upcoming eruption. A held passage or an old saved
+    // location cannot borrow the warning from its replacement.
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn warning(&self, time: f64, i: usize) -> f32 {
+        if i == GUIDE {
+            return 0.;
+        }
+        let (key, age) = eruption(time, self.state.seed, self.state.tour, i);
+        if key != self.state.keys[i] {
+            return 0.;
+        }
+        ease((age + 7.) / 1.2) * ease(-age / 2.)
+    }
     #[cfg(target_arch = "wasm32")]
-    pub fn uniforms(&self, out: &mut [[f32; 4]]) {
+    pub fn uniforms(&self, time: f64, out: &mut [[f32; 4]]) {
         for (i, buf) in out.chunks_exact_mut(2 + 2 * SEGMENTS).enumerate() {
             let vent = &self.vents[i];
             buf[0] = vent.n.extend(self.state.widths[i]).to_array();
-            buf[1] = vent.x.extend(0.).to_array();
+            buf[1] = vent.x.extend(self.warning(time, i)).to_array();
             for (pair, cut) in buf[2..].chunks_exact_mut(2).zip(vent.cuts) {
                 pair[0] = cut.start.to_array();
                 pair[1] = cut.line.to_array();
@@ -431,8 +433,11 @@ impl Star {
                 next.petals = MAX;
             }
         }
+        // Even a released passage closes gently if its clock has run ahead.
+        // Opening can still respond quickly to a guidance request.
         let limit = (dt * 0.56) as f32;
-        let step = |a: f32, b: f32| b.clamp(a - limit, a + limit);
+        let closing = (dt * 0.12) as f32;
+        let step = |a: f32, b: f32| b.clamp(a - closing, a + limit);
         next.petals = step(old.petals, next.petals);
         for i in 0..VENTS {
             // A held eruption can outlive its scheduled replacement.
@@ -561,7 +566,7 @@ mod tests {
             replay.set(Weather::load(&initial).unwrap());
             let mut octants = 0u32;
             let mut changes = 0;
-            for step in 1..=2400 {
+            for step in 1..=5400 {
                 let t = step as f64 * 0.05;
                 let old = sun.weather();
                 sun.advance(t, 0.05, Vec3::Z * 7., 0.019, None);
@@ -577,6 +582,33 @@ mod tests {
                 }
             }
             assert!(changes >= 38 && octants.count_ones() >= 7);
+        }
+    }
+
+    #[test]
+    fn warning_precedes_the_same_passage_and_fades_before_closure() {
+        let mut sun = star();
+        sun.reset(8712, 0);
+        for (i, (first, period)) in ERUPTIONS.into_iter().enumerate() {
+            let start = first + period;
+            let (_, age) = eruption(start, 8712, 0, i);
+            let full = start - age;
+            sun.set(sun.at(full - 5.8));
+            let key = sun.state.keys[i];
+            let p = sun.vents[i].n * 5.7;
+            for dt in [-5.8, -4., -2.1] {
+                sun.set(sun.at(full + dt));
+                assert_eq!(sun.state.keys[i], key);
+                assert!(sun.warning(full + dt, i) > 0.99);
+                assert!(sun.de(p) < 0.);
+            }
+            for dt in [0., 6.5, 10., 12.] {
+                sun.set(sun.at(full + dt));
+                assert_eq!(sun.state.keys[i], key);
+                assert!(sun.warning(full + dt, i) < 1e-6);
+                assert!(sun.de(p) > if dt <= 6.5 { 0.33 } else { 0.02 });
+            }
+            assert_eq!(sun.warning(full + period - 4., i), 0.);
         }
     }
 

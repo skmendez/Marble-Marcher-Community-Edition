@@ -375,7 +375,8 @@ impl Renderer {
                 frame[k + 1 + crate::planetoids::TREE_SLOT][0] = i as f32;
             }
         }
-        ship.star.uniforms(&mut frame[CRACKS..OPENINGS]);
+        ship.star
+            .uniforms(ship.clock(), &mut frame[CRACKS..OPENINGS]);
         frame[OPENINGS][3] = ship.star.weather().petals;
         // Shared reflection horizon. Do this once instead of a four-body
         // search per metal or glass sample.
