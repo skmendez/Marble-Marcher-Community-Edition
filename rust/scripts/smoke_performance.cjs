@@ -60,15 +60,18 @@ async function main(){
     await page.tap('#guide [data-performance]')
     assert.equal(await page.locator('#guide [data-performance]').getAttribute('aria-pressed'),'false')
     await ready('&gpu=1')
-    await page.waitForFunction(()=>document.querySelector('#gpuMeter').textContent.includes('Idle'))
+    const supported=await page.evaluate(async()=>(await navigator.gpu.requestAdapter()).features.has('timestamp-query'))
+    const meter=state=>page.waitForFunction(([timing,mode])=>{
+      const text=document.querySelector('#gpuMeter').textContent
+      return text.includes(mode)&&/\d+\.\d fps/.test(text)&&(!timing||/\d+\.\d ms/.test(text))
+    },[supported,state])
+    await meter('Idle')
+    console.log('Idle measurement',await page.innerText('#gpuMeter'))
+    if(process.env.CAPTURE)await page.screenshot({path:path.join(process.env.CAPTURE,'idle-gpu.png')})
     await page.tap('#plot')
     assert.equal(await page.isVisible('#gpuMeter'),false)
     await page.tap('#insert')
-    const supported=await page.evaluate(async()=>(await navigator.gpu.requestAdapter()).features.has('timestamp-query'))
-    await page.waitForFunction(timing=>{
-      const text=document.querySelector('#gpuMeter').textContent
-      return /\d+\.\d fps/.test(text)&&(!timing||/\d+\.\d ms/.test(text))
-    },supported)
+    await meter('Active')
     const reading=await page.innerText('#gpuMeter')
     assert.match(reading,/\d+ × \d+/)
     assert.ok(!reading.includes('%'))

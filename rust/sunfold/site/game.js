@@ -1,7 +1,7 @@
 import init, {Explorer, Flight} from './sunfold.js'
 import {makeRenderer,viewportFor} from './renderer.js'
 import {Choir} from './sound.js'
-import {performanceLog,motionBudget,flightBudget} from './performance.js'
+import {performanceLog,motionBudget,flightBudget,idleDelay} from './performance.js'
 
 const $ = id => document.getElementById(id)
 const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']

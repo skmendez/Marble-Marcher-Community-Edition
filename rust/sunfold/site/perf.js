@@ -226,7 +226,7 @@ async function scenario(run,index,position){
     lastTime=timestamp
     const draw=performance.now()
     const [aspect,height]=viewportFor(canvas,target,gpu,pixels,false,!adaptive)
-    if(!gpu.fly(ship,aspect,height,false,!!measuring&&adaptive&&!software)){
+    if(!gpu.fly(ship,aspect,height,false,measuring&&adaptive&&!software?6:0)){
       if(epoch)skipped++
       continue
     }

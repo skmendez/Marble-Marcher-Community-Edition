@@ -141,7 +141,10 @@ The controller reads a timestamp pair roughly every six moving frames.
 Timing is local and works with performance sharing off. In a replay of
 the phone's fixed-view costs it reached the 2.15 million pixel ceiling
 in open space. All ten fixed-size captures matched the previous build.
-Actual adaptive pacing on the phone still needs a new measurement.
+In two subsequent phone flights on build `0933a9ad08c8`, the browser
+submitted 81.4 frames/s in open space at an average of 1,152k pixels and
+73.5 frames/s near Bloom Sea at 302k pixels. These were different flights.
+The earlier 60 Hz idle calibration is specific to that benchmark run.
 
 ### Live GPU diagnostics
 
@@ -157,6 +160,24 @@ Chromium on the private preview. The benchmark labels the measured part
 of each route and each offscreen size in User Timing. A DevTools trace
 captured the beginning and end of the Open space interval. For device
 load, compare those intervals with the phone's own GPU counters.
+
+### Isolate changes in GPU load
+
+The phone capture shows an assisted ship at rest. After the last input
+the game switches to a full-size still and waits 460 ms between redraws.
+The latest flight had 19 detail frames across two consecutive reporting
+windows near this transition. Short bursts of expensive work can be hard
+to interpret in a hardware graph that averages over its own intervals.
+
+* [x] Show the actual idle pass cost and redraw cadence in the optional
+  meter. Leave room at the top for the phone's GPUWatch overlay.
+* [ ] Hold Bloom Sea and the pixel count fixed for three six-second
+  intervals. Render continuously, use the idle delay, then resume.
+  Keep the GPU timestamps tied to the frames that generated them.
+* [ ] Compare pass cost, submission intervals and CPU cost over time.
+  Keep the test separate from ordinary flight and offscreen throughput.
+* [ ] Verify delayed readbacks, missing timestamps, reporting, interruption
+  and mobile layout on the private preview.
 
 ## The first flight
 

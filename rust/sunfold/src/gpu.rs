@@ -264,22 +264,27 @@ impl Renderer {
                 *dst = slot.to_array();
             }
         }
-        self.present(&frame, false)
+        self.present(&frame, 0)
     }
     /// Consume at most one recent pass duration. Never wait for the GPU.
     pub fn motion_ms(&self) -> f64 {
         self.timer.as_ref().map_or(0., PassTimer::take)
     }
+    /// Associate a later readback with the last successful submission.
+    pub fn sampled_pass(&self) -> bool {
+        self.timer.as_ref().is_some_and(|timer| timer.sampled)
+    }
+    /// Zero disables timing. Use one for sparse idle draws and six in motion.
     pub fn fly(
         &mut self,
         ship: &Flight,
         aspect: f32,
         reference_height: u32,
         quiet: bool,
-        adaptive: bool,
+        sample_interval: u8,
     ) -> Result<bool, JsValue> {
         let frame = Self::flight_frame(ship, aspect, reference_height, quiet, self.config.height);
-        self.present(&frame, adaptive)
+        self.present(&frame, sample_interval)
     }
     /// Freeze one normal flight pose for the diagnostic page's offscreen target.
     pub fn offscreen(
@@ -374,7 +379,11 @@ impl Renderer {
         pass.draw(0..3, 0..1);
     }
 
-    fn present(&mut self, frame: &[[f32; 4]; VECTORS], adaptive: bool) -> Result<bool, JsValue> {
+    fn present(
+        &mut self,
+        frame: &[[f32; 4]; VECTORS],
+        sample_interval: u8,
+    ) -> Result<bool, JsValue> {
         let mut target = None;
         let texture = if let Some(output) = &self.readback {
             if output.pending.get() {
@@ -397,7 +406,10 @@ impl Renderer {
         self.queue
             .write_buffer(&self.frame, 0, bytemuck::cast_slice(frame));
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let sample = self.timer.as_mut().is_some_and(|timer| timer.due(adaptive));
+        let sample = self
+            .timer
+            .as_mut()
+            .is_some_and(|timer| timer.due(sample_interval));
         let timer = self.timer.as_ref().filter(|_| sample);
         self.render_pass(&mut encoder, &view, timer.map(PassTimer::writes));
         if let Some(timer) = timer {

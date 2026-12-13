@@ -17,7 +17,9 @@ pub(super) struct PassTimer {
     resolve: Buffer,
     readback: Buffer,
     state: Rc<Cell<State>>,
+    interval: u8,
     skip: u8,
+    pub sampled: bool,
 }
 
 impl PassTimer {
@@ -42,7 +44,9 @@ impl PassTimer {
             resolve: buffer(BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC),
             readback: buffer(BufferUsages::COPY_DST | BufferUsages::MAP_READ),
             state: Rc::new(Cell::new(State::Idle)),
+            interval: 0,
             skip: 1,
+            sampled: false,
         })
     }
 
@@ -55,6 +59,7 @@ impl PassTimer {
             _ => State::Idle,
         });
         self.skip = 1;
+        self.sampled = false;
     }
 
     pub fn take(&self) -> f64 {
@@ -66,16 +71,24 @@ impl PassTimer {
         }
     }
 
-    pub fn due(&mut self, adaptive: bool) -> bool {
-        if !adaptive {
+    pub fn due(&mut self, interval: u8) -> bool {
+        // A still and a moving frame can share the same dimensions.
+        // Keep a delayed idle reading out of the motion controller.
+        if self.interval != interval {
             self.reset();
-        } else if self.skip > 0 {
+            self.interval = interval;
+        }
+        self.sampled = false;
+        if interval == 0 {
+            return false;
+        }
+        if interval > 1 && self.skip > 0 {
             self.skip -= 1;
         } else if matches!(self.state.get(), State::Idle) {
-            self.skip = 5;
-            return true;
+            self.skip = interval - 1;
+            self.sampled = true;
         }
-        false
+        self.sampled
     }
 
     pub fn writes(&self) -> RenderPassTimestampWrites<'_> {

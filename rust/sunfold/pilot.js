@@ -1,21 +1,22 @@
 
-// Only the diagnostic link adds an instrument. Reuse the controller's
-// asynchronous reading so viewing the cost never adds a GPU round trip.
+// The diagnostic link reuses motion samples and times each idle redraw.
+// The meter never wakes the renderer or waits for a query.
 function flightMeter(){
   if(new URLSearchParams(location.search).get('gpu')!=='1')return null
   const node=document.createElement('div')
   node.id='gpuMeter'
   $('cover').after(node)
   const label=target===canvas?'GPU pass':'Software pass'
-  let size, start, painted, frames, rate, cost, age
+  let size, idle, start, painted, frames, rate, cost, age
   return (still,reset,sample)=>{
     const now=performance.now()
     const dimensions=target.width+' × '+target.height
-    if(still || reset || !start){
-      start=still?0:now
+    if(still!==idle || reset){
+      start=now
       frames=0
       rate='—'
       size=null
+      idle=still
     }else{
       frames++
       if(now-start>=500){
@@ -28,16 +29,16 @@ function flightMeter(){
     // frame's timing with the new dimensions.
     if(size!==dimensions){
       cost=age=0
+      painted=-Infinity
       size=dimensions
     }else{
       if(sample>0){cost=sample;age=0}
-      else if(++age>30)cost=0
-      if(now-painted<250)return
+      else age++
     }
+    if(now-painted<250)return
     painted=now
-    const timing=cost?cost.toFixed(1)+' ms':age>30?'unavailable':'—'
-    node.textContent=(still?'Move to sample':label+'  '+timing)+'\n'+
-      (still?'Idle':rate+' fps')+'  ·  '+size
+    const timing=age>(still?3:30)?'unavailable':cost?cost.toFixed(1)+' ms':'—'
+    node.textContent=(still?'Idle':'Active')+'  ·  '+label+'  '+timing+'\n'+rate+' fps  ·  '+size
   }
 }
 
@@ -363,11 +364,11 @@ function startFlight() {
     if(!gpu.busy()){
       try{
         const adaptive=target===canvas && !refine
-        const measure=adaptive || (!!meter && !refine)
-        const passMs=measure?gpu.motion_ms():0
-        if(adaptive)budget=flightBudget(motionPixels,passMs,ship,canvas,elapsed,settled)
+        const interval=refine?(meter?1:0):(adaptive||meter?6:0)
+        const passMs=interval?gpu.motion_ms():0
+        if(adaptive)budget=flightBudget(motionPixels,settled?0:passMs,ship,canvas,elapsed,settled)
         const [aspect,height]=viewport(refine)
-        submitted=gpu.fly(ship,aspect,height,first,measure)
+        submitted=gpu.fly(ship,aspect,height,first,interval)
         if(meter&&submitted)meter(refine,!elapsed,passMs)
         active=!submitted
         settled=refine&&!active
@@ -376,7 +377,7 @@ function startFlight() {
     perf?.frame(started,draw,target,ship,refine,submitted)
     // A parked ship moves with its world. Refresh slow planetary light
     // without continuously submitting expensive full-resolution frames.
-    if(refine && settled && !active) timer=setTimeout(wakeShip,target===canvas?460:1400)
+    if(refine && settled && !active) timer=setTimeout(wakeShip,target===canvas?idleDelay:1400)
     else wakeShip()
   }
   $('loading').hidden=true

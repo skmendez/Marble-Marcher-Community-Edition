@@ -35,26 +35,32 @@ async function main(){
           while(gpu.busy())await new Promise(r=>setTimeout(r,3))
         }
         gpu.resize(96,208)
-        const draw=async enabled=>{
-          if(!gpu.fly(ship,390/844,2132,false,enabled))throw Error('Submission failed')
+        const draw=async interval=>{
+          if(!gpu.fly(ship,390/844,2132,false,interval))throw Error('Submission failed')
           await wait()
         }
         for(let i=0;i<20;i++){
-          await draw(true)
+          await draw(6)
           const value=gpu.motion_ms()
+          if(value>0&&!gpu.sampled_pass())throw Error('Misattributed sample')
           if(value>0)samples.push(value)
           if(gpu.motion_ms()!==0)throw Error('Sample reported twice')
         }
         // The second draw after reset requests a measurement. Resize
         // before its completion callback can return the obsolete sample.
-        await draw(false)
-        await draw(true)
-        gpu.fly(ship,390/844,2132,false,true)
+        await draw(0)
+        await draw(6)
+        gpu.fly(ship,390/844,2132,false,6)
         gpu.resize(120,260)
-        await draw(true)
+        await draw(6)
         if(gpu.motion_ms()!==0)throw Error('Stale sample survived resize')
-        for(let i=0;i<8;i++)await draw(false)
+        for(let i=0;i<8;i++)await draw(0)
         if(gpu.motion_ms()!==0)throw Error('Fixed view sampled')
+        for(let i=0;i<4;i++){
+          await draw(1)
+          if(gpu.sampled_pass()!==(request&&supported))throw Error('Unexpected idle sample flag')
+          gpu.motion_ms()
+        }
         tests.push({request,supported,samples})
         gpu.free()
       }
