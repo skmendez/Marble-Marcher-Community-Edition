@@ -168,8 +168,31 @@ def show_windows(rows, timeline, labels, seconds):
                 line(f"  {j+1}", [row])
 
 
+def show_shader(rows):
+    """Nine full/variant pairs for one fixed offscreen image."""
+    names = ("Repeat full", "Bounds", "+ Fractal rays", "+ Normals", "Soft shadows",
+             "Ambient occlusion", "Grain & noise", "Air scattering", "Hull shading")
+    first = rows[0]
+    print(f"Shader profile · {ROUTES[first['scene']]} · {first['lo']}kpx · ms")
+    print("Experiment           Full    Test   Saved  Samples  Timing")
+
+    def cost(row, timed):
+        return row["queue"]/row["probes"] if timed else row["ms"]/row["n"]
+
+    for label, a, b in zip(names, rows[::2], rows[1::2]):
+        timed = all(2*r["probes"] >= r["n"] for r in (a, b))
+        mode = "GPU pass" if timed else "elapsed with readback"
+        samples = "probes" if timed else "n"
+        full, test = cost(a, timed), cost(b, timed)
+        print(f"{label:<18} {full:6.2f} {test:7.2f} {full-test:+7.2f}  "
+              f"{a[samples]:3}/{b[samples]:<3}  {mode}")
+
+
 def show_gpu(rows, timeline=False):
     """Benchmark ready events use queue probes for optional WebGPU timestamps."""
+    if len(rows) == 18 and all(r["scene"] == rows[0]["scene"] and r["task"] == "330k"
+                               and r["kpx"] and not sum(r["bins"]) for r in rows):
+        return show_shader(rows)
     # Fullscreen and tab each have a calibration and two four-second views.
     if len(rows) == 18 and all(
         (r["kpx"] == 0 and r["ms"] > 0) if i % 9 == 0 else

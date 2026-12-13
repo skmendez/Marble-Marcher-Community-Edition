@@ -87,6 +87,42 @@ event shows the idle cadence and a separate offscreen table. The `pass ms`
 column uses timestamp probes and shows a dash if unavailable. Only
 benchmark `sample` events contribute to the flight FPS table.
 
+### Shader profile
+
+Tap **[Shader profile](https://latch.tail68850f.ts.net:8445/perf#shader)**
+to measure the cost of the flight shader on Bloom Sea and Amber Vault.
+The benchmark freezes each view and draws offscreen at 330k pixels
+(32k on the software adapter). Only this test builds the extra pipelines.
+See the [example report from software WebGPU](sunfold/media/shader-profile.png).
+
+| Test | What changes in the WGSL |
+|---|---|
+| Bounds | Clip rays to the planet spheres and ship silhouette. |
+| + Fractal rays | Run the actual primary `march_scene` and write depth and iteration count. |
+| + Normals | Also sample the field four times for each hit normal. |
+| Soft shadows | Skip the local `visibility` march. |
+| Ambient occlusion | Skip three distance samples near the hit. |
+| Grain & noise | Use the mean values of `noise` and `dust`. |
+| Air scattering | Skip integration along the view ray in `atmosphere`. |
+| Hull shading | Keep ship depth and omit the hull material and its lighting. |
+
+Full shader shows the median reference time. The first three geometry
+measurements are cumulative times. The next five show
+the savings when removing one effect from the full shader. Each pair
+warms up, then draws in both orders (ABBA, BAAB), with three passes
+per batch on hardware. The repeat difference compares the unmodified
+shader against itself. Clock changes, shader compilation decisions and
+interactions between effects mean the savings can overlap. Small results
+need a repeat run. The profile estimates sensitivity to each change
+without counting individual instructions or measuring GPU utilization.
+
+[WebGPU timestamps](https://www.w3.org/TR/webgpu/#timestamp-writes)
+measure the whole render pass. If either shader returns fewer than half
+its expected samples, both sides use elapsed time through readback.
+**Save JSON** includes the paired timings and sample counts. With sharing
+enabled, the two complete tables go to the preview as separate benchmark
+`ready` summaries. The report reader displays the timing source per pair.
+
 ### Fullscreen test
 
 In flight, tap the compass and then the four corners to enter or exit
@@ -227,6 +263,9 @@ node scripts/smoke_timer.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 LIVE=1 node scripts/smoke_performance.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 GPU_CHECK=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
+FULLSCREEN=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
+SHADER=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
+SHADER=1 NO_TIMING=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 STEADY=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 STEADY=1 NO_TIMING=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 python3 -B scripts/sunfold_metrics.py --test

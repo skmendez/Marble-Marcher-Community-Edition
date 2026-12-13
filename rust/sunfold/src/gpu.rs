@@ -24,6 +24,7 @@ pub struct Renderer {
     device: Device,
     queue: Queue,
     config: SurfaceConfiguration,
+    layout: PipelineLayout,
     scene: RenderPipeline,
     group: BindGroup,
     frame: Buffer,
@@ -160,16 +161,46 @@ pub async fn create_renderer(
         bind_group_layouts: &[&group_layout],
         push_constant_ranges: &[],
     });
-    device.push_error_scope(ErrorFilter::Validation);
     // The survey and flight have separate page lifetimes. Compile just the
     // active mode so the driver can drop the other material and light paths.
+    let scene = pipeline(
+        &device,
+        &layout,
+        config.format,
+        if survey { "Atlas" } else { "Flight" },
+        shader::source(explorer, !survey, None),
+    )
+    .await?;
+    let timer = PassTimer::new(&device);
+    Ok(Renderer {
+        readback,
+        surface,
+        device,
+        queue,
+        config,
+        layout,
+        scene,
+        group,
+        frame,
+        timer,
+    })
+}
+
+async fn pipeline(
+    device: &Device,
+    layout: &PipelineLayout,
+    format: TextureFormat,
+    label: &str,
+    source: String,
+) -> Result<RenderPipeline, JsValue> {
+    device.push_error_scope(ErrorFilter::Validation);
     let shader = device.create_shader_module(ShaderModuleDescriptor {
-        label: Some("Sunfold"),
-        source: ShaderSource::Wgsl(shader::source(explorer, !survey).into()),
+        label: Some(label),
+        source: ShaderSource::Wgsl(source.into()),
     });
     let scene = device.create_render_pipeline(&RenderPipelineDescriptor {
-        label: Some(if survey { "Atlas" } else { "Flight" }),
-        layout: Some(&layout),
+        label: Some(label),
+        layout: Some(layout),
         vertex: VertexState {
             module: &shader,
             entry_point: Some("vertex"),
@@ -180,7 +211,7 @@ pub async fn create_renderer(
             module: &shader,
             entry_point: Some("fragment"),
             compilation_options: Default::default(),
-            targets: &[Some(config.format.into())],
+            targets: &[Some(format.into())],
         }),
         depth_stencil: None,
         primitive: Default::default(),
@@ -191,18 +222,7 @@ pub async fn create_renderer(
     if let Some(err) = device.pop_error_scope().await {
         return Err(err.to_string().into());
     }
-    let timer = PassTimer::new(&device);
-    Ok(Renderer {
-        readback,
-        surface,
-        device,
-        queue,
-        config,
-        scene,
-        group,
-        frame,
-        timer,
-    })
+    Ok(scene)
 }
 
 #[wasm_bindgen]
@@ -357,6 +377,7 @@ impl Renderer {
 
     fn render_pass(
         &self,
+        pipeline: &RenderPipeline,
         encoder: &mut CommandEncoder,
         view: &TextureView,
         timestamp_writes: Option<RenderPassTimestampWrites<'_>>,
@@ -375,7 +396,7 @@ impl Renderer {
             ..Default::default()
         });
         pass.set_bind_group(0, &self.group, &[]);
-        pass.set_pipeline(&self.scene);
+        pass.set_pipeline(pipeline);
         pass.draw(0..3, 0..1);
     }
 
@@ -411,7 +432,12 @@ impl Renderer {
             .as_mut()
             .is_some_and(|timer| timer.due(sample_interval));
         let timer = self.timer.as_ref().filter(|_| sample);
-        self.render_pass(&mut encoder, &view, timer.map(PassTimer::writes));
+        self.render_pass(
+            &self.scene,
+            &mut encoder,
+            &view,
+            timer.map(PassTimer::writes),
+        );
         if let Some(timer) = timer {
             timer.resolve(&mut encoder);
         }

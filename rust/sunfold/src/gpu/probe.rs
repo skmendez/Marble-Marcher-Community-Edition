@@ -8,6 +8,34 @@ use wgpu::*;
 const LIMIT: u32 = 8;
 const BYTES: u64 = 16 * LIMIT as u64;
 
+// Only the profile page requests this second pipeline. Keep its lifetime
+// separate from the live scene and reuse it across both test views.
+#[wasm_bindgen]
+pub struct ShaderVariant(RenderPipeline);
+
+#[wasm_bindgen]
+impl Renderer {
+    pub async fn variant(
+        &self,
+        explorer: &crate::Explorer,
+        name: String,
+    ) -> Result<ShaderVariant, JsValue> {
+        if !crate::shader::PROFILES.contains(&name.as_str()) {
+            return Err("Unknown shader profile".into());
+        }
+        let source = crate::shader::source(explorer, true, Some(&name));
+        super::pipeline(
+            &self.device,
+            &self.layout,
+            self.config.format,
+            &name,
+            source,
+        )
+        .await
+        .map(ShaderVariant)
+    }
+}
+
 #[wasm_bindgen]
 pub struct FlightProbe {
     target: Texture,
@@ -71,6 +99,26 @@ impl FlightProbe {
     /// Return pass durations in ms, or an empty array without timestamps.
     /// The caller also times the entire submission through buffer mapping.
     pub async fn batch(&mut self, renderer: &Renderer, count: u32) -> Result<Vec<f64>, JsValue> {
+        self.draw(renderer, &renderer.scene, count).await
+    }
+
+    pub async fn variant_batch(
+        &mut self,
+        renderer: &Renderer,
+        variant: &ShaderVariant,
+        count: u32,
+    ) -> Result<Vec<f64>, JsValue> {
+        self.draw(renderer, &variant.0, count).await
+    }
+}
+
+impl FlightProbe {
+    async fn draw(
+        &mut self,
+        renderer: &Renderer,
+        pipeline: &RenderPipeline,
+        count: u32,
+    ) -> Result<Vec<f64>, JsValue> {
         if !(1..=LIMIT).contains(&count) {
             return Err("Invalid batch size".into());
         }
@@ -84,7 +132,7 @@ impl FlightProbe {
                     beginning_of_pass_write_index: Some(2 * i),
                     end_of_pass_write_index: Some(2 * i + 1),
                 });
-            renderer.render_pass(&mut encoder, &self.view, writes);
+            renderer.render_pass(pipeline, &mut encoder, &self.view, writes);
             if self.timestamps.is_none() {
                 // Observe a pixel from each completed pass, even when the
                 // browser doesn't support timestamp queries.

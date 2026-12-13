@@ -51,15 +51,61 @@ async function main(){
         ua.getHighEntropyValues=async()=>({model:'Test handset'})
       }
     })
-    await page.tap('summary')
+    await page.tap('#about summary')
     await page.waitForFunction(()=>document.querySelector('#device').textContent.length>0)
     if(await page.evaluate(()=>!!navigator.userAgentData))assert.match(await page.innerText('#device'),/Test handset/)
     assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
-    await page.tap('summary')
+    await page.tap('#about summary')
     await page.evaluate(()=>scrollTo(0,0))
     await picture('mobile')
     assert.equal(await page.locator('article').count(),6)
     assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
+    if(process.env.SHADER){
+      const read=()=>page.evaluate(()=>JSON.parse(localStorage['sunfold.shader1']))
+      await tap('shader')
+      await done()
+      await picture('shader')
+      const result=await read()
+      assert.equal(await windows(),18)
+      assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
+      const supported=!disableTiming&&await page.evaluate(async()=>(await navigator.gpu.requestAdapter()).features.has('timestamp-query'))
+      assert.equal(result.timed,supported)
+      assert.deepEqual(result.views.map(v=>v.route),['Bloom Sea','Amber Vault'])
+      assert.deepEqual(statuses,[204,204,204])
+      assert.ok(reports.every(r=>r.page==='benchmark'&&r.source==='test'))
+      for(const [i,view] of result.views.entries()){
+        const report=reports.slice(1).find(r=>r.rows[0].scene===(i?4:0))
+        assert.equal(report.event,'ready')
+        assert.equal(report.rows.length,18)
+        assert.ok(JSON.stringify(report).length<=8192)
+        assert.deepEqual(view.pairs.map(p=>p.key),
+          ['','BOUNDS','RAYS','NORMALS','SHADOWS','OCCLUSION','NOISE','AIR','HULL'])
+        for(const [j,test] of view.pairs.flatMap(p=>[p.full,p.changed]).entries()){
+          const row=report.rows[j]
+          assert.equal(row.n,test.count)
+          assert.equal(row.probes,test.samples)
+          assert.equal(row.lo,Math.round(result.width*result.height/1000))
+          assert.equal(row.kpx,row.lo*row.n)
+          assert.equal(row.hi,row.lo)
+          assert.ok(!row.bins.some(Boolean)&&test.wall>0)
+          if(supported)assert.ok(test.samples>0&&test.gpu>0)
+          else assert.equal(test.gpu,null)
+        }
+      }
+      console.log(await page.innerText('#shaderResults table'))
+      await page.reload()
+      await page.waitForSelector('#shaderResults')
+      await page.tap('[data-performance]')
+      await tap('shader')
+      await page.waitForTimeout(600)
+      await tap('stop')
+      await done()
+      assert.deepEqual(await read(),result)
+      assert.equal(reports.length,3)
+      assert.deepEqual(errors,[])
+      console.log('Shader profiles, matched pairs, uploads, reload and cancellation passed')
+      return
+    }
     if(process.env.FULLSCREEN){
       const read=()=>page.evaluate(()=>JSON.parse(localStorage['sunfold.screen1']))
       const full=value=>page.waitForFunction(v=>!!document.fullscreenElement===v,value,{timeout:50000})

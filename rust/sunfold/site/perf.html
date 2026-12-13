@@ -59,8 +59,23 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg>
               Fullscreen test <small>~26 s</small>
             </button>
+            <button id="shader" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
+              Shader profile
+            </button>
           </div>
           <p id="notice" role="status"></p>
+          <div id="shaderResults" class="report" hidden>
+            <h2>Shader profile</h2>
+            <p id="shaderSize"></p>
+            <table aria-label="Shader timings and paired savings per frame"></table>
+            <p>Each effect is removed separately. Positive savings mean faster draws. Compare small changes with the full shader’s repeat difference.</p>
+            <details>
+              <summary>What was timed?</summary>
+              <p>Geometry rows stop after sphere bounds, then add planet ray marching, then surface normals. The remaining tests start with the full image and remove one effect.</p>
+              <p>Each change is paired with the original shader in both orders. Full shader shows the median of the reference timings. The last row compares unchanged draws. Compiler decisions and GPU clocks can shift the results. Savings overlap and can’t be added together.</p>
+            </details>
+          </div>
           <div id="screenResults" class="report" hidden>
             <h2>Fullscreen test</h2>
             <p id="screenSize"></p>

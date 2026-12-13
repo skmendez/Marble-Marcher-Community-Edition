@@ -112,6 +112,22 @@ class Collection(unittest.TestCase):
         self.assertIn("10.00", report)
         self.assertNotIn("fps", report)
 
+    def test_shader_pairs(self):
+        data = sample()
+        data.update(page="benchmark", event="ready")
+        base = dict(data["rows"][0], task="330k", n=4, lo=330, hi=330, kpx=1320,
+                    bins=[0]*(len(BOUNDS)+1), queue=32, probes=4, qmax=8)
+        data["rows"] = [dict(base, queue=32 if i%2 == 0 else 28) for i in range(18)]
+        self.assertEqual(self.send(json.dumps(data).encode()), 204)
+        with patch("sys.stdout", new_callable=StringIO) as out:
+            show([dict(data, utc="2026-12-13")])
+        self.assertIn("Shader profile", out.getvalue())
+        self.assertRegex(out.getvalue(), r"Soft shadows\s+8\.00\s+7\.00\s+\+1\.00")
+        data["rows"][3].update(probes=0, queue=0, qmax=0)
+        with patch("sys.stdout", new_callable=StringIO) as out:
+            show([dict(data, utc="2026-12-13")])
+        self.assertIn("elapsed with readback", out.getvalue())
+
     def test_fullscreen_pair(self):
         data = sample()
         data.update(page="benchmark", event="ready")

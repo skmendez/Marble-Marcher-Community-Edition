@@ -11,6 +11,8 @@ const store='sunfold.bench1'
 const checkStore='sunfold.gpu1'
 const steadyStore='sunfold.steady1'
 const screenStore='sunfold.screen1'
+const shaderStore='sunfold.shader1'
+let shaderResult
 const phases=['Active','Idle','Resume']
 const seconds=6
 const budget=()=>document.querySelector('[name=budget]:checked').value
@@ -72,6 +74,12 @@ function recall(clearNotice=true){
   showDiagnostic()
   showSteady()
   showComparison()
+  shaderResult=null
+  try{
+    const saved=JSON.parse(localStorage.getItem(shaderStore))
+    if(saved?.build===build)shaderResult=saved
+  }catch{}
+  showShaderProfile()
   entries.forEach((entry,i)=>{entry.classList.remove('open');paint(i)})
   if(clearNotice)message('')
 }
@@ -128,7 +136,7 @@ function paint(i){
     note.classList.toggle('slower',delta<0)
     if(open)details(node,r)
   }else name.removeAttribute('aria-expanded')
-  $('download').hidden=!diagnostic&&!steady&&!comparison&&!results.some(Boolean)
+  $('download').hidden=!diagnostic&&!steady&&!comparison&&!shaderResult&&!results.some(Boolean)
   $('compare').textContent=results.some(r=>r?.previous!=null)?
     'Changes compare with the last run at this budget and screen size.':results.some(Boolean)?
     'Tap a result for frame times.':''
@@ -152,7 +160,7 @@ function register(route,i){
 }
 function download(){
   const link=document.createElement('a')
-  const json=JSON.stringify({profile:selection,scenarios:results.filter(Boolean),diagnostic,steady,comparison},null,2)
+  const json=JSON.stringify({profile:selection,scenarios:results.filter(Boolean),diagnostic,steady,comparison,shaderResult},null,2)
   link.href=URL.createObjectURL(new Blob([json],{type:'application/json'}))
   link.download='sunfold-'+budget()+'-'+build+'.json'
   link.click()
@@ -654,6 +662,7 @@ async function run(indices,kind=''){
     if(compare)await switchScreen(run,true)
     await prepare()
     check(run)
+    if(kind==='shader')return await shaderProfile(run)
     if(compare)return await compareScreens(run)
     if(fixedView)return await steadyCheck(run)
     if(!indices.length)return await gpuCheck(run)
@@ -673,7 +682,7 @@ async function run(indices,kind=''){
       message('All six flights complete. Lowest average on '+slowest.route+' at '+display(slowest.fps)+' fps.')
     }
   }catch(error){
-    const reason=run.stop||error.message
+    const reason=run.stop||error.message||String(error)
     message(reason+(run.finished?' Completed results saved.':''),!run.stop)
   }finally{
     canvas.style.visibility=''
@@ -686,7 +695,9 @@ async function run(indices,kind=''){
     document.body.classList.remove('running')
     if(selection!==profile())recall(false)
     else entries.forEach((entry,i)=>paint(i))
-    if(compare&&run.finished){
+    if(kind==='shader'&&run.finished){
+      $('shaderResults').scrollIntoView({block:'center'})
+    }else if(compare&&run.finished){
       $('screenResults').scrollIntoView({block:'center'})
     }else if(!indices.length&&run.finished){
       $(fixedView?'steadyResults':'probeResults').scrollIntoView({block:'nearest'})
@@ -716,6 +727,8 @@ $('steady').onclick=()=>run([],'steady')
 $('steady').disabled=false
 $('fullscreen').onclick=()=>run([],'fullscreen')
 $('fullscreen').disabled=false
+$('shader').onclick=()=>run([],'shader')
+$('shader').disabled=false
 for(const input of document.querySelectorAll('input[name=budget]'))input.onchange=()=>recall()
 document.addEventListener('keydown',e=>{if(e.key==='Escape')interrupt('Stopped.')})
 document.addEventListener('visibilitychange',()=>{

@@ -21,6 +21,9 @@ struct Field {
 @group(0) @binding(1) var depthLut:texture_2d<f32>;
 @group(0) @binding(2) var linearFilter:sampler;
 
+const GEOMETRY_ONLY=TEST_BOUNDS || TEST_RAYS || TEST_NORMALS;
+const PAINT_HULL=FLIGHT && !GEOMETRY_ONLY && !TEST_HULL;
+
 struct Screen {
     @builtin(position) clip:vec4f,
     @location(0) uv:vec2f,
@@ -31,7 +34,7 @@ struct Screen {
     // Every point on the hull uses the same ray from the ship's centre.
     // Evaluate it on the fullscreen triangle, before shading the pixels.
     var hullLight=1.;
-    if FLIGHT && f.pearl.w>0. {hullLight=eclipse(f.pearl.xyz,N);}
+    if PAINT_HULL && f.pearl.w>0. {hullLight=eclipse(f.pearl.xyz,N);}
     return Screen(vec4f(p,0.,1.),p,hullLight);
 }
 
@@ -47,6 +50,7 @@ fn hash(q:vec2f)->f32{
     return fract((t.x+t.y)*t.z);
 }
 fn noise(q:vec2f)->f32{
+    if TEST_NOISE {return .5;}
     let p=floor(q);
     let b=fract(q);
     let s=b*b*(3.-2.*b);
@@ -56,6 +60,7 @@ fn noise(q:vec2f)->f32{
 // Interpolate adjacent, decorrelated slices so the flecks have the
 // same scale on ceilings, on cut walls and along a grazing view.
 fn dust(q:vec3f)->f32{
+    if TEST_NOISE {return 0.;}
     let p=floor(q.z);
     let z=fract(q.z);
     let a=q.xy+vec2f(37.,17.)*p;
@@ -104,6 +109,7 @@ fn normal(p:vec3f,h:f32)->vec3f{
     return n*inverseSqrt(max(1.e-20,dot(n,n)));
 }
 fn visibility(p:vec3f,n:vec3f,light:vec3f,h:f32)->f32{
+    if TEST_SHADOWS {return 1.;}
     var t=h*3.;
     var v=1.;
     let start=p+n*h*2.;
@@ -176,7 +182,10 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
 
     // Occlusion at three physical scales plus the local convergence rate.
     let a=max(.006,4.*h);
-    let occ=clamp(.39*map(p+n*a)/a+.33*map(p+n*a*4.)/(4.*a)+.28*map(p+n*a*16.)/(16.*a),0.,1.);
+    var occ=1.;
+    if !TEST_OCCLUSION {
+        occ=clamp(.39*map(p+n*a)/a+.33*map(p+n*a*4.)/(4.*a)+.28*map(p+n*a*16.)/(16.*a),0.,1.);
+    }
     let ao=pow(.05+.95*occ,2.4)*exp(-.012*steps);
     let facing=max(0.,dot(n,sun));
     var shadow=0.;
@@ -319,14 +328,19 @@ fn film(c:vec3f)->vec3f{
     if f.pearl.w>0. && marble.x>0. && marble.x<marble.y {
         nearest=marble.x;
         let n=normalize(ro+rd*nearest-f.pearl.xyz);
-        if flight {result=hull(rd,n,sun,in.hullLight);}
-        else {result=ball(rd,n,sun);}
+        if PAINT_HULL {result=hull(rd,n,sun,in.hullLight);}
+        if !flight {result=ball(rd,n,sun);}
     }
     for(var i=0u;i<N;i++){
         let body=f.worlds[i].sphere;
         let range=clip_body(ro,rd,body.xyz,body.w+.01);
         let end=min(nearest,range.y);
         if range.x>=end {continue;}
+        if TEST_BOUNDS {
+            nearest=range.x;
+            selected=i;
+            continue;
+        }
         params=f.worlds[i].slots;
         let hit=march_scene(ro-body.xyz,rd,range.x,angle,end,156);
         if hit.hit && hit.t<nearest {
@@ -335,6 +349,18 @@ fn film(c:vec3f)->vec3f{
             steps=f32(hit.iters);
             stoneAtHit=lastStone;
         }
+    }
+    // Geometry-only passes write depth and iteration count so the
+    // optimizer must keep the actual hits. Ship silhouette still clips
+    // those rays. All lighting, hull paint and solar detail are unused.
+    if GEOMETRY_ONLY {
+        if TEST_NORMALS && selected<N {
+            params=f.worlds[selected].slots;
+            let p=ro-f.worlds[selected].sphere.xyz+rd*nearest;
+            let h=max(.000018,nearest*f.up.w*.77);
+            return vec4f(.5+.5*normal(p,h*1.65),1.);
+        }
+        return vec4f(1./(1.+nearest),steps/156.,f32(selected)/f32(N),1.);
     }
     if flight {
         let stellar=stellar_ray(rd,nearest);

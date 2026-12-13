@@ -4,9 +4,25 @@ use crate::{
 };
 use marble_csg::codegen::{generate_named_scene_functions, HELPERS, MARCH_CORE};
 
+// Pipeline constants let the compiler remove whole paths. No per-pixel
+// diagnostic switch or extra bindings in normal flight or survey.
+pub(crate) const PROFILES: [&str; 8] = [
+    "BOUNDS",
+    "RAYS",
+    "NORMALS",
+    "SHADOWS",
+    "OCCLUSION",
+    "NOISE",
+    "AIR",
+    "HULL",
+];
+
 /// All four param tables share one tree. Select a table once per intersected
 /// bounding sphere and run the very same tracer as the Bevy scene browser.
-pub(crate) fn source(explorer: &Explorer, flight: bool) -> String {
+pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -> String {
+    let switches = PROFILES
+        .map(|name| format!("const TEST_{name}:bool={};", profile == Some(name)))
+        .join("\n");
     let island = &explorer.islands[0];
     let slots = island.params.slots().len();
     let stone = generate_named_scene_functions(&island.stone, "stone");
@@ -23,6 +39,7 @@ pub(crate) fn source(explorer: &Explorer, flight: bool) -> String {
     let material = include_str!("sun.wgsl");
     format!(
         "const FLIGHT:bool={flight};
+{switches}
 const N:u32={COUNT}u;
 const RELIEF:f32={RELIEF};
 const LIP:f32={LIP};
@@ -42,13 +59,22 @@ var<private> params: Slots;
 fn validate_full_ray_marcher() {
     let me = Explorer::new();
     for flight in [true, false] {
-        validate(&me, flight);
+        validate(&me, flight, None);
+    }
+    for profile in PROFILES {
+        validate(&me, true, Some(profile));
     }
 }
 
 #[cfg(test)]
-fn validate(me: &Explorer, flight: bool) {
-    let src = source(me, flight);
+fn validate(me: &Explorer, flight: bool, profile: Option<&str>) {
+    let src = source(me, flight, profile);
+    if let Some(name) = profile {
+        assert!(
+            src.matches(&format!("TEST_{name}")).count() > 1,
+            "{name} has no effect"
+        );
+    }
     let module =
         naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
     naga::valid::Validator::new(

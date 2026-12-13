@@ -261,6 +261,23 @@ replay. Any change in phone frame gaps remains unmeasured.
 * [ ] Validate the phone effect separately. Fullscreen always runs first
   so that the test only needs one tap. Treat small differences cautiously.
 
+### Shader profile
+
+* [x] Compile diagnostic pipelines only on request. Time planet bounds,
+  primary fractal rays and normals, then disable individual effects in the
+  full shader. Keep cuts, camera intrinsics and pixel count consistent.
+* [x] Use paired draws in both orders on Bloom Sea and Amber Vault.
+  Include a full-versus-full control, warm pipelines before measurement,
+  and show elapsed batch time separately when timestamps are unavailable.
+* [x] Compare the normal flight with the previous build. Validate every
+  WGSL program, the mobile report, opt-out and cancellation.
+
+Build `27ce044a5af6` matched all RGB pixels at ten flight poses
+against the fullscreen build. The [software example](sunfold/media/shader-profile.png)
+shows why the scene matters. The primary ray pass took longer over Bloom
+Sea, while removing soft shadows saved more over Amber Vault. Collect
+the phone measurements before prioritizing any change to the shader.
+
 ## The first flight
 
 The ship sits on a ridge on Bloom Sea. The windshield and side jets
