@@ -1,11 +1,8 @@
-//! The sun is one fixed, emissive CSG body. All distances below live in
-//! the chamber x >= y >= z >= 0. Folding once shares all 48 copies.
+//! The continuous skin uses the original 3D position. Hardware and
+//! openings share the chamber x >= y >= z >= 0 across all 48 copies.
 use glam::{vec3, Vec3};
 use marble_csg::{
-    relief::{Relief, RADIUS},
-    scenes::rotation_mat2,
-    Axis, Fold, IntValue, Mat2Value, Object,
-    ScalarValue::Const,
+    charts::Chart, scenes::rotation_mat2, Axis, Fold, Mat2Value, Object, ScalarValue::Const,
     Vec3Value,
 };
 
@@ -69,50 +66,50 @@ fn round(obj: Object, r: f32) -> Object {
     }
 }
 
+fn repeat(obj: Object) -> Object {
+    transform(Fold::Series(vec![Fold::Abs, Fold::Menger]), obj)
+}
+
+// Global C-infinity surface near the crust. The largest possible radius
+// including the offset is 5.88 * (1 + 0.03036 / 3) + .045 * 1.15,
+// below the radial guard at 5.995.
+fn crust() -> Object {
+    transform(
+        Fold::Series(vec![
+            Fold::ScaleTranslate {
+                scale: Const(3. / 5.88),
+                shift: Vec3Value::Const(Vec3::ZERO),
+            },
+            Fold::Chart(Chart::Granules),
+        ]),
+        ball(3. / 1.15),
+    )
+}
+
 pub fn star() -> Object {
     let edge = vec3(1., 1., 0.).normalize();
     let corner = Vec3::ONE.normalize();
     // The top deck has six flared polar mouths, twelve round windows,
     // eight corner wells and progressively smaller satellite perforations.
     let wells = union([
-        bore(Vec3::X, 1.12),
-        at(Vec3::X * 6.14, ball(1.47)),
-        bore(edge, 0.87),
-        bore(corner, 1.07),
-        bore(vec3(1., 0.45, 0.), 0.52),
-        bore(vec3(1., 0.36, 0.36), 0.38),
-        bore(vec3(1., 1., 0.43), 0.32),
-        bore(vec3(1., 0.55, 0.25), 0.22),
+        bore(Vec3::X, 0.51),
+        at(Vec3::X * 6.14, ball(0.66)),
+        bore(edge, 0.355),
+        bore(corner, 0.42),
+        bore(vec3(1., 0.45, 0.), 0.205),
+        bore(vec3(1., 0.36, 0.36), 0.18),
+        bore(vec3(1., 1., 0.43), 0.15),
+        bore(vec3(1., 0.55, 0.25), 0.12),
     ]);
-    // The convection cells are solid. Blend down the relief to keep
-    // the outer deck rollable, then clip to the flight broad phase.
-    let scale = RADIUS / 5.89;
-    let cells = transform(
-        Fold::Series(vec![
-            Fold::Rotate {
-                axis: Axis::Y,
-                mat: Mat2Value::Const(rotation_mat2(std::f32::consts::FRAC_PI_2)),
-            },
-            Fold::ScaleTranslate {
-                scale: Const(scale),
-                shift: Vec3Value::Const(Vec3::ZERO),
-            },
-            Fold::Relief {
-                profile: Relief::Blister,
-                levels: IntValue::Const(5),
-            },
-        ]),
-        ball(RADIUS),
-    );
-    let crust = Object::Morph {
-        a: Box::new(ball(5.89)),
-        b: Box::new(cells),
-        t: Const(0.30),
-    };
-    let deck = Object::Intersect(Box::new(shell(5.43, 5.95)), Box::new(crust));
-    let surface = round(cut(deck, wells), 0.05);
-    // Rolls around the lip and then down into the gap between shells.
-    let lip = along(Vec3::X, at(Vec3::Y * 5.42, hoop(1.41, 0.118)));
+    // This guard only improves the distance far outside the Sun. Keep
+    // it strictly inactive at the visible surface, even on the peaks.
+    let deck = Object::Intersect(Box::new(shell(5.43, 5.95)), Box::new(crust()));
+    let surface = round(cut(deck, repeat(wells)), 0.045);
+    let lip = along(Vec3::X, at(Vec3::Y * 5.40, hoop(0.59, 0.092)));
+    // A solid landing bowl catches a straight drop. Aim between the
+    // arches to fly around its rolled edge to the next set of wells.
+    let bowl = Object::Intersect(Box::new(shell(4.27, 4.39)), Box::new(bore(Vec3::X, 0.59)));
+    let rim = along(Vec3::X, at(Vec3::Y * 4.29, hoop(0.59, 0.077)));
     let rails = along(
         Vec3::X,
         union([
@@ -122,7 +119,7 @@ pub fn star() -> Object {
     );
     // Four arches cross the upper rail. The lower ring floats free.
     let arch = at(
-        vec3(4.32, 2.1, 0.),
+        vec3(4.16, 2.1, 0.),
         transform(
             Fold::Rotate {
                 axis: Axis::X,
@@ -131,20 +128,18 @@ pub fn star() -> Object {
             hoop(1.05, 0.142),
         ),
     );
+    // Stagger the doors. Neither of these two directions is visible
+    // along a radius through any of the seven families of surface wells.
+    let gate = vec3(1., 0.23, 0.23);
     let inside = round(
         cut(
             shell(3.21, 3.54),
-            union([
-                bore(Vec3::X, 0.96),
-                bore(edge, 0.52),
-                bore(corner, 0.87),
-                bore(vec3(1., 0.54, 0.25), 0.245),
-            ]),
+            union([bore(gate, 0.375), bore(vec3(1., 0.72, 0.24), 0.255)]),
         ),
         0.055,
     );
-    // Eight nested rose windows surround the central crossing. Keep
-    // the three complete diameters clear for manual and guided transit.
+    let collar = along(gate, at(Vec3::Y * 3.59, hoop(0.394, 0.059)));
+    // The innermost windows stay open to the central crossing.
     let heart = along(
         corner,
         union([
@@ -153,8 +148,51 @@ pub fn star() -> Object {
             at(Vec3::Y * 2.35, hoop(0.88, 0.09)),
         ]),
     );
-    transform(
-        Fold::Series(vec![Fold::Abs, Fold::Menger]),
-        union([surface, lip, rails, arch, inside, heart]),
-    )
+    union([
+        surface,
+        repeat(union([lip, bowl, rim, rails, arch, inside, collar, heart])),
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use marble_csg::Params;
+
+    #[test]
+    fn continuous_slope_across_former_tile_boundaries() {
+        let params = Params::new();
+        let body = star();
+        let skin = crust();
+        let d = |q: Vec3| body.de(q.extend(1.), &params);
+        let mut worst = 0_f32;
+        let mut count = 0;
+        for i in 1..1000 {
+            let k = i as f32 * 0.001;
+            for (p, across) in [
+                (vec3(1., k, 0.), Vec3::Z),
+                (vec3(1., k, k), vec3(0., 1., -1.)),
+                (vec3(1., 1., k), vec3(1., -1., 0.)),
+            ] {
+                let ray = p.normalize();
+                // The angular wave does not vary along this radius.
+                let a = skin.de((ray * 5.88).extend(1.), &params);
+                let r = 5.88 + (0.045 - a) * 1.15;
+                assert!(r < 5.995);
+                let q = ray * r;
+                // Exclude actual openings, including their physical rims.
+                if d(q - ray * 0.01) > -0.006 {
+                    continue;
+                }
+                assert!(d(q).abs() < 0.000003);
+                let step = 0.001;
+                let v = across.normalize() * step;
+                let jump = (d(q + v) + d(q - v) - 2. * d(q)).abs() / step;
+                worst = worst.max(jump);
+                count += 1;
+            }
+        }
+        println!("{count} surface crossings, worst slope difference {worst}");
+        assert!(count > 1800 && worst < 0.015);
+    }
 }

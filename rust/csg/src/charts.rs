@@ -13,10 +13,18 @@ pub enum Chart {
     Braid,
     /// Radial height with four octaves of cyclic gyroid feedback on X.
     Tides,
+    /// Four smooth octaves over the sphere. See rust/SUN.md.
+    Granules,
 }
 
 impl Chart {
-    pub(crate) const ALL: [Self; 4] = [Self::Schwarz, Self::LogShell, Self::Braid, Self::Tides];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Schwarz,
+        Self::LogShell,
+        Self::Braid,
+        Self::Tides,
+        Self::Granules,
+    ];
 
     pub fn map(self, p: Vec3) -> Vec3 {
         match self {
@@ -33,6 +41,23 @@ impl Chart {
                 let c = u.x * u.x - u.y * u.y;
                 let s = 2. * u.x * u.y;
                 vec3(c * q.x - s * q.y, s * q.x + c * q.y, 0.) / 1.34
+            }
+            Self::Granules => {
+                // |h| <= 0.03036, so max(r-h,2.84) is constant below
+                // 2.8. Skip all four octaves in the interior.
+                let r = p.length();
+                if r < 2.8 {
+                    return Vec3::X * (2.84 / 1.15);
+                }
+                let u = p * (2.5 / r);
+                let mut h = 0.;
+                for (freq, amp) in [(8., 0.007), (20., 0.0022), (50., 0.0007), (125., 0.00022)] {
+                    let a = (freq * u.x).cos();
+                    let b = (freq * u.y).cos();
+                    let c = (freq * u.z).cos();
+                    h += amp * (a * b + b * c + c * a);
+                }
+                Vec3::X * ((r - h).max(2.84) / 1.15)
             }
             Self::Tides => {
                 let r = p.length().max(3.);
@@ -89,6 +114,22 @@ impl Chart {
                 let c=u.x*u.x-u.y*u.y;
                 let s=2.*u.x*u.y;
                 p=vec4f(vec2f(c*q.x-s*q.y,s*q.x+c*q.y)/1.34,0.,p.w);
+            }"
+            }
+            Self::Granules => {
+                "{
+                let r=length(p.xyz);
+                var h=0.;
+                if r>=2.8 {
+                    let u=p.xyz*(2.5/r);
+                    let freq=vec4f(8.,20.,50.,125.);
+                    let amp=vec4f(.007,.0022,.0007,.00022);
+                    for(var j=0;j<4;j++){
+                        let c=cos(u*freq[j]);
+                        h+=amp[j]*dot(c,c.yzx);
+                    }
+                }
+                p=vec4f(max(2.84,r-h)/1.15,0.,0.,p.w);
             }"
             }
             Self::Tides => {
@@ -160,7 +201,7 @@ mod tests {
                 );
             }
         }
-        assert!(Fold::decode_at(&[23, 4], 0).is_none());
+        assert!(Fold::decode_at(&[23, Chart::ALL.len() as u8], 0).is_none());
     }
 
     #[test]

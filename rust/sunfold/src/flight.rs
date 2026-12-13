@@ -16,6 +16,55 @@ const HOME: DVec3 = dvec3(-0.9437606, 2.4698691, 2.0948374);
 // Ground roll is unconstrained. Airborne angular rates are in radians/s.
 const SLEW: f32 = 1.45;
 
+const DIVE_SPEED: f64 = 0.52;
+
+// Displace the polar course towards a diagonal door, then curve back
+// between the rose windows. The opposite hemisphere mirrors the path.
+// Return transverse position, slope and curvature as functions of depth.
+fn solar_course(z: f64) -> (f64, f64, f64) {
+    let (mut x, mut dx, mut ddx) = (0., 0., 0.);
+    let k = 1. / (1.41 * 1.41);
+    for sign in [1., -1.] {
+        let d = z - 3.70 * sign;
+        let lobe = sign * 1.135 * (-k * d * d).exp();
+        x += lobe;
+        dx += -2. * k * d * lobe;
+        ddx += (4. * k * k * d * d - 2. * k) * lobe;
+    }
+    (x, dx, ddx)
+}
+
+fn solar_axis(p: DVec3) -> DVec3 {
+    let axis = [DVec3::X, DVec3::Y, DVec3::Z]
+        .into_iter()
+        .max_by(|a, b| a.dot(p).abs().total_cmp(&b.dot(p).abs()))
+        .unwrap();
+    axis * axis.dot(p).signum()
+}
+
+// Signed axis permutations give the same clearance at all six poles.
+fn solar_steer(p: DVec3, v: DVec3, axis: DVec3, target: f64) -> DVec3 {
+    let z = p.dot(axis);
+    let speed = v.dot(axis);
+    let side = (DVec3::ONE - axis.abs()).normalize();
+    let (x, slope, second) = solar_course(z);
+    let target = target.clamp(-DIVE_SPEED, DIVE_SPEED);
+    let accel = ((target - speed) * 3.).clamp(-0.25, 0.25);
+    // Feed the second derivative of x(z(t)) to the lateral thrusters.
+    // Correct remaining cross-track error with damped feedback.
+    axis * accel
+        + side * (second * speed * speed + slope * accel)
+        + (side * x - (p - axis * z)) * 6.
+        + (side * (slope * speed) - (v - axis * speed)) * 4.8
+}
+
+fn course_angle(z: f64) -> f32 {
+    let t = ((1.86 - z) / 3.72).clamp(0., 1.);
+    let turn = std::f64::consts::PI * t * t * (3. - 2. * t);
+    let tilt = (-solar_course(z).1).atan();
+    (turn + tilt) as f32
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Mode {
     Assist,
@@ -220,12 +269,12 @@ impl Flight {
         self.bodies = system(0.);
         self.zoom = 0.;
         let ray = dvec3(0.39, 0.26, 1.).normalize();
-        let rim = dvec3(1., 0.232, 0.121).normalize();
+        let rim = dvec3(1., 0.118, 0.054).normalize();
         // Hover starts are in free space. For the rolling starts trace
         // the actual inflated CSG, including the rail's curved crown.
         let (mut q, mut forward, mut up) = match index {
-            1 => (rim * 6.2, -dvec3(0., 0.232, 0.121), rim),
-            2 => (dvec3(0.52, 0.31, 7.26), dvec3(-0.15, -0.09, -1.), DVec3::Y),
+            1 => (rim * 6.2, -dvec3(0., 0.118, 0.054), rim),
+            2 => (dvec3(0.23, 0.13, 6.63), dvec3(-0.18, -0.12, -1.), DVec3::Y),
             3 => (dvec3(4.97, 0.91924, 0.91924), dvec3(0., -1., 1.), DVec3::X),
             4 => (dvec3(4.35, 1.6, 1.37), dvec3(-0.26, 0.15, -1.), DVec3::X),
             5 => (
@@ -255,7 +304,7 @@ impl Flight {
         self.overview = index == 0;
         if index == 7 {
             self.mode = Mode::Transit;
-            self.v = DVec3::NEG_Z * 0.96;
+            self.v = DVec3::NEG_Z * DIVE_SPEED;
         }
     }
     pub fn home(&mut self) {
@@ -466,6 +515,12 @@ impl Flight {
     }
     pub fn transfer(&mut self) {
         self.manual(false);
+        // Keep the selected exit fixed even when crossing a symmetry plane.
+        self.normal = if self.distance(SUN) < 1.5 {
+            solar_axis(self.p)
+        } else {
+            DVec3::ZERO
+        };
         self.mode = Mode::Transfer;
     }
     pub fn can_descend(&self) -> bool {
@@ -486,11 +541,8 @@ impl Flight {
         // contain large holes, so look for rock on the actual field.
         let mut course = None;
         if i == SUN {
-            // Each open axial chimney leads all the way to the core.
-            course = [DVec3::X, DVec3::Y, DVec3::Z]
-                .into_iter()
-                .max_by(|a, b| a.dot(up).abs().total_cmp(&b.dot(up).abs()))
-                .map(|axis| axis * axis.dot(up).signum());
+            // Pick the closest mouth. The descent steers around its landing bowl.
+            course = Some(solar_axis(up));
         } else {
             for j in 0..180 {
                 let angle = (j as f64).sqrt() * 0.10;
@@ -817,20 +869,15 @@ impl Flight {
             return (target - rel) * 3. - dir * rel.length_squared() / radius;
         }
         if self.mode == Mode::Descend {
-            let sideways = r - self.normal * r.dot(self.normal);
-            let h = if to == SUN {
-                r.dot(self.normal) - 1.4
-            } else {
-                (self.field(to, r) - HULL).max(0.)
-            };
-            if to == SUN && h.abs() < 0.012 && rel.length() < 0.02 {
-                self.mode = Mode::Assist;
+            if to == SUN {
+                if (r.dot(self.normal) - 1.3).abs() < 0.012 && rel.length() < 0.02 {
+                    self.mode = Mode::Assist;
+                }
+                return solar_steer(r, rel, self.normal, 1.3 - r.dot(self.normal));
             }
-            let down = if to == SUN {
-                (h * 1.2).clamp(-0.55, 0.68)
-            } else {
-                (h * 1.7 + 0.038).min((h * 0.43).sqrt() + 0.038).min(0.43)
-            };
+            let sideways = r - self.normal * r.dot(self.normal);
+            let h = (self.field(to, r) - HULL).max(0.);
+            let down = (h * 1.7 + 0.038).min((h * 0.43).sqrt() + 0.038).min(0.43);
             return (-self.normal * down - sideways * 1.4 - rel) * 4.;
         }
         if self.mode == Mode::Insert {
@@ -848,6 +895,12 @@ impl Flight {
                 self.mode = Mode::Assist;
             }
             return -rel * 6.;
+        }
+        if self.normal != DVec3::ZERO {
+            if self.p.dot(self.normal) < 6.2 {
+                return solar_steer(self.p, self.v, self.normal, DIVE_SPEED);
+            }
+            self.normal = DVec3::ZERO;
         }
         let offset = self.p - self.bodies[i].p;
         let local = offset.normalize_or_zero();
@@ -979,13 +1032,13 @@ impl Flight {
                 Mode::Transit => {
                     // Constant speed through the core, then brake outside
                     // the far lip. Input can interrupt guidance at any time.
-                    if self.p.z < -5.66 {
+                    if self.p.z < -6.49 {
                         if self.v.z >= -0.01 {
                             self.manual(true);
                         }
                         -g + (-self.v * 3.).clamp_length_max(0.39)
                     } else {
-                        -g + (DVec3::NEG_Z * 0.96 - self.v) * 3.
+                        solar_steer(self.p, self.v, DVec3::Z, -DIVE_SPEED) - g
                     }
                 }
                 Mode::Assist if !self.contact => {
@@ -1023,12 +1076,9 @@ impl Flight {
             if self.mode == Mode::Transit {
                 // Add a half-turn over the central crossing. A drag
                 // still changes the pilot's view throughout the turn.
-                let yaw = |z: f64| {
-                    let t = ((2.85 - z) / 5.7).clamp(0., 1.);
-                    (std::f64::consts::PI * t * t * (3. - 2. * t)) as f32
-                };
-                self.attitude =
-                    (Quat::from_rotation_y(yaw(p.z) - yaw(self.p.z)) * self.attitude).normalize();
+                let axis = Vec3::new(1., -1., 0.).normalize();
+                let delta = course_angle(p.z) - course_angle(self.p.z);
+                self.attitude = (Quat::from_axis_angle(axis, delta) * self.attitude).normalize();
             }
             let grounded = self.contact;
             self.contact = false;
@@ -1177,9 +1227,9 @@ mod tests {
     fn solar_transit_turns_brakes_and_releases() {
         let mut f = Flight::new();
         f.visit_sun(7);
-        for _ in 0..2400 {
+        for _ in 0..3900 {
             run(&mut f, 1);
-            assert!(f.clearance() > 0.1);
+            assert!(f.clearance() > 0.1, "{:?} {}", f.p, f.clearance());
         }
         assert!(f.p.z < -6.3 && f.p.z > -7.5 && f.awake & 16 != 0);
         assert!(f.assisted() && f.speed(SUN) < 0.01);
@@ -1448,34 +1498,67 @@ mod tests {
     }
 
     #[test]
-    fn flying_through_the_sun() {
-        let mut f = Flight::new();
-        f.p = DVec3::Z * 7.;
-        f.v = -DVec3::Z;
-        f.manual(false);
-        for i in 0..2000 {
-            run(&mut f, 1);
-            assert!(f.gap(f.p, &f.bodies) >= 0., "{i}");
-            if f.p.z < -6.1 {
-                break;
+    fn approach_and_leave_all_solar_poles() {
+        for axis in [
+            DVec3::X,
+            DVec3::Y,
+            DVec3::Z,
+            DVec3::NEG_X,
+            DVec3::NEG_Y,
+            DVec3::NEG_Z,
+        ] {
+            let mut f = Flight::new();
+            f.start_at(SUN, axis * 6.95, false);
+            f.descend();
+            for entering in [true, false] {
+                for _ in 0..2400 {
+                    run(&mut f, 1);
+                    assert!(f.clearance() > 0.1, "{axis} {:?} {}", f.p, f.clearance());
+                    if f.assisted() {
+                        break;
+                    }
+                }
+                assert!(f.assisted());
+                let z = f.p.dot(axis);
+                if entering {
+                    assert!((z - 1.3).abs() < 0.02);
+                    f.transfer();
+                } else {
+                    assert!(z > 6.5);
+                }
             }
         }
-        assert!(f.p.z < -6.1 && f.awake & 16 != 0);
-        // The photosphere must contain both traversable vents and
-        // solid walls. A single coordinate can move into a new branch.
-        let mut walls = 0;
-        let mut gaps = 0;
-        for i in 0..400 {
-            let q = dvec3(20., (i % 20) as f64, (i / 20) as f64).normalize() * 5.6;
-            let d = f.field(SUN, q);
-            if d < -HULL {
-                walls += 1;
-            }
-            if d > HULL {
-                gaps += 1;
+    }
+
+    #[test]
+    fn solar_wells_have_floors() {
+        let f = Flight::new();
+        // Direct polar drops now catch the landing bowl. The pilot has
+        // to travel sideways in the gap between shells to reach the core.
+        for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
+            assert!(f.field(SUN, axis * 5.7) > 0.4);
+            assert!(f.field(SUN, axis * 4.33) < -HULL);
+        }
+        // Equal-area sampling at the mid-depth of both decks. No
+        // direction through the outer wall can also clear the inner one.
+        let mut openings = 0;
+        const N: usize = 32768;
+        for i in 0..N {
+            let z = 1. - (2 * i + 1) as f64 / N as f64;
+            let (s, c) = (2.399963229728653 * i as f64).sin_cos();
+            let r = (1. - z * z).sqrt();
+            let ray = dvec3(c * r, s * r, z);
+            if f.field(SUN, ray * 5.6) > 0. {
+                openings += 1;
+                assert!(f.field(SUN, ray * 3.37) < -HULL, "{ray}");
             }
         }
-        assert!(walls > 60 && gaps > 60, "walls {walls} gaps {gaps}");
+        let fraction = openings as f64 / N as f64;
+        println!(
+            "{openings} open directions of {N}, {:.2}% of the shell",
+            100. * fraction
+        );
+        assert!((0.02..0.08).contains(&fraction));
     }
     #[test]
     fn lift_roll_and_park() {

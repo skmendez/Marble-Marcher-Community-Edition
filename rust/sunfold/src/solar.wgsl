@@ -141,6 +141,35 @@ fn photosphere(q:vec3f, d:vec3f, pixel:f32)->vec3f{
         +vec3f(2.2,2.,1.4)*(hot*hot+rim*.85);
 }
 
+// The bowl points to four diagonal exits. The same rose light outlines
+// the gates in the floor below. These markings live in world space.
+fn waymarks(q:vec3f,r:f32,c:vec3f)->vec3f{
+    if r>4.44 || r<3.12 {return c;}
+    let v=abs(q);
+    let pole=max(v.x,max(v.y,v.z));
+    if r>4.18 {
+        let rho2=max(0.,dot(q,q)-pole*pole);
+        let rho=sqrt(rho2);
+        // In the small polar cap this is sin(2*azimuth)^2 without
+        // choosing a meridian. The centre fades before the singularity.
+        let ray=2.*v.x*v.y*v.z/max(.001,pole*rho2);
+        let spoke=pow(min(1.,ray),24.)*smoothstep(.04,.18,rho);
+        let point=1.-smoothstep(.009,.027,abs((1.-ray)*.9+rho-.55));
+        let band=1.-smoothstep(.008,.025,abs(rho-.48));
+        let mask=(1.-smoothstep(.59,.68,rho))*smoothstep(4.3,4.38,r)*(1.-smoothstep(4.40,4.44,r));
+        let enamel=c*vec3f(.9,.24,.64)+vec3f(.33,.018,.036);
+        return mix(c,enamel+vec3f(3.6,1.58,.81)*(spoke+.4*band+.65*point*smoothstep(.15,.37,rho)),mask);
+    }
+    if r<3.7 {
+        let along=(pole+.23*(v.x+v.y+v.z-pole))*inverseSqrt(1.+2.*.23*.23);
+        let g=sqrt(max(0.,dot(q,q)-along*along));
+        let gate=(1.-smoothstep(.43,.58,g))*(1.-smoothstep(3.67,3.7,r))*smoothstep(3.12,3.15,r);
+        let edge=1.-smoothstep(.012,.036,abs(g-.394));
+        return mix(c,c*vec3f(1.,.26,.9)+vec3f(.72,.049,.19)+vec3f(2.6,.9,.74)*edge,gate);
+    }
+    return c;
+}
+
 fn solar_wall(q:vec3f,d:vec3f,t:f32)->vec3f{
     let e=max(.00012,t*f.up.w*.85);
     let k=vec2f(1.,-1.);
@@ -169,6 +198,7 @@ fn solar_wall(q:vec3f,d:vec3f,t:f32)->vec3f{
     c+=vec3f(.17,.015,.006)+rail*vec3f(.22,.045,.02);
     c+=gold*(.45*vein+rim*rim*1.1+hot*hot*.27);
     c+=vec3f(.22,.034,.007)*(1.-exp(-.38*t));
+    c=waymarks(q,r,c);
     if f.pearl.w>0. {
         let marble=length(q+f.star.xyz-f.pearl.xyz)/f.pearl.w;
         c*=.14+.86*smoothstep(1.,2.55,marble);
@@ -189,7 +219,8 @@ fn stellar_ray(d:vec3f,limit:f32)->SolarRay{
     var t=range.x;
     var hit=false;
     if distance<20. {
-        for(var j=0;j<125;j++){
+        // A ray can skim a rail, then still need to reach a distant floor.
+        for(var j=0;j<224;j++){
             let s=de_star(vec4f(o+d*t,1.));
             if s<max(.000018,t*f.up.w*.44){hit=true;break;}
             t+=s;

@@ -64,7 +64,10 @@ fn dust(q:vec3f)->f32{
     let p=floor(q.z);
     let z=fract(q.z);
     let a=q.xy+vec2f(37.,17.)*p;
-    return mix(noise(a),noise(a+vec2f(37.,17.)),z*z*(3.-2.*z))-.5;
+    // Form a shared slice identically from either side. Adding the
+    // offset to a rounded address can shift a high-frequency sample.
+    let b=q.xy+vec2f(37.,17.)*(p+1.);
+    return mix(noise(a),noise(b),z*z*(3.-2.*z))-.5;
 }
 // A narrow stripe covers part of a coarse pixel. Replace just the
 // unresolved portion by its average coverage instead of losing its light.

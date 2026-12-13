@@ -406,7 +406,7 @@ finite thrust and a gradual fade into free flight. Coast cuts power.
 The orbit controller establishes tangential velocity before cutting its
 engines. Transfers use feedback to skirt other planets and match the
 destination's motion. Land probes the actual folded field for an approach.
-Enter sun aligns with an axial opening, then descends to the inner chamber.
+Enter sun lines up with a polar mouth and steers around the landing bowl through a [staggered inner gate](SUN.md). A transfer from the central chamber follows the curved route back up.
 These controllers can get stuck under overhangs. Manual input takes over.
 
 ### Planning a burn
