@@ -17,7 +17,7 @@ pub(crate) const PROFILES: [&str; 8] = [
     "HULL",
 ];
 
-/// All four param tables share one tree. Select a table once per intersected
+/// Default flight and survey share one tree. Select a table once per intersected
 /// bounding sphere and run the very same tracer as the Bevy scene browser.
 pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -> String {
     let switches = PROFILES
@@ -25,7 +25,12 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
         .join("\n");
     let island = &explorer.islands[0];
     let slots = island.params.slots().len();
-    let stone = generate_named_scene_functions(&island.stone, "stone");
+    let gallery = flight && explorer.planetoids;
+    let stone = if gallery {
+        gallery_functions()
+    } else {
+        generate_named_scene_functions(&island.stone, "stone")
+    };
     // Both survey tools stay at the local origin with radius -1 in flight.
     // Their distance |p| + 1 always exceeds the chamber's |p| - INNER.
     // Omit both sphere evaluations from every march, normal and shadow ray.
@@ -39,6 +44,7 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     let material = include_str!("sun.wgsl");
     format!(
         "const FLIGHT:bool={flight};
+const GALLERY:bool={gallery};
 {switches}
 const N:u32={COUNT}u;
 const RELIEF:f32={RELIEF};
@@ -132,4 +138,43 @@ fn flight_cuts_match_the_collision_field() {
             );
         }
     }
+}
+
+// Reuse one spare flight slot as the dispatch key. All the existing
+// primary, secondary and eclipse paths already select the body's slots.
+fn gallery_functions() -> String {
+    use crate::planetoids::TREE_SLOT;
+    use std::fmt::Write;
+    let mut src = String::new();
+    for i in 0..COUNT {
+        src.push_str(&generate_named_scene_functions(
+            &crate::planetoids::body(i),
+            &format!("moon{i}"),
+        ));
+    }
+    for (name, ty) in [("de", "f32"), ("col", "vec4f")] {
+        writeln!(
+            src,
+            "fn {name}_stone(p:vec4f)->{ty} {{ switch u32(params[{TREE_SLOT}].x) {{"
+        )
+        .unwrap();
+        for i in 0..COUNT - 1 {
+            writeln!(src, "case {i}u: {{return {name}_moon{i}(p);}}").unwrap();
+        }
+        writeln!(
+            src,
+            "default: {{return {name}_moon{}(p);}} }} }}",
+            COUNT - 1
+        )
+        .unwrap();
+    }
+    src
+}
+
+#[test]
+fn validate_gallery() {
+    let mut me = Explorer::new();
+    me.use_planetoids();
+    validate_module(&source(&me, true, None));
+    validate_module(&samples(&me));
 }

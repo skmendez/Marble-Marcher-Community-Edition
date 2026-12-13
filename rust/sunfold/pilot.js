@@ -47,12 +47,13 @@ function flightMeter(){
 function startFlight(detail,native) {
   const samples=sampleBudget()
   const ship = new Flight()
+  if(planetoids)ship.use_planetoids()
   ship.restore_voices(memory.voices)
   const speed = $('velocity')
   const control = $('drive')
   const meter = flightMeter()
   const fingers = new Map()
-  const archive = 'sunfold.orbits1'
+  const archive = planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
   let pins = []
   try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&p.state.length===19) } catch {}
   let modal = null, first = false, tracking = false, hold, previous, stamp = 0
@@ -60,6 +61,45 @@ function startFlight(detail,native) {
   let active = true
   const chart = flightChart(ship, dismiss, n=>{tracking=n}, logbook)
   const bodyName = i=>ship.name(i)
+  const tour = $('tour')
+  let chapter=1, onGround=false, rolling=false
+  function visit(index,land=false) {
+    clearInput()
+    tracking=false
+    rate=1
+    first=false
+    setTools(false)
+    chapter=(index+4)%4
+    ship.visit(chapter,land)
+    showChapter(chapter,ship.parked())
+    gpu.forget_view()
+    stamp=0
+    disturb()
+  }
+  function showChapter(index,land) {
+    chapter=index
+    onGround=land
+    $('moon').textContent=bodyName(chapter)
+    $('arrive').textContent=land?'Wide view':'Land'
+    $('roll').hidden=!land
+  }
+  if(planetoids){
+    $('prevMoon').onclick=()=>visit(chapter-1)
+    $('nextMoon').onclick=()=>visit(chapter+1)
+    $('arrive').onclick=()=>visit(chapter,!onGround)
+    const roll=$('roll')
+    roll.onpointerdown=e=>{
+      roll.setPointerCapture(e.pointerId)
+      rolling=true
+      disturb()
+    }
+    roll.onlostpointercapture=roll.onpointercancel=roll.onpointerup=()=>{rolling=false}
+    roll.oncontextmenu=e=>e.preventDefault()
+    roll.onkeydown=e=>{if(e.key==='Enter'){rolling=true;disturb()}}
+    roll.onkeyup=()=>{rolling=false}
+    roll.onblur=()=>{rolling=false}
+    visit(1)
+  }
   // 100 metres per simulation unit. Show altitude only close to the ground.
   function telemetry() {
     const mode=ship.mode(), i=ship.nearest()
@@ -91,6 +131,11 @@ function startFlight(detail,native) {
         distanceText(ship.distance(relative))+' to centre'
     }
     $('readout').hidden=first
+    if(planetoids){
+      if(i<4 && chapter!==i)showChapter(i,ship.parked())
+      if(ship.parked() && i<4 && !onGround)showChapter(i,true)
+      tour.hidden=first||!cue.hidden||!$('warp').hidden
+    }
   }
   function disturb(){
     lastInput=performance.now()
@@ -108,6 +153,7 @@ function startFlight(detail,native) {
     $('roseKey').querySelector('use').setAttribute('href',open?'#close':'#rose')
   }
   function clearInput() {
+    rolling=false
     down.clear()
     fingers.clear()
     previous=null
@@ -145,7 +191,7 @@ function startFlight(detail,native) {
         if(ship.restore(state)){tracking=false;dismiss()}
       }
       const link=iconButton('Copy link','share',async ()=>{
-        const url=location.origin+location.pathname+'#flight='+state.join(',')
+        const url=location.origin+location.pathname+(planetoids?'?planetoids':'')+'#flight='+state.join(',')
         try {await navigator.clipboard.writeText(url); acknowledge(link)}
         catch { prompt('Link',url) }
       })
@@ -234,7 +280,13 @@ function startFlight(detail,native) {
   }
   $('bookmark').onclick=pinShip
   $('survey').onclick=()=>location.assign('?atlas')
-  $('home').onclick=()=>{ship.home();tracking=false;dismiss()}
+  function home(){
+    if(planetoids)return visit(1)
+    ship.home()
+    tracking=false
+    gpu.forget_view()
+  }
+  $('home').onclick=()=>{home();dismiss()}
   $('back').onclick=dismiss
   $('cover').onclick=e=>{if(e.target===$('cover'))dismiss()}
 
@@ -327,9 +379,11 @@ function startFlight(detail,native) {
     if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()
     if(e.repeat)return
     const one={Space:toggleDrive,KeyB:brake,KeyP:pinShip,KeyM:()=>openPanel('planner'),
-      KeyH:cockpit,KeyF:listen,Slash:()=>openPanel('guide'),KeyR:()=>{tracking=false;ship.home();gpu.forget_view()},
+      KeyH:cockpit,KeyF:listen,Slash:()=>openPanel('guide'),KeyR:home,
       KeyT:$('warp').onclick, KeyO:()=>{ship.orbit();tracking=true}}
-    if(one[e.code])one[e.code]()
+    if(planetoids && /^Digit[1-4]$/.test(e.code))visit(Number(e.code.slice(-1))-1)
+    else if(planetoids && e.code==='KeyL')visit(chapter,!onGround)
+    else if(one[e.code])one[e.code]()
     else down.add(e.code)
     disturb()
   }
@@ -366,7 +420,7 @@ function startFlight(detail,native) {
       tracking=false
       ship.look(dx*dt*1.6,dy*dt*1.6,roll*dt*1.6)
     }
-    const x=axis('KeyD','KeyA'),y=axis('KeyE','KeyQ'),z=axis('KeyW','KeyS')
+    const x=axis('KeyD','KeyA'),y=axis('KeyE','KeyQ'),z=rolling?1:axis('KeyW','KeyS')
     if(x||y||z)rate=1
     ship.advance(Math.min(dt*rate,rate===1?2:1),x,y,z,down.has('ShiftLeft')||down.has('ShiftRight'))
     if(tracking)ship.aim()
@@ -381,7 +435,7 @@ function startFlight(detail,native) {
       lastSound=now
     }
     const resting=ship.parked() || (ship.assisted() && !ship.stabilizing() && ship.speed(ship.nearest())<.003)
-    const refine=resting && !down.size && !fingers.size && now-lastInput>=220
+    const refine=resting && !rolling && !down.size && !fingers.size && now-lastInput>=220
     telemetry()
     const draw=perf?.time()
     let submitted=false,phases=1

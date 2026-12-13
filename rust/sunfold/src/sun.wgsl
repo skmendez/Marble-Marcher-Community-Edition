@@ -98,6 +98,7 @@ var<private> lastStone:f32;
 fn de_scene(p:vec4f)->f32{
     let stone=de_stone(p);
     lastStone=stone;
+    if GALLERY {return stone;}
     let cut=de_cuts(p);
     return rounded_max(stone,rounded_max(-cut,-mix(cut,stone,RELIEF)));
 }
@@ -151,7 +152,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
     let shell=smoothstep(.03,.34,vein)*(1.-smoothstep(.5,.91,vein));
     // On Bloom, the lower terraces collect verdigris. Fine streaks of
     // opal follow the tide line, with the peaks left in the sun.
-    if k==1u {
+    if !GALLERY && k==1u {
         let pool=length(p)-3.30+.032*grain+.0011*tooth+.033*mineral;
         let water=1.-smoothstep(-.14,.20,pool);
         let tide=pool*143.+2.*grain+.51*tooth+.82*dust(p*95.);
@@ -162,6 +163,23 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
         let teal=mix(vec3f(.009,.039,.061),vec3f(.063,.275,.232),mineral);
         base=mix(coral,teal,water);
         base=mix(base,vec3f(.95,.83,.57),.24*seam);
+    }
+    if GALLERY {
+        let r=length(p);
+        let shade=.19+.68*mineral+.1*grain;
+        if k==0u {
+            let gold=select(vec3f(.046,.45,.52),vec3f(.98,.51,.14),abs(length(p.xy-vec2f(.935,0.))-1.87)<.78 && abs(p.z)<.78);
+            base=mix(gold,vec3f(.96,.85,.58),.45*shade);
+        } else if k==1u {
+            let edge=smoothstep(3.42,3.79,r+.035*grain);
+            base=mix(mix(vec3f(.05,.008,.037),vec3f(.61,.092,.084),shade),
+                     vec3f(.92,.5,.18),edge);
+        } else if k==2u {
+            let cold=smoothstep(1.8,3.36,r);
+            base=mix(vec3f(1.,.32,.08),mix(vec3f(.004,.04,.16),vec3f(.29,.69,.97),shade*shade),cold);
+        } else {
+            base=mix(vec3f(.13,.006,.136),vec3f(1.,.32,.08),shade);
+        }
     }
     let lamp=f.pearl.xyz-f.worlds[k].sphere.xyz-p;
     let dist=length(lamp);
@@ -206,6 +224,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
         let radial=p/max(.0001,polyp);
         let daylight=smoothstep(-.26,.15,dot(radial,sun));
         var direct=irradiance(to);
+        if GALLERY {direct=clamp(direct,.92,1.52);}
         if (u32(f.light.x)&(1u<<k))!=0u {direct*=eclipse(world,k);}
         // Keep hollow airless structures open to direct illumination.
         let open=select(daylight,1.,air_radius(k)==0.);
@@ -213,6 +232,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
         hemi=mix(vec3f(.09,.079,.084),vec3f(.25,.39,.59),dot(radial,n)*.5+.5)
                *(.08+daylight*min(1.65,direct)*select(.27,.96,air_radius(k)>0.));
     }
+    if GALLERY {hemi+=vec3f(.119,.15,.23);}
     // Broad occlusion from the marble is strongest directly under it.
     // The tight umbra is cast along the actual light direction above.
     let inv=1./max(.000001,dist);
@@ -228,6 +248,10 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
     let point=fire[k]*(.5+.5*dot(n,-p/max(.0001,polyp)))*.21/(.33+polyp*polyp);
     let bounce=vec3f(.22,.48,.5)*min(.35,4.*gap*gap)*max(.08,dot(n,lamp*inv));
     var c=nacre*(diffuse+point+bounce+.044)*contact;
+    if GALLERY && k==3u {
+        let ember=1.-smoothstep(.42,1.43,length(vec2f(length(p.xz)-2.47,p.y)));
+        c+=ember*ember*vec3f(1.1,.145,.012)*contact;
+    }
     let fres=pow(1.-clamp(dot(n,-rd),0.,1.),3.);
     let gloss=pow(max(0.,dot(reflect(rd,n),sun)),34.)*(1.+tooth*.6);
     c+=warm*shadow*gloss*(.10+.17*inside)+hemi*ao*fres*(.086+.19*polish);

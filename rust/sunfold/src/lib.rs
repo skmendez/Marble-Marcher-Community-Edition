@@ -2,6 +2,7 @@
 mod flight;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
+mod planetoids;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod shader;
 #[cfg(target_arch = "wasm32")]
@@ -23,6 +24,7 @@ const LIMIT: f32 = 21.;
 #[wasm_bindgen]
 pub struct Explorer {
     islands: [Island; COUNT],
+    planetoids: bool,
     pos: Vec3,
     velocity: Vec3,
     pivot: Vec3,
@@ -36,10 +38,16 @@ pub struct Explorer {
 
 #[wasm_bindgen]
 impl Explorer {
+    /// Select the gallery pipeline before creating the renderer.
+    pub fn use_planetoids(&mut self) {
+        self.planetoids = true;
+    }
+
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         let mut me = Self {
             islands: std::array::from_fn(Island::new),
+            planetoids: false,
             pos: Vec3::ZERO,
             velocity: Vec3::ZERO,
             pivot: Vec3::ZERO,

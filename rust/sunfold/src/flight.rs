@@ -30,6 +30,8 @@ enum Mode {
 #[wasm_bindgen]
 pub struct Flight {
     pub(crate) islands: [Island; COUNT],
+    pub(crate) gallery: bool,
+    pub(crate) overview: bool,
     star: Object,
     pub(crate) bodies: System,
     pub(crate) p: DVec3,
@@ -81,6 +83,8 @@ impl Flight {
     pub fn new() -> Self {
         let mut f = Self {
             islands: std::array::from_fn(Island::new),
+            gallery: false,
+            overview: false,
             star: star(),
             bodies: system(0.),
             time: 0.,
@@ -108,26 +112,56 @@ impl Flight {
         f.home();
         f
     }
-    pub fn home(&mut self) {
+    pub fn use_planetoids(&mut self) {
+        self.gallery = true;
+        for (i, island) in self.islands.iter_mut().enumerate() {
+            island.stone = crate::planetoids::body(i);
+        }
+        self.home();
+    }
+    /// A chapter always opens at the same solar time for repeatable light.
+    pub fn visit(&mut self, i: usize, land: bool) {
+        if !self.gallery || i >= COUNT {
+            return;
+        }
         self.time = 0.;
         self.bodies = system(0.);
-        self.p = self.bodies[1].p + HOME;
-        self.v = self.bodies[1].v;
+        let (ray, distance, approach, way) = crate::planetoids::pose(i);
+        let mut q = ray.normalize() * distance;
+        self.attitude = camera_rotation(-ray.as_vec3(), Vec3::Y);
+        let mut parked = false;
+        if land {
+            let up = approach.normalize();
+            let mut r = RADIUS[i];
+            for _ in 0..192 {
+                let d = self.field(i, up * r) - HULL;
+                if d < SKIN * 1.6 {
+                    q = up * r;
+                    let n = self.outward(i, q);
+                    let forward = tangent(n, way) - n * if i == 2 { 0.4 } else { 0.19 };
+                    self.attitude = camera_rotation(forward.as_vec3(), n.as_vec3());
+                    parked = true;
+                    break;
+                }
+                r -= d;
+                if r < 0. {
+                    break;
+                }
+            }
+        }
+        self.start_at(i, q, parked);
+        self.overview = !self.park;
+    }
+    pub fn home(&mut self) {
+        if self.gallery {
+            return self.visit(1, false);
+        }
+        self.time = 0.;
+        self.bodies = system(0.);
         self.attitude = camera_rotation(Vec3::new(-1., 0.22, -0.28), HOME.as_vec3().normalize());
         self.attitude =
             (self.attitude * Quat::from_scaled_axis(Vec3::new(-0.31, 0.33, 0.))).normalize();
-        // The nose points across the ridge so the screen is visible at rest.
-        self.hull = self.attitude * Quat::from_rotation_y(-2.51);
-        self.trim = self.hull;
-        self.bank = Vec3::ZERO;
-        self.spin = Vec3::ZERO;
-        self.thrust = Vec3::ZERO;
-        self.contact = true;
-        self.park = true;
-        self.target = 1;
-        self.remainder = 0.;
-        self.impact = 0.;
-        self.manual(true);
+        self.start_at(1, HOME, true);
     }
     pub fn clock(&self) -> f64 {
         self.time
@@ -154,6 +188,9 @@ impl Flight {
         self.target
     }
     pub fn name(&self, i: usize) -> String {
+        if self.gallery && i < COUNT {
+            return crate::planetoids::NAMES[i].into();
+        }
         NAMES[i.min(SUN)].into()
     }
     pub fn period(&self, i: usize) -> f64 {
@@ -207,6 +244,7 @@ impl Flight {
         std::mem::take(&mut self.impact)
     }
     pub fn manual(&mut self, assist: bool) {
+        self.overview = false;
         self.mode = if assist { Mode::Assist } else { Mode::Coast };
         self.burn = DVec3::ZERO;
         self.impulse = DVec3::ZERO;
@@ -234,6 +272,15 @@ impl Flight {
     pub fn look(&mut self, dx: f32, dy: f32, twist: f32) {
         let rot = Vec3::new(dy, -dx, -twist);
         if rot.is_finite() {
+            if self.overview {
+                let i = self.nearest();
+                let radius = crate::planetoids::pose(i).1;
+                self.attitude = (self.attitude * Quat::from_scaled_axis(rot)).normalize();
+                self.p = self.bodies[i].p + (self.attitude * Vec3::Z).as_dvec3() * radius;
+                self.hull = self.attitude * Quat::from_rotation_y(-2.51);
+                self.trim = self.hull;
+                return;
+            }
             if !self.park && !self.contact {
                 // Accumulate the angle of a drag once. A free look gives
                 // a small, temporary bank without changing our heading.
@@ -361,6 +408,10 @@ impl Flight {
         }
         if input.length_squared() > 0. {
             self.take_control();
+        }
+        // Hold the composition until thrust or guidance takes over.
+        if self.overview {
+            return;
         }
         let command = (self.attitude * input.clamp_length_max(1.)).as_dvec3();
         self.remainder += seconds.clamp(0., 2.);
@@ -498,10 +549,28 @@ fn engine(p: DVec3, b: &System) -> f64 {
     0.46 + 0.94 * (altitude / 6.).min(1.)
 }
 impl Flight {
+    fn start_at(&mut self, i: usize, q: DVec3, parked: bool) {
+        self.p = self.bodies[i].p + q;
+        self.v = self.bodies[i].v;
+        // Face the windshield towards the camera at rest.
+        self.hull = self.attitude * Quat::from_rotation_y(-2.51);
+        self.trim = self.hull;
+        self.bank = Vec3::ZERO;
+        self.spin = Vec3::ZERO;
+        self.thrust = Vec3::ZERO;
+        self.contact = parked;
+        self.park = parked;
+        self.target = i;
+        self.remainder = 0.;
+        self.impact = 0.;
+        self.manual(true);
+    }
+
     fn engine(&self) -> f64 {
         engine(self.p, &self.bodies)
     }
     fn take_control(&mut self) {
+        self.overview = false;
         if !matches!(self.mode, Mode::Assist | Mode::Coast) {
             self.manual(false);
         }
@@ -521,6 +590,9 @@ impl Flight {
         if i == SUN {
             self.star
                 .de(q.as_vec3().extend(1.), &self.islands[0].params) as f64
+        } else if self.gallery {
+            let island = &self.islands[i];
+            island.stone.de(q.as_vec3().extend(1.), &island.params) as f64
         } else {
             self.islands[i].local_de(q.as_vec3()) as f64
         }
@@ -880,6 +952,38 @@ mod tests {
         }
     }
     #[test]
+    fn planetoids_visit_roll_and_lift() {
+        let mut f = Flight::new();
+        f.use_planetoids();
+        for i in 0..COUNT {
+            f.visit(i, false);
+            let wide = f.distance(i);
+            f.advance(1., 0., 0., 0., false);
+            assert!(f.overview && f.clock() == 0.);
+            f.look(0.82, 0.27, 0.1);
+            assert!((f.distance(i) - wide).abs() < 0.00001);
+            f.visit(i, true);
+            assert_eq!(f.nearest(), i);
+            assert!(f.parked() && f.contact && f.clearance() < 2. * SKIN);
+            assert!(f.eye(false).distance(f.p) > 3. * HULL);
+            let start = f.p - f.bodies[i].p;
+            let hull = f.hull;
+
+            for k in 0..120 {
+                f.advance(STEP, 0., 0., 1., false);
+                assert!(f.contact, "left world {i} on tick {k}");
+                assert!(f.gap(f.p, &f.bodies) >= -SKIN);
+            }
+            let travel = (f.p - f.bodies[i].p - start).length() / HULL;
+            assert!(travel > 7., "world {i}, only {travel} radii");
+            assert!(f.hull.angle_between(hull) > 0.05);
+            f.visit(i, true);
+            f.advance(0.15, 0., 1., 0., true);
+            assert!(!f.parked() && f.clearance() > 0.001);
+        }
+    }
+
+    #[test]
     fn orbit_and_coast() {
         let mut f = Flight::new();
         run(&mut f, 600);
@@ -905,6 +1009,37 @@ mod tests {
         }
         assert!(DVec3::from_slice(&prediction[prediction.len() - 3..]).distance(f.p) < 0.002);
     }
+    #[test]
+    fn planetoids_transfers() {
+        for (start, end) in [(0, 1), (1, 2), (2, 3), (3, 0)] {
+            let mut f = Flight::new();
+            f.use_planetoids();
+            f.visit(start, true);
+            f.select(end);
+            f.transfer();
+            for _ in 0..120 {
+                run(&mut f, 120);
+                if f.mode == Mode::Assist {
+                    break;
+                }
+            }
+            assert!(f.can_descend());
+            f.descend();
+            for _ in 0..60 {
+                run(&mut f, 120);
+                if f.parked() {
+                    break;
+                }
+            }
+            assert!(
+                f.parked(),
+                "{start} to {end} {:?} {}",
+                f.mode,
+                f.distance(end)
+            );
+        }
+    }
+
     #[test]
     fn transfer_from_bloom() {
         for i in [2, 0, 3, SUN] {

@@ -176,3 +176,19 @@ main {background:linear-gradient(#717f82,#c9bfad)}
   #cover section {margin:auto}
 }
 @media(max-width:390px){#cover section{padding:13px}#cover h2{font-size:22px}.tabs button{padding:0 10px}}
+
+#tour {
+  position:absolute; top:max(12px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:2px; padding:3px; white-space:nowrap;
+  border-radius:30px; background:#07111eda; border:1px solid #d6edff44; backdrop-filter:blur(16px);
+}
+#moon {font:18px Georgia,serif; text-align:center; min-width:102px}
+#prevMoon,#nextMoon {font:26px Georgia,serif; color:var(--gold); min-width:40px}
+#arrive,#roll {padding:0 15px; min-height:40px; font-size:13px; background:#e3f5ff16}
+#arrive {color:var(--gold)}
+#roll {background:#ffe0ab;color:#141822;touch-action:none}
+#roll:active {background:white}
+@media(max-width:365px){
+  #moon {min-width:84px;font-size:16px}
+  #arrive,#roll {padding:0 9px}
+}

@@ -50,6 +50,7 @@ fn eclipse(p:vec3f,k:u32)->f32 {
     return 1.;
 }
 fn air_radius(i:u32)->f32 {
+    if GALLERY {return 0.;}
     if i==1u{return 4.78;}
     if i==3u{return 4.60;}
     return 0.;
@@ -171,7 +172,8 @@ fn corona(d:vec3f,limit:f32)->vec3f{
     if a<0. || a-f.star.w>limit {return vec3f(0.);}
     let impact=length(f.star.xyz-a*d);
     let r=max(impact/f.star.w-1.,0.);
-    let glow=exp(-r*14.)*.63+exp(-r*3.1)*.19+exp(-r*1.65)*.054;
+    var glow=exp(-r*14.)*.63+exp(-r*3.1)*.19+exp(-r*1.65)*.054;
+    if GALLERY {glow*=smoothstep(0.,f.star.w,a);}
     let stream=dust(5.*normalize(a*d-f.star.xyz+1e-6));
     return vec3f(1.,.54,.18)*glow*(1.+.33*stream)*smoothstep(6.,13.,length(f.star.xyz));
 }

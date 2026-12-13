@@ -121,6 +121,20 @@ impl CodeWriter {
     /// Emit one [`Fold`] step. See the emission table in DESIGN.md §5.
     fn emit_fold(&mut self, fold: &Fold) {
         match fold {
+            Fold::Meridian { major } => self.writeln(&format!(
+                "p = vec4f(length(p.xz) - {}, 0., p.y, p.w);", major.wgsl()
+            )),
+            Fold::RadialPleat { span } => self.writeln(&format!(
+                "{{ let r = length(p.xyz); let a = abs({}); if r > 0.5*a {{ p = vec4f(p.xyz*(abs(r-a)/r),p.w); }} }}",
+                span.wgsl()
+            )),
+            Fold::KelvinCap { radius } => self.writeln(&format!(
+                "{{ let r2 = dot(p.xyz,p.xyz); let a = {}; if r2 > a*a {{ p = vec4f(p.xyz*(a*a/r2),p.w); }} }}",
+                radius.wgsl()
+            )),
+            Fold::GyroidPhase => self.writeln(
+                "p = vec4f(dot(sin(p.xyz),cos(p.yzx))*0.57735026, 0., 0., p.w);"
+            ),
             Fold::Abs => self.writeln("p = vec4<f32>(abs(p.xyz), p.w);"),
             Fold::Menger => self.writeln("menger_fold(&p);"),
             Fold::SmoothAbs { local, world } => {

@@ -8,10 +8,15 @@ from pathlib import Path
 
 from sunfold_metrics import MAX_BODY, Reports, valid
 
-BIND = ("100.73.6.61", 5185)
+GALLERY = "--planetoids" in sys.argv
+BIND = ("100.73.6.61", 5186 if GALLERY else 5185)
 HOSTS = {"latch", "latch.tail68850f.ts.net", BIND[0]}
 ALLOWED = HOSTS | {f"{host}:{BIND[1]}" for host in HOSTS}
-ALLOWED.update({"latch:8445", "latch.tail68850f.ts.net:8445"})
+if GALLERY:
+    ALLOWED = {host + suffix for host in ("latch", "latch.tail68850f.ts.net")
+               for suffix in ("", ":5186", ":8446")}
+else:
+    ALLOWED.update({"latch:8445", "latch.tail68850f.ts.net:8445"})
 FILES = {"index.html", "sun.svg", "style.css", "game.js", "sound.js", "performance.js",
          "perf.html", "perf.css", "perf.js", "renderer.js", "routes.js",
          "sunfold.js", "sunfold_bg.wasm", "choir.jpg", "bloom.jpg",
@@ -35,7 +40,7 @@ class Preview(SimpleHTTPRequestHandler):
         pass
 
     def do_POST(self):
-        if self.path != "/performance":
+        if GALLERY or self.path != "/performance":
             return self.send_error(404)
         if (self.headers.get("Host", "").lower() != "latch.tail68850f.ts.net:8445"
                 or self.headers.get("Origin") != "https://latch.tail68850f.ts.net:8445"):
@@ -64,6 +69,11 @@ class Preview(SimpleHTTPRequestHandler):
     def send_head(self):
         if self.headers.get("Host", "").lower() not in ALLOWED:
             self.send_error(403)
+            return
+        if GALLERY and self.path in ("/", "/index.html"):
+            self.send_response(302)
+            self.send_header("Location", "/?planetoids")
+            self.end_headers()
             return
         path = self.path.split("?", 1)[0]
         if path in ("/perf", "/perf/"):

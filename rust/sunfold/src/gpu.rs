@@ -339,8 +339,13 @@ impl Renderer {
         height: u32,
     ) -> [[f32; 4]; VECTORS] {
         let mut frame = [[0f32; 4]; VECTORS];
-        let eye = ship.eye(quiet);
-        let focal = Explorer::focal(aspect);
+        let eye = ship.eye(quiet || ship.overview);
+        // Keep the entire silhouette in the shorter dimension on phones.
+        let focal = if ship.overview {
+            1.56 * aspect.min(1.)
+        } else {
+            Explorer::focal(aspect)
+        };
         let q = ship.attitude;
         frame[0][3] = focal;
         frame[1] = (q * glam::Vec3::X).extend(aspect).to_array();
@@ -367,6 +372,9 @@ impl Renderer {
             frame[k] = (ship.bodies[i].p - eye).as_vec3().extend(BOUND).to_array();
             for (dst, slot) in frame[k + 1..k + BODY].iter_mut().zip(island.params.slots()) {
                 *dst = slot.to_array();
+            }
+            if ship.gallery {
+                frame[k + 1 + crate::planetoids::TREE_SLOT][0] = i as f32;
             }
         }
         frame[VECTORS - 3] = (-eye)
