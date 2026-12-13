@@ -217,6 +217,38 @@ at 390 × 844 yielded identical pixels at ten poses. On software WebGPU
 the mean render and readback time across five Bloom Sea poses fell
 from 527.1 to 508.7 ms. The speed change on mobile remains unmeasured.
 
+### Android presentation timing
+
+* [x] Match Chrome frames to the display by token and compare their
+  spacing with GPU frequency. Keep the system trace off the server and
+  out of version control. Show only aggregate timing in the preview.
+* [x] Check the two long gaps at scene boundaries. Move synchronous
+  approach simulations out of the transitions and verify that the six
+  trajectories, lighting and measurement windows stay the same.
+
+On the adaptive suite (`b09b6c112525`), the display changed from 120 to
+60 Hz during Bloom Sea. In the following 40 s Android presented 2,401
+Chrome frames. The median gap was 16.65 ms. Two of 2,400 intervals
+exceeded 25 ms, both 33.3 ms near scene changes. The first second of
+the route had several longer gaps around the refresh change.
+
+The [local query](scripts/trace_flight.sql) matched Chrome buffers to
+SurfaceFlinger presentations. Android flagged 2,399 of the 2,401 frames
+for [buffer stuffing](https://perfetto.dev/docs/data-sources/frametimeline).
+The median time between the end of the app frame and presentation was
+31.1 ms, including composition and display. Input timing was unavailable.
+The GPU held 160 MHz in the middle four seconds of Open space and
+1,200 MHz over Amber Vault. Scene times are estimates aligned to the
+last Chrome submission using the benchmark's elapsed times. This trace
+contains neither a GPU busy counter nor the fixed-view idle test.
+
+The second long gap coincided with a 31.7 ms Chrome renderer task. The
+trace has no JavaScript stack to identify it. Build `0f647b1ae1fa`
+prepares all six flight states before the first warm-up, moving the
+3,840-step Amber approach out of that transition. The browser test
+matches poses and lighting every second against the original sequential
+replay. Any change in phone frame gaps remains unmeasured.
+
 ## The first flight
 
 The ship sits on a ridge on Bloom Sea. The windshield and side jets

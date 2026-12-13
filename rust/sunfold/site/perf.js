@@ -198,7 +198,7 @@ async function prepare(){
   log?.renderer(renderer.target,software)
 }
 
-async function scenario(run,index,position){
+async function scenario(run,index,position,ship,advance){
   const route=routes[index]
   const {gpu,target}=renderer
   const software=target!==canvas
@@ -209,7 +209,6 @@ async function scenario(run,index,position){
   $('counter').textContent='Flight '+(position+1)+' / '+run.total
   $('rate').textContent='Warming up'
   $('resolution').textContent=''
-  const advance=replay(ship,route)
   const row=counters(index,run.mode)
   const times=[]
   let warm=0,epoch=0,previous=0,priorPixels=0,lastPaint=0,lastTime=0,skipped=0
@@ -540,6 +539,7 @@ async function run(indices,fixedView=false){
   document.body.classList.add('running')
   $('stop').focus({preventScroll:true})
   log?.begin()
+  const flights=[]
   let lock
   navigator.wakeLock?.request('screen').then(handle=>{
     if(current===run)lock=handle
@@ -550,7 +550,16 @@ async function run(indices,fixedView=false){
     check(run)
     if(fixedView)return await steadyCheck(run)
     if(!indices.length)return await gpuCheck(run)
-    for(const [position,i] of indices.entries())await scenario(run,i,position)
+    // Simulate each approach before the suite. Amber alone needs 3,840
+    // solver steps, enough to miss a refresh between routes on a phone.
+    const steps=indices.map(i=>{
+      const pilot=new Flight()
+      flights.push(pilot)
+      return replay(pilot,routes[i])
+    })
+    for(const [position,i] of indices.entries()){
+      await scenario(run,i,position,flights[position],steps[position])
+    }
     if(indices.length===1)message(routes[indices[0]].name+' complete.')
     else {
       const slowest=results.reduce((a,b)=>a.fps<b.fps?a:b)
@@ -560,6 +569,7 @@ async function run(indices,fixedView=false){
     const reason=run.stop||error.message
     message(reason+(run.finished?' Completed results saved.':''),!run.stop)
   }finally{
+    for(const pilot of flights)pilot.free()
     lock?.release().catch(()=>{})
     current=null
     $('stage').hidden=true

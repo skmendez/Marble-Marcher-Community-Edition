@@ -139,6 +139,23 @@ Each route and each offscreen size appears under **Timings** with a
 [Perfetto](https://perfetto.dev/docs/data-sources/gpu) can also collect
 GPU frequency and counters where the Android driver exposes them.
 
+For an Android system trace recorded with one Chrome tab running the
+benchmark, use the [Perfetto CLI](https://perfetto.dev/docs/analysis/trace-processor)
+on the extracted file locally. Keep system traces outside the preview and
+version control.
+
+```sh
+trace_processor query --format csv -f scripts/trace_flight.sql /path/to/flight.perfetto-trace
+```
+
+The query pairs Chrome frames with Android display frames and groups
+them by second. Look for long gaps at a steady refresh rate. Compare
+the median time from app frame start to display with the portion after
+the frame was ready. The latter includes composition. The 25 ms threshold
+assumes a 60 Hz display. Edge seconds can be partial. GPU clock speed
+is a device-wide time average. Measuring actual utilization requires
+separate driver counters.
+
 To check a shader optimization, keep the two builds in separate directories
 and run `node scripts/compare_flight.cjs old-site new-site` with the Chromium
 setup below. It alternates builds at the same ten poses, compares every RGB

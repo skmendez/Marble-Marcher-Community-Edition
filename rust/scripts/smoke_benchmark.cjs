@@ -164,15 +164,24 @@ async function main(){
     const poses=await page.evaluate(async()=>{
       const {Flight}=await import('./sunfold.js')
       const {routes,replay}=await import('./routes.js')
-      const ship=new Flight()
-      function simulate(hz){
-        return routes.map(route=>{
-          const step=replay(ship,route)
-          for(let i=0;i<=6*hz;i++)step(i/hz)
-          return [ship.voices(),...ship.snapshot()]
-        })
+      const shared=new Flight()
+      const flights=routes.map(()=>new Flight())
+      function simulate(ship,step,hz){
+        const samples=[]
+        for(let i=0;i<=6*hz;i++){
+          step(i/hz)
+          if(i%hz===0)samples.push([ship.voices(),...ship.snapshot()])
+        }
+        return samples
       }
-      try{return [simulate(7),simulate(90)]}finally{ship.free()}
+      try{
+        const steps=routes.map((route,i)=>replay(flights[i],route))
+        return [routes.map(route=>simulate(shared,replay(shared,route),7)),
+          flights.map((ship,i)=>simulate(ship,steps[i],90))]
+      }finally{
+        shared.free()
+        for(const ship of flights)ship.free()
+      }
     })
     assert.deepEqual(poses[0],poses[1])
     await page.tap('article .solo')
