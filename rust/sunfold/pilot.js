@@ -92,7 +92,7 @@ function startFlight(detail,native) {
     $('nextMoon').setAttribute('aria-label','Next route')
     $('arrive').title='Dive or return to orbit (L)'
     $('depth').textContent='Drop in'
-    $('depth').title='Fly toward the centre of your view'
+    $('depth').title='Fly toward the centre of your view. Gold means the outer shell is clear.'
     $('depth').onclick=()=>{
       ship.drop_in()
       gpu.forget_view()
@@ -268,6 +268,15 @@ function startFlight(detail,native) {
       tour.hidden=first||!cue.hidden||!$('warp').hidden
       $('relief').hidden=tour.hidden||!zoomable()||!$('instruments').hidden
       const wide=zoomable()
+      if(solarTour && wide){
+        const drop=$('depth')
+        const clear=ship.sun_entry_clear()
+        if(drop.classList.contains('clearEntry')!==clear){
+          drop.classList.toggle('clearEntry',clear)
+          drop.textContent=clear?'↓ Drop in':'Drop in'
+          drop.setAttribute('aria-label',clear?'Drop in through open fissure':'Drop in')
+        }
+      }
       if(chapter===0 && !wide){
         const name=sandTour&&ship.parked()?'Sirocco':'Free flight'
         if($('moon').textContent!==name)$('moon').textContent=name

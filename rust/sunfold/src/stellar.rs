@@ -359,10 +359,24 @@ impl Star {
     pub fn at(&self, time: f64) -> Weather {
         weather(time, self.state.seed, self.state.tour)
     }
-    pub fn orbit_direction(&self) -> Vec3 {
-        // Drop in follows the centre ray. Put the first warning directly
-        // under it so the pilot can enter without first hunting for a vent.
-        self.vents[0].n
+    pub fn orbit_direction(&self, hull: f32) -> Vec3 {
+        // An arch can rise through the middle of a fully open fissure.
+        // In that case aim just to one side, within the same mouth.
+        let vent = &self.vents[0];
+        let mut widths = [MIN; VENTS];
+        widths[0] = MAX;
+        if self.clear_path(vent.n, widths, hull) {
+            return vent.n;
+        }
+        let y = vent.n.cross(vent.x);
+        for j in 0..12 {
+            let (s, c) = (j as f32 * std::f32::consts::FRAC_PI_6).sin_cos();
+            let ray = (vent.n + 0.044 * (vent.x * c + y * s)).normalize();
+            if self.clear_path(ray, widths, hull) {
+                return ray;
+            }
+        }
+        vent.n
     }
     pub fn weather(&self) -> Weather {
         self.state
@@ -402,13 +416,17 @@ impl Star {
         }
     }
     pub fn de(&self, p: Vec3) -> f32 {
+        self.de_with_widths(p, &self.state.widths)
+    }
+
+    fn de_with_widths(&self, p: Vec3, widths: &[f32; VENTS]) -> f32 {
         let v = p.extend(1.);
         let deck = self.deck.de(v, &self.params);
         // Only a cut with distance below -deck can change max(deck,-cut).
         // Each tapered union is bounded below by the negative width.
         let mut slot = -deck;
         if deck < MAX {
-            for (vent, w) in self.vents.iter().zip(self.state.widths) {
+            for (vent, &w) in self.vents.iter().zip(widths) {
                 if -w < slot {
                     slot = vent.de(p, w, slot);
                 }
@@ -416,6 +434,38 @@ impl Star {
             slot = slot.max(floor_guard(p));
         }
         (deck.max(-slot) - CLOSED).min(self.inside.de(v, &self.params))
+    }
+
+    fn clear_path(&self, ray: Vec3, widths: [f32; VENTS], hull: f32) -> bool {
+        // March the same field as collision, including any elevated arches.
+        // Petals are well below this interval. Leave margin for steering.
+        let mut r = 6.04;
+        for _ in 0..24 {
+            let step = self.de_with_widths(ray * r, &widths) - hull - 0.02;
+            if step <= 0. {
+                return false;
+            }
+            r -= step;
+            if r < 5.3 {
+                return true;
+            }
+        }
+        false
+    }
+
+    // Only used in overview, where the weather follows the clock exactly.
+    // A single eruption has one maximum. The smaller of its two endpoint
+    // widths therefore fits the whole approach. Discard relocating vents.
+    pub fn clear_entry(&self, ray: Vec3, time: f64, hull: f32) -> bool {
+        let next = self.at(time + 3.);
+        let widths = std::array::from_fn(|i| {
+            if self.state.keys[i] == next.keys[i] {
+                self.state.widths[i].min(next.widths[i])
+            } else {
+                MIN
+            }
+        });
+        self.clear_path(ray, widths, hull)
     }
 
     pub fn advance(&mut self, time: f64, dt: f64, p: Vec3, hull: f32, guide: Option<Vec3>) {

@@ -231,6 +231,7 @@ main {background:linear-gradient(#717f82,#c9bfad)}
   padding:3px 4px 3px 16px; font-size:12px;
 }
 #relief label {grid-template-columns:auto min(34vw,170px);gap:12px;height:40px}
+#depth.clearEntry {background:#ffe0ab;color:#141822}
 #depth {color:var(--gold);background:#e3f5ff16;min-width:76px;min-height:40px}
 @media(min-width:930px) {
   #relief {left:calc(var(--left) + 60px);transform:none;bottom:var(--base)}

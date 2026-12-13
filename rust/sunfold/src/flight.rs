@@ -394,6 +394,13 @@ impl Flight {
     pub fn sun_overview(&self) -> bool {
         self.gallery == Gallery::Off && self.overview
     }
+    /// Highlight a straight, hull-sized passage through the outer shell.
+    pub fn sun_entry_clear(&self) -> bool {
+        self.sun_overview()
+            && self
+                .star
+                .clear_entry(self.attitude * Vec3::Z, self.time, HULL as f32)
+    }
     /// Leave the orbit viewer over the exact point beneath the reticle.
     pub fn drop_in(&mut self) {
         if self.sun_overview() {
@@ -428,7 +435,11 @@ impl Flight {
             6 => (dvec3(0., 0., 0.21), DVec3::ONE, DVec3::Y),
             7 => (DVec3::Z * 7.42, DVec3::NEG_Z, DVec3::Y),
             _ => {
-                let ray = self.star.orbit_direction().as_dvec3().normalize();
+                let ray = self
+                    .star
+                    .orbit_direction(HULL as f32)
+                    .as_dvec3()
+                    .normalize();
                 (ray * 13.5, -ray, DVec3::Y)
             }
         };
@@ -1653,6 +1664,52 @@ mod tests {
         f.drop_in();
         assert!(!f.overview && f.assisted() && f.clearance() > 0.29);
         assert!(f.p.normalize().dot(ray) > 0.99999 && f.v.dot(ray) < 0.);
+    }
+
+    #[test]
+    fn entry_cue_tracks_the_aim_and_leaves_time_to_fly() {
+        let mut f = Flight::new();
+        assert!(!f.sun_entry_clear());
+        f.visit_sun(0);
+        f.star.reset(0, 2);
+        f.attitude = Quat::IDENTITY;
+        assert!(!f.sun_entry_clear());
+        f.advance(2., 0., 0., 0., false);
+        f.advance(2., 0., 0., 0., false);
+        f.advance(2., 0., 0., 0., false);
+        assert!(f.sun_entry_clear());
+        f.look(0.65, 0.65, 0.);
+        assert!(!f.sun_entry_clear());
+        f.look(-0.65, -0.65, 0.);
+        assert!(f.sun_entry_clear());
+        for _ in 0..5 {
+            f.advance(2., 0., 0., 0., false);
+        }
+        // The hole is still open now, but too narrow by arrival.
+        assert!(f.field(SUN, DVec3::Z * 5.7) > HULL);
+        assert!(!f.sun_entry_clear());
+    }
+
+    #[test]
+    fn opening_view_avoids_arch_tops() {
+        let mut ship = Flight::new();
+        // Seed 102 in particular puts an arch through the center of the cut.
+        for seed in 0..256u32 {
+            ship.home();
+            ship.seed_sun(seed.wrapping_mul(0x9e3779b9));
+            ship.visit_sun(0);
+            for _ in 0..4 {
+                ship.advance(2., 0., 0., 0., false);
+            }
+            assert!(ship.sun_entry_clear(), "blocked on seed {seed}");
+            ship.drop_in();
+            assert!(!ship.sun_entry_clear());
+            for _ in 0..240 {
+                ship.advance(STEP, 0., 0., 1., false);
+                assert!(!ship.contact, "hit an arch on seed {seed}");
+            }
+            assert!(ship.distance(SUN) < 5.3, "missed on seed {seed}");
+        }
     }
 
     #[test]

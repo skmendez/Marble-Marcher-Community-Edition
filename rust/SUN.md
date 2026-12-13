@@ -4,7 +4,7 @@
 
 ![Eight views from the playable Sun, from the surface to the rose windows at the center](sunfold/media/solar-routes.jpg)
 
-**First entry.** Stay on the opening view. A white filament traces the edge of a red patch in the middle of the Sun. Wait until it splits, tap **Drop in**, then hold **Fly** to pass through the broad center. The thin tips close first. For a closer look choose **Skylight** and hold **Fly** straight ahead.
+**First entry.** Stay on the opening view. A white filament traces the edge of a red patch in the middle of the Sun. Wait until **↓ Drop in** turns gold, tap it, then hold **Fly** to pass through the broad center. The button still works early, but you can slide off the unopened crust. The thin tips close first. For a closer look choose **Skylight** and hold **Fly** straight ahead.
 
 The preview spends 21 seconds above **Skylight** from the warning to the last embers, then follows the 29-second crossing. Drag to turn the sphere. Pinch or use the slider to inspect an opening. **Drop in** starts a slow approach above the point in the middle of the view. Hold **Fly** to continue. **Dive** takes a winding route through two shells, turns the camera as you cross the heart and brakes outside the opposite pole. Look around freely or apply thrust to take over.
 
@@ -27,9 +27,11 @@ My picks for Sunfold are **Skylight**, **Transit**, then **Halo Rail**. Skylight
 
 ## Moving passages
 
-Four independent sequences open around the Sun every 24.5, 26, 27 and 25.5 seconds, with up to 0.65 seconds of jitter per eruption. The clock uses a fresh random seed when the page loads. The initial camera looks straight down the first fissure. Each eruption gets a new direction, rotation and branch geometry. It closes completely before its successor can appear elsewhere.
+Four independent sequences open around the Sun every 24.5, 26, 27 and 25.5 seconds, with up to 0.65 seconds of jitter per eruption. The clock uses a fresh random seed when the page loads. The initial camera looks down the first fissure. If an arch obstructs the center, it tries 12 nearby directions about 2.5° from the axis. Each eruption gets a new direction, rotation and branch geometry. It closes completely before its successor can appear elsewhere.
 
 The warning starts about five seconds before the center breaks through. It uses the same tapered branches, spherical clip, protected floor and shell rounding as the eventual cut. The red patch shows the future footprint. A white filament follows its boundary, pulsing with the convection. It fades as the real rim takes over. The forecast runs in the material pass, so it leaves the collision field and march steps unchanged. The warning strength travels in the unused fourth component of each vent’s right vector. A held opening cannot show its replacement’s warning.
+
+The gold arrow on **Drop in** checks the center ray through the outer shell and any arch along the way. It uses up to 24 collision-field samples between radii 6.04 and 5.3 with an extra 0.02 of clearance around the hull. For each fissure it takes the smaller of the widths now and three seconds ahead, ignoring vents that change sites in that interval. Each eruption has a single maximum, so the smaller width fits throughout the interval. This check is for straight entry through the first shell. It leaves steering and thrust to the pilot.
 
 **Dawn Rim** and **Skylight** reserve the first two eruption sites so the camera and landing line have a reliable target. **Transit** reserves the far-side exit for the crossing. From a polar fissure, follow a white spoke past the rail to one of 24 pink petals in the second shell. A rose outline marks each closed gate. The petals open together every 13.2 seconds. Other fissures can drop you near an arch or directly onto the inner shell. If you miss a gate, there is room to roll around the shell or hover between the arches.
 
