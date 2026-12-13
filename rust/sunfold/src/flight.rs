@@ -133,7 +133,9 @@ pub struct Flight {
     pub(crate) islands: [Island; COUNT],
     pub(crate) gallery: Gallery,
     zoom: f64,
-    pub(crate) overview: bool,
+    // The camera orbits this body even when another body passes closer.
+    // The planner can independently select a different destination.
+    pub(crate) overview: Option<usize>,
     pub(crate) star: Star,
     pub(crate) bodies: System,
     pub(crate) p: DVec3,
@@ -190,7 +192,7 @@ impl Flight {
             islands: std::array::from_fn(Island::new),
             gallery: Gallery::Off,
             zoom: 0.,
-            overview: false,
+            overview: None,
             star: star(),
             bodies: system(0.),
             time: 0.,
@@ -244,7 +246,7 @@ impl Flight {
         self.set_gallery(Gallery::Sand);
     }
     pub fn sand_overview(&self) -> bool {
-        self.gallery == Gallery::Sand && self.overview
+        self.gallery == Gallery::Sand && self.overview == Some(SAND)
     }
     pub fn sand_name(&self, index: usize) -> String {
         [
@@ -287,7 +289,7 @@ impl Flight {
         if index == 0 {
             self.attitude = camera_rotation(-ray.as_vec3(), way.as_vec3());
             self.start_at(SAND, ray * self.gallery.pose(SAND).1, false);
-            self.overview = true;
+            self.overview = Some(SAND);
         } else if index == 1 {
             let view = tangent(ray, way) - ray * 0.57;
             self.attitude = camera_rotation(view.as_vec3(), ray.as_vec3());
@@ -315,7 +317,7 @@ impl Flight {
         self.attitude = camera_rotation(-ray.as_vec3(), up.as_vec3());
         self.zoom = 0.;
         self.start_at(SAND, ray * self.gallery.pose(SAND).1, false);
-        self.overview = true;
+        self.overview = Some(SAND);
     }
     pub fn use_relief(&mut self) {
         self.set_gallery(Gallery::Relief);
@@ -332,7 +334,7 @@ impl Flight {
         self.home();
     }
     pub fn relief_overview(&self) -> bool {
-        self.gallery == Gallery::Relief && self.overview
+        self.gallery == Gallery::Relief && self.overview.is_some()
     }
     pub fn relief_levels(&mut self, n: i32) {
         if !self.relief_overview() {
@@ -354,7 +356,7 @@ impl Flight {
         self.bodies = system(0.);
         self.wind(0.);
         let (ray, distance, mut approach, mut way) = self.gallery.pose(i);
-        if land && self.relief_overview() && self.nearest() == i {
+        if land && self.relief_overview() && self.overview == Some(i) {
             // Keep the patch under the centre of the zoomed view.
             approach = (self.attitude * Vec3::Z).as_dvec3();
             way = (self.attitude * Vec3::Y).as_dvec3();
@@ -373,7 +375,7 @@ impl Flight {
             }
         }
         self.start_at(i, q, parked);
-        self.overview = !self.park;
+        self.overview = (!self.park).then_some(i);
         self.zoom = 0.;
     }
     pub fn sun_name(&self, index: usize) -> String {
@@ -392,7 +394,7 @@ impl Flight {
         .to_string()
     }
     pub fn sun_overview(&self) -> bool {
-        self.gallery == Gallery::Off && self.overview
+        self.overview == Some(SUN)
     }
     /// Highlight a straight, hull-sized passage through the outer shell.
     pub fn sun_entry_clear(&self) -> bool {
@@ -461,7 +463,7 @@ impl Flight {
             self.attitude *= Quat::from_rotation_z(-0.49);
         }
         self.start_at(SUN, q, parked);
-        self.overview = index == 0;
+        self.overview = (index == 0).then_some(SUN);
         if index == 7 {
             self.mode = Mode::Transit;
             self.v = DVec3::NEG_Z * DIVE_SPEED;
@@ -501,14 +503,19 @@ impl Flight {
     pub fn nearest(&self) -> usize {
         nearest(self.p, &self.bodies)
     }
+    /// Body-relative readouts and pins follow the framed world in overview.
+    /// Flight planning and collision queries still use physical proximity.
+    pub fn view_body(&self) -> usize {
+        self.overview.unwrap_or_else(|| self.nearest())
+    }
     pub fn distance(&self, i: usize) -> f64 {
         self.p.distance(self.bodies[i.min(SUN)].p)
     }
     pub fn clearance_in_radii(&self) -> f64 {
-        (self.gap(self.p, &self.bodies) / HULL).max(0.)
+        self.clearance() / HULL
     }
     pub fn clearance(&self) -> f64 {
-        self.gap(self.p, &self.bodies).max(0.)
+        self.gap_to(self.view_body(), self.p, &self.bodies).max(0.)
     }
     pub fn voices(&self) -> u8 {
         self.awake
@@ -573,7 +580,7 @@ impl Flight {
         std::mem::take(&mut self.impact)
     }
     pub fn manual(&mut self, assist: bool) {
-        self.overview = false;
+        self.overview = None;
         self.mode = if assist { Mode::Assist } else { Mode::Coast };
         self.burn = DVec3::ZERO;
         self.impulse = DVec3::ZERO;
@@ -614,18 +621,11 @@ impl Flight {
     pub fn look(&mut self, dx: f32, dy: f32, twist: f32) {
         let rot = Vec3::new(dy, -dx, -twist);
         if rot.is_finite() {
-            if self.overview {
-                let (i, wide, scale) = if self.sun_overview() {
-                    (SUN, 13.5, 0.10_f64.powf(self.zoom))
+            if let Some(i) = self.overview {
+                let (wide, scale) = if i == SUN {
+                    (13.5, 0.10_f64.powf(self.zoom))
                 } else {
-                    // A passing moon can be closer than the planet we are
-                    // framing. Keep the animated overview anchored to Sirocco.
-                    let i = if self.sand_overview() {
-                        SAND
-                    } else {
-                        self.nearest()
-                    };
-                    (i, self.gallery.pose(i).1, 0.005_f64.powf(self.zoom))
+                    (self.gallery.pose(i).1, 0.005_f64.powf(self.zoom))
                 };
                 let turn = rot * Vec3::new(scale as f32, scale as f32, 1.);
                 self.attitude = (self.attitude * Quat::from_scaled_axis(turn)).normalize();
@@ -779,7 +779,7 @@ impl Flight {
             self.take_control();
         }
         // Animated worlds keep their clock running under the orbit viewer.
-        if self.overview {
+        if self.overview.is_some() {
             if self.sun_overview() || self.sand_overview() {
                 self.time += seconds.clamp(0., 2.);
                 self.bodies = system(self.time);
@@ -899,7 +899,7 @@ impl Flight {
 
     // Body-relative pins restore the ephemeris and velocity together.
     pub fn snapshot(&self) -> Vec<f64> {
-        let i = self.nearest();
+        let i = self.view_body();
         let mut s = vec![
             self.time,
             i as f64,
@@ -912,7 +912,7 @@ impl Flight {
         for q in [self.attitude, self.hull] {
             s.extend(q.as_dquat().to_array());
         }
-        if i == SUN || self.sun_overview() {
+        if i == SUN {
             self.star.weather().save(&mut s);
         }
         s.extend([self.orb.roll as f64, self.orb.stroke as f64]);
@@ -1055,7 +1055,7 @@ impl Flight {
         engine(self.p, &self.bodies)
     }
     fn take_control(&mut self) {
-        self.overview = false;
+        self.overview = None;
         if self.mode == Mode::Transit {
             self.manual(true);
         }
@@ -1092,7 +1092,9 @@ impl Flight {
         self.field(i, q) - HULL
     }
     fn gap(&self, p: DVec3, b: &System) -> f64 {
-        let i = nearest(p, b);
+        self.gap_to(nearest(p, b), p, b)
+    }
+    fn gap_to(&self, i: usize, p: DVec3, b: &System) -> f64 {
         let q = p - b[i].p;
         if q.length() > RADIUS[i] + 0.6 {
             q.length() - RADIUS[i] - HULL
@@ -1109,7 +1111,7 @@ impl Flight {
         if self.clearance() > HULL * 24. {
             return Vec3::ZERO;
         }
-        let i = self.nearest();
+        let i = self.view_body();
         self.outward(i, self.p - self.bodies[i].p).as_vec3()
     }
     #[cfg(any(test, target_arch = "wasm32"))]
@@ -1579,6 +1581,9 @@ mod tests {
                 f.advance(2., 0., 0., 0., false);
             }
             assert!(f.sand_overview() && f.clearance() > 0.);
+            assert_eq!(f.view_body(), SAND);
+            assert_eq!(f.speed(f.view_body()), 0.);
+            assert_eq!(f.snapshot()[1], SAND as f64);
             f.land_sand();
             assert!(f.parked() && f.gap(f.p, &f.bodies).abs() < 2. * SKIN);
             assert!(ray.dot((f.p - f.bodies[SAND].p).normalize()) > 0.999999);
@@ -1662,7 +1667,7 @@ mod tests {
         }
         let ray = f.p.normalize();
         f.drop_in();
-        assert!(!f.overview && f.assisted() && f.clearance() > 0.29);
+        assert!(f.overview.is_none() && f.assisted() && f.clearance() > 0.29);
         assert!(f.p.normalize().dot(ray) > 0.99999 && f.v.dot(ray) < 0.);
     }
 
@@ -1842,7 +1847,7 @@ mod tests {
             f.visit(i, false);
             let wide = f.distance(i);
             f.advance(1., 0., 0., 0., false);
-            assert!(f.overview && f.clock() == 0.);
+            assert!(f.overview.is_some() && f.clock() == 0.);
             f.look(0.82, 0.27, 0.1);
             assert!((f.distance(i) - wide).abs() < 0.00001);
             f.visit(i, true);
@@ -1864,6 +1869,38 @@ mod tests {
             f.advance(0.15, 0., 1., 0., true);
             assert!(!f.parked() && f.clearance() > 0.001);
         }
+    }
+
+    #[test]
+    fn rotating_an_overview_keeps_the_hud_and_pin_on_the_framed_body() {
+        let mut f = Flight::new();
+        f.seed_sun(9);
+        f.visit_sun(0);
+        f.look(0.95, 0., 0.);
+        f.advance(2., 0., 0., 0., false);
+        assert_eq!(f.nearest(), 0);
+        assert!(f.speed(f.nearest()) > 0.6);
+        f.select(2);
+        assert_eq!(f.view_body(), SUN);
+        assert_eq!(f.speed(f.view_body()), 0.);
+        assert!((f.clearance() - (13.5 - RADIUS[SUN] - HULL)).abs() < 1e-6);
+        assert!(f.gap(f.p, &f.bodies) < f.clearance());
+        let pin = f.snapshot();
+        assert_eq!(pin.len(), 34);
+        assert_eq!(pin[1], SUN as f64);
+        assert_eq!(pin[2], 2.);
+        assert_eq!(&pin[8..11], &[0.; 3]);
+        let mut restored = Flight::new();
+        assert!(restored.restore(&pin));
+        assert_eq!(restored.p, f.p);
+        assert_eq!(restored.v, f.v);
+        assert_eq!(restored.star.weather(), f.star.weather());
+
+        // Leave the viewer at the same position. Flight should immediately
+        // report the speed relative to The Choir again.
+        f.manual(true);
+        assert_eq!(f.view_body(), 0);
+        assert!(f.speed(f.view_body()) > 0.6);
     }
 
     #[test]

@@ -337,9 +337,9 @@ impl Renderer {
         height: u32,
     ) -> [[f32; 4]; VECTORS] {
         let mut frame = [[0f32; 4]; VECTORS];
-        let eye = ship.eye(quiet || ship.overview);
+        let eye = ship.eye(quiet || ship.overview.is_some());
         // Keep the entire silhouette in the shorter dimension on phones.
-        let focal = if ship.overview {
+        let focal = if ship.overview.is_some() {
             1.56 * aspect.min(1.)
         } else {
             Explorer::focal(aspect)

@@ -479,6 +479,13 @@ The preview samples the same gravity, engine limits and moving bodies over
 The line between a future target and the ship marks the closest sampled
 approach in three dimensions. Forecasts are approximate. Small errors grow
 near terrain. The chart previews one new manoeuvre from the current state.
+
+In overview, the speed, clearance and saved flight pins use the world
+framed by the camera. Rotating past another body or selecting a destination
+on the chart leaves this reference in place. Flight planning and collision
+checks still use physical proximity. Leaving overview restores the usual
+flight readouts.
+
 Flight pins preserve the epoch, pose and relative velocity. New pins
 store collar angle and seat travel as the last two values. An ordinary
 pin has 21 values. A solar pin has 34, including the 13 values for the

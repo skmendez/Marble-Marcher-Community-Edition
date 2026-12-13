@@ -228,7 +228,7 @@ function startFlight(detail,native) {
   // Orbital altitude is relative to the reference sphere. The down arrow
   // on the speed readout is clearance above the actual folded terrain.
   function telemetry() {
-    const mode=ship.mode(), i=ship.nearest()
+    const mode=ship.mode(), i=ship.view_body()
     const heading=mode==='Transfer'||(tracking&&mode!=='Parked')
     const targetHeight=ship.target_altitude()
     const relative=heading&&targetHeight<0?ship.target():i
@@ -356,7 +356,8 @@ function startFlight(detail,native) {
     catch {warn('Storage unavailable')}
   }
   function pinShip(){
-    pins.unshift({name:ship.name(ship.nearest())+' · '+ship.mode(),state:Array.from(ship.snapshot())})
+    const state=Array.from(ship.snapshot())
+    pins.unshift({name:ship.name(state[1])+' · '+ship.mode(),state})
     save()
     acknowledge($('bookmark'))
   }
