@@ -29,6 +29,24 @@ pub const CENTRES: [Vec3; COUNT] = [
     vec3(0., 4., 11.),
 ];
 
+/// Permanent cuts shared by the flight shader and the editable atlas.
+/// The Z tunnel connects even a dense fold to its central chamber.
+pub(crate) fn passage() -> Object {
+    let chamber = Object::Sphere {
+        radius: ScalarValue::Const(INNER),
+    };
+    let tunnel = Object::Fractal {
+        fold: Fold::Rotate {
+            axis: Axis::X,
+            mat: Mat2Value::Const(scenes::rotation_mat2(FRAC_PI_2)),
+        },
+        base: Box::new(Object::Cylinder {
+            radius: ScalarValue::Const(0.31),
+        }),
+    };
+    Object::Union(Box::new(chamber), Box::new(tunnel))
+}
+
 /// A spherical difference in island coordinates. The two handles are
 /// shared by CPU distance queries and the generated shader.
 struct Cutter {
@@ -90,26 +108,14 @@ impl Island {
             offset: ScalarValue::Param(params.alloc_scalar(bevel)),
         };
         let (rock, fold) = scenes::smooth_classic(&mut params, local, world, seed);
-        let sphere = |radius| Object::Sphere {
-            radius: ScalarValue::Const(radius),
+        let bound = Object::Sphere {
+            radius: ScalarValue::Const(BOUND),
         };
-        let clipped = Object::Intersect(Box::new(rock), Box::new(sphere(BOUND)));
-        // A through passage along Z gives even a dense fold a navigable
-        // route to its heart without using phase.
-        let tunnel = Object::Fractal {
-            fold: Fold::Rotate {
-                axis: Axis::X,
-                mat: Mat2Value::Const(scenes::rotation_mat2(FRAC_PI_2)),
-            },
-            base: Box::new(Object::Cylinder {
-                radius: ScalarValue::Const(0.31),
-            }),
-        };
-        let chamber = Object::Union(Box::new(sphere(INNER)), Box::new(tunnel));
+        let clipped = Object::Intersect(Box::new(rock), Box::new(bound));
         let (moving, lens) = Cutter::new(&mut params);
         let (fixed, cut) = Cutter::new(&mut params);
         let cutters = Object::Union(Box::new(lens), Box::new(cut));
-        let voids = Object::Union(Box::new(chamber), Box::new(cutters));
+        let voids = Object::Union(Box::new(passage()), Box::new(cutters));
         let mut island = Self {
             stone: clipped,
             cuts: voids,

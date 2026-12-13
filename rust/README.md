@@ -100,8 +100,9 @@ each last about six seconds. The selected flight budget has no effect.
 Each bar represents a window of about a second. FPS counts submissions.
 GPU pass averages sampled timestamps from the frames in that window,
 including delayed results. Blank slots have no sample. P95 gap is the
-95th percentile of intervals between submissions. CPU draw measures the
-time spent submitting a frame. Compare the two continuous periods first.
+95th percentile of intervals between submissions. **Over 30 ms** counts
+the share of longer gaps, including the deliberate waits in Idle. CPU draw
+measures the time spent submitting a frame. Compare the two continuous periods first.
 If pass times hold steady while frame gaps grow, check the browser and
 presentation timeline. If pass times rise on the same image, check GPU
 frequency and other GPU activity in a device trace. A screen recording

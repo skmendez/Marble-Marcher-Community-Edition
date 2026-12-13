@@ -186,6 +186,37 @@ software WebGPU. A separate local test with timestamp queries disabled
 kept cadence data and showed gaps for missing GPU times. The flight meter
 and test keep the top of the screen free for the phone's hardware graphs.
 
+### Fixed-view phone result
+
+On build `ebdab3ca1eef` the same 330k-pixel view averaged 39.7 submissions/s
+at first, 2.1 while sleeping, then 55.6 after resuming. Sampled pass
+durations averaged 18.99, 87.88 and 17.41 ms respectively. The long
+sleep is outside the timestamps. GPU frequency was unavailable.
+
+| Interval | Submissions/s | GPU pass | CPU draw | Gaps over 30 ms |
+|---|---:|---:|---:|---:|
+| First two seconds | 49.9 | 17.41 ms | 0.50 ms | 15 of 101 |
+| Seconds three through five | 31.0 | 19.98 ms | 0.61 ms | 86 of 93 |
+| Last five seconds after resume | 57.1 | 17.41 ms | 0.54 ms | 0 of 285 |
+
+Two effects deserve separate checks. The cost of the same pass changes
+with the draw schedule. Submission gaps also cluster around 33 ms even
+when the sampled GPU time is closer to 20 ms. The timestamps alone cannot
+identify the cause or measure how much of the GPU the browser occupies.
+
+* [x] Report the share of gaps over 30 ms in each phase and window.
+* [x] Reduce the cost of each distance evaluation without lowering
+  resolution or changing the surface. Check which survey operations are
+  dormant in flight, then compare identical frames and validate both modes.
+
+Build `b09b6c112525` drops two inactive survey spheres from the flight
+shader. Their radii are negative and their centres coincide with the
+chamber, so neither sphere can change the union. The existing collision
+queries and the survey tools are unchanged. Comparing the two builds
+at 390 × 844 yielded identical pixels at ten poses. On software WebGPU
+the mean render and readback time across five Bloom Sea poses fell
+from 527.1 to 508.7 ms. The speed change on mobile remains unmeasured.
+
 ## The first flight
 
 The ship sits on a ridge on Bloom Sea. The windshield and side jets

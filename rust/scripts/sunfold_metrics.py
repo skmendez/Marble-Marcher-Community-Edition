@@ -146,7 +146,7 @@ def summary(rows):
 def show_steady(rows, timeline):
     """Same image and resolution, varying only the submission schedule."""
     print("Steady view on Bloom Sea, 460 ms sleep during idle")
-    print("Phase       kpx frames   fps  gap95  CPU ms  pass ms  max ms samples")
+    print("Phase       kpx frames   fps  gap95  CPU ms  pass ms  max ms samples   >30ms")
 
     def line(label, group):
         def total(key):
@@ -155,9 +155,11 @@ def show_steady(rows, timeline):
         bins = list(map(sum, zip(*(r["bins"] for r in group))))
         rate = f"{1000*n/total('ms'):.1f}" if total('ms') else "-"
         mean = f"{total('queue')/samples:.2f}" if samples else "-"
-        peak = f"{max(r['qmax'] for r in group):.2f}" if samples else "-"
+        peak = f"{max(r['qmax'] for r in group):.1f}" if samples else "-"
+        long_gaps = sum(bins[BOUNDS.index(30)+1:])
         print(f"{label:<10} {total('kpx')/n:4.0f} {n:6} {rate:>5} "
-              f"{percentile(bins,.95):>6} {total('draw')/n:7.2f} {mean:>8} {peak:>7} {samples:7}")
+              f"{percentile(bins,.95):>6} {total('draw')/n:7.2f} {mean:>8} {peak:>7} {samples:7}"
+              f" {100*long_gaps/n:6.1f}%")
 
     for i, phase in enumerate(("Active", "Idle", "Resume")):
         group = rows[i*6:i*6+6]

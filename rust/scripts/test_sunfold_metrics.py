@@ -128,7 +128,8 @@ class Collection(unittest.TestCase):
         self.assertIn("Steady view", report)
         self.assertIn("Resume", report)
         self.assertIn("18.50", report)
-        self.assertRegex(report, r"Idle\s+330\s+18\s+2\.1\s+500\s+1\.33\s+-\s+-\s+0")
+        self.assertRegex(report, r"Idle\s+330\s+18\s+2\.1\s+500\s+1\.33\s+-\s+-\s+0\s+100\.0%")
+        self.assertRegex(report, r"Resume.*33\.3%")
         self.assertNotIn("Offscreen", report)
 
 

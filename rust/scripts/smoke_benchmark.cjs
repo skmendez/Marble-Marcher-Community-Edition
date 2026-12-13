@@ -86,7 +86,11 @@ async function main(){
       for(const s of result.steps){
         console.log(s.name,s.fps.toFixed(2),s.pass?.toFixed(2),'ms',s.samples,'samples')
         assert.ok(s.duration>=6000&&s.windows.length===6)
-        if(s.name==='Idle')assert.ok(s.fps<2.3)
+        assert.ok(s.longGaps>=0&&s.longGaps<=100)
+        if(s.name==='Idle'){
+          assert.ok(s.fps<2.3)
+          assert.equal(s.longGaps,100)
+        }
         if(supported)assert.ok(s.samples>0&&s.pass>0)
         else assert.equal(s.pass,null)
       }

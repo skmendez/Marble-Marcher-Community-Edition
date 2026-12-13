@@ -1,5 +1,5 @@
 use crate::{
-    space::{COUNT, LIP, RELIEF},
+    space::{passage, COUNT, LIP, RELIEF},
     Explorer,
 };
 use marble_csg::codegen::{generate_named_scene_functions, HELPERS, MARCH_CORE};
@@ -10,7 +10,14 @@ pub(crate) fn source(explorer: &Explorer, flight: bool) -> String {
     let island = &explorer.islands[0];
     let slots = island.params.slots().len();
     let stone = generate_named_scene_functions(&island.stone, "stone");
-    let cuts = generate_named_scene_functions(&island.cuts, "cuts");
+    // Both survey tools stay at the local origin with radius -1 in flight.
+    // Their distance |p| + 1 always exceeds the chamber's |p| - INNER.
+    // Omit both sphere evaluations from every march, normal and shadow ray.
+    let cuts = if flight {
+        generate_named_scene_functions(&passage(), "cuts")
+    } else {
+        generate_named_scene_functions(&island.cuts, "cuts")
+    };
     let star = generate_named_scene_functions(&crate::system::star(), "star");
     let solar = include_str!("solar.wgsl");
     let material = include_str!("sun.wgsl");
@@ -58,6 +65,32 @@ fn validate(me: &Explorer, flight: bool) {
         assert_eq!(slots[11].x, -1.);
         assert_eq!(slots[13].x, -1.);
         assert!(src.contains(&generate_named_scene_functions(&b.stone, "stone")));
-        assert!(src.contains(&generate_named_scene_functions(&b.cuts, "cuts")));
+        let permanent = passage();
+        let cuts = if flight { &permanent } else { &b.cuts };
+        assert!(src.contains(&generate_named_scene_functions(cuts, "cuts")));
+    }
+}
+
+#[test]
+fn flight_cuts_match_the_collision_field() {
+    use glam::Vec4;
+    let permanent = passage();
+    for island in crate::Flight::new().islands {
+        let slots = island.params.slots();
+        for i in [10, 12] {
+            assert_eq!(slots[i], Vec4::ZERO);
+            assert_eq!(slots[i + 1].x, -1.);
+        }
+        for p in [
+            Vec4::W,
+            Vec4::new(0.31, 0., 2., 1.),
+            Vec4::new(0., crate::space::INNER, 0., 1.),
+            Vec4::new(-1., 2., 3., 1.),
+        ] {
+            assert_eq!(
+                permanent.de(p, &island.params),
+                island.cuts.de(p, &island.params)
+            );
+        }
     }
 }

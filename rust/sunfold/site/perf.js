@@ -414,13 +414,13 @@ function showSteady(){
   for(const name of phases)cell(header,'th',name)
   const body=table.createTBody()
   for(const [name,key,plot] of [['FPS','fps',true],['GPU pass (ms)','pass',true],
-      ['P95 gap (ms)','p95'],['CPU draw (ms)','cpu'],['Samples','samples']]){
+      ['P95 gap (ms)','p95'],['Over 30 ms','longGaps'],['CPU draw (ms)','cpu'],['Samples','samples']]){
     const row=body.insertRow()
     cell(row,'th',name)
     const peak=plot?Math.max(.01,...steps.flatMap(s=>s.windows.map(w=>w[key]))):0
     for(const step of steps){
       const value=step[key]
-      const td=cell(row,'td',value==null?'—':key==='samples'?value:display(value))
+      const td=cell(row,'td',value==null?'—':key==='samples'?value:display(value)+(key==='longGaps'?'%':''))
       if(!plot)continue
       const bars=cell(td,'div','')
       bars.className='bars'
@@ -495,7 +495,8 @@ async function steadyCheck(run){
     }
     traceWindow('Steady view · '+name,epoch,last)
     gaps.sort((a,b)=>a-b)
-    steps.push({name,p95:gaps[Math.ceil(gaps.length*.95)-1]})
+    steps.push({name,p95:gaps[Math.ceil(gaps.length*.95)-1],
+      longGaps:100*gaps.filter(ms=>ms>30).length/gaps.length})
   }
   // Only the final query may still be in flight. No extra render.
   while(pending && performance.now()-last<250){
