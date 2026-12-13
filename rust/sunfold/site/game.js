@@ -1,7 +1,7 @@
 import init, {Explorer, Flight} from './sunfold.js'
-import {makeRenderer,viewportFor} from './renderer.js'
+import {makeRenderer,viewportFor,displayView,rayPixels} from './renderer.js'
 import {Choir} from './sound.js'
-import {performanceLog,motionBudget,flightBudget,idleDelay} from './performance.js'
+import {performanceLog,motionBudget,flightBudget,idleDelay,sampleBudget} from './performance.js'
 
 const $ = id => document.getElementById(id)
 const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']
@@ -518,7 +518,14 @@ async function start() {
   if(target!==canvas)budget=100000
   perf?.renderer(target,target!==canvas)
   if (!survey) {
-    startFlight()
+    const params=new URLSearchParams(location.search)
+    const native=params.has('native')
+    let detail=!native&&(target===canvas || params.has('reconstruct'))&&!params.has('classic')
+    if(detail){
+      try{await gpu.enable_detail(me)}
+      catch(e){detail=false;console.warn('Reconstruction unavailable',e)}
+    }
+    startFlight(detail,native)
     return
   }
   $('toFlight').onclick = () => location.assign('/')

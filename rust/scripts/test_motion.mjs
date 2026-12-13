@@ -83,3 +83,31 @@ for(const heavy of [ridge,amber]){
 }
 assert.equal(simulate()(600,null,30).at(-1),810000,'no optional queries')
 console.log('Measured GPU load, approach limits and timing fallback passed')
+
+// Reconstructed flight changes the amount of work, not canvas resolution.
+const {sampleBudget}=await import('data:text/javascript;base64,'+source.toString('base64'))
+const phases=sampleBudget()
+const play=(n,dt,cost)=>Array.from({length:n},(_,i)=>phases(dt,false,i%6===5?cost:0)).at(-1)
+assert.equal(phases(0,true,0),4)
+assert.equal(play(72,16.65,14),4)
+assert.equal(play(24,33.3,25),6)
+assert.equal(play(96,16.65,15),6)
+assert.equal(play(24,33.3,27),9)
+assert.equal(play(72,16.65,8),6)
+assert.equal(play(108,8.33,2),1)
+assert.equal(play(1,80,0),1,'one long interval must not reset detail')
+assert.equal(play(2,80,0),4,'react to sustained stalls')
+assert.equal(play(36,33.3,0),6,'fallback without optional timestamps')
+console.log('Display-resolution motion tiers passed')
+
+// Replay measured means and peaks. The phone reports are summaries,
+// so this checks the thresholds rather than replaying an exact trace.
+for(const ms of [12.33,14.16,17.1]){
+  const control=sampleBudget()
+  for(let i=1;i<=180;i++)assert.equal(control(16.67,false,i%6===0?ms:0),4)
+}
+const descent=sampleBudget()
+let count=4
+for(let i=1;i<=18;i++)count=descent(1000/51,false,i%6===0?19.23:0)
+assert.equal(count,6,'reduce fresh work when Amber repeatedly misses 60 Hz')
+for(let i=1;i<=120;i++)assert.equal(descent(16.67,false,i%6===0?14:0),6)

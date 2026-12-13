@@ -155,11 +155,11 @@ export function performanceLog(build,benchmark=false) {
     records.forEach((row,i)=>rows.set(i,{...row}))
     return flush('ready')
   }
-  function frame(start,draw,canvas,player,detail,submitted){
+  function frame(start,draw,canvas,player,detail,submitted,rays){
     if(!enabled || document.hidden)return
     if(!submitted){skipped++;return}
     const now=performance.now()
-    const size=Math.round(canvas.width*canvas.height/1000)
+    const size=Math.round((rays??canvas.width*canvas.height)/1000)
     const near=player.nearest()
     const scene=atlas || player.distance(near)<(near===4?12:6.5)?near:5
     const task=detail?'detail':atlas?'atlas':player.parked()?'look':'flight'
@@ -294,5 +294,56 @@ export function motionBudget(){
       }
     }
     return levels[tier]*1000
+  }
+}
+
+// Keep the canvas constant. A phase count means one ray per that many
+// display pixels. Only change the lattice on sustained GPU pressure.
+// Frame intervals remain a fallback when timestamps are unavailable.
+export function sampleBudget(){
+  const grids=[1,2,4,6,9]
+  let index=2,slow=0,total=0,n=0,clean=0,costs=[]
+  function reset(){
+    n=slow=total=clean=0
+    costs=[]
+  }
+  return (interval,paused,ms)=>{
+    if(paused){
+      reset()
+      index=Math.max(2,index)
+    }else if(interval>0){
+      n++
+      total+=Math.min(100,interval)
+      slow=interval>40?slow+1:0
+      if(ms>0){
+        costs.push(ms)
+        if(costs.length>4)costs.shift()
+      }
+      const peak=Math.max(0,...costs)
+      const floor=Math.min(...costs)
+      // The 1080p orbit peaked at 17.1 ms while still holding 60 Hz.
+      // The descent averaged 19.23 ms with repeated long gaps. Require
+      // several samples over budget before going from four phases to six.
+      const limit=index<3?17.2:21
+      const sustained=costs.length>=3 && floor>limit
+      const late=index===2 && n>=18 && total/n>18.5 &&
+        costs.length>=3 && costs.reduce((a,b)=>a+b)/costs.length>17.2
+      let next=index
+      if(slow>=3 || (ms>38 && index<2))next=Math.max(index+1,2)
+      else if(sustained||late)next++
+      else if(n>=36){
+        const mean=total/n
+        if(mean>34 || (!costs.length && mean>23))next++
+        else if(index && costs.length>=3 && peak*grids[index]/grids[index-1]<15 && mean<19){
+          if(++clean>=2 || peak<5)next--
+        }else clean=0
+        n=total=0
+      }
+      if(next!==index){
+        index=Math.max(0,Math.min(grids.length-1,next))
+        reset()
+      }
+    }
+    return grids[index]
   }
 }

@@ -310,26 +310,24 @@ fn film(c:vec3f)->vec3f{
     return pow(clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),vec3f(0.),vec3f(1.)),vec3f(.4545));
 }
 
-@fragment fn fragment(in:Screen)->@location(0) vec4f{
-    let uv=in.uv;
+// Kind 0..N-1 is a planet, N the ship, N+1 the sky, N+2 the star.
+struct Hit { t:f32, kind:u32, steps:f32, stone:f32 }
+fn direction(uv:vec2f)->vec3f{
+    return normalize(f.forward.xyz*f.eye.w+f.right.xyz*(uv.x*f.right.w)+f.up.xyz*uv.y);
+}
+fn primary(rd:vec3f)->Hit{
     let ro=f.eye.xyz;
-    let rd=normalize(f.forward.xyz*f.eye.w+f.right.xyz*(uv.x*f.right.w)+f.up.xyz*uv.y);
     let flight=FLIGHT;
-    var sun=normalize(vec3f(sin(f.light.x),.6+.34*sin(f.light.x),-cos(f.light.x)));
-    if flight{sun=normalize(f.star.xyz+1e-8);}
     let angle=f.up.w*.56;
     let limit=select(MAX_DIST,4096.,flight);
     var nearest=limit;
-    var selected=N;
+    var selected=N+1u;
     var steps=0.;
     var stoneAtHit=0.;
-    var result=vec3f(0.);
     let marble=ray_sphere_clip(ro,rd,f.pearl.xyz,max(.00001,f.pearl.w));
     if f.pearl.w>0. && marble.x>0. && marble.x<marble.y {
         nearest=marble.x;
-        let n=normalize(ro+rd*nearest-f.pearl.xyz);
-        if PAINT_HULL {result=hull(rd,n,sun,in.hullLight);}
-        if !flight {result=ball(rd,n,sun);}
+        selected=N;
     }
     for(var i=0u;i<N;i++){
         let body=f.worlds[i].sphere;
@@ -350,21 +348,28 @@ fn film(c:vec3f)->vec3f{
             stoneAtHit=lastStone;
         }
     }
-    // Geometry-only passes write depth and iteration count so the
-    // optimizer must keep the actual hits. Ship silhouette still clips
-    // those rays. All lighting, hull paint and solar detail are unused.
-    if GEOMETRY_ONLY {
-        if TEST_NORMALS && selected<N {
-            params=f.worlds[selected].slots;
-            let p=ro-f.worlds[selected].sphere.xyz+rd*nearest;
-            let h=max(.000018,nearest*f.up.w*.77);
-            return vec4f(.5+.5*normal(p,h*1.65),1.);
-        }
-        return vec4f(1./(1.+nearest),steps/156.,f32(selected)/f32(N),1.);
+    return Hit(nearest,selected,steps,stoneAtHit);
+}
+struct Painted { colour:vec3f, t:f32, kind:u32 }
+fn illuminate(rd:vec3f,uv:vec2f,pixel:vec2f,hullLight:f32,hit:Hit)->Painted {
+    let flight=FLIGHT;
+    let ro=f.eye.xyz;
+    let limit=select(MAX_DIST,4096.,flight);
+    var nearest=hit.t;
+    var selected=hit.kind;
+    let steps=hit.steps;
+    let stoneAtHit=hit.stone;
+    var sun=normalize(vec3f(sin(f.light.x),.6+.34*sin(f.light.x),-cos(f.light.x)));
+    if flight{sun=normalize(f.star.xyz+1e-8);}
+    var result=vec3f(0.);
+    if selected==N {
+        let n=normalize(ro+rd*nearest-f.pearl.xyz);
+        if PAINT_HULL {result=hull(rd,n,sun,hullLight);}
+        if !flight {result=ball(rd,n,sun);}
     }
     if flight {
         let stellar=stellar_ray(rd,nearest);
-        if stellar.w<nearest {result=stellar.xyz;nearest=stellar.w;selected=N;}
+        if stellar.w<nearest {result=stellar.xyz;nearest=stellar.w;selected=N+2u;}
     }
     if selected<N {
         if flight {sun=normalize(f.star.xyz-rd*nearest+1e-8);}
@@ -386,5 +391,27 @@ fn film(c:vec3f)->vec3f{
         result+=color*f.light.y*exp(-abs(d-.18-(1.-f.light.y)*.65)*86.);
     }
     if flight {result=atmosphere(rd,nearest,result+corona(rd,nearest));}
-    return vec4f(film(result*(1.-.042*dot(uv,uv)))+(hash(in.clip.xy)-.5)*.009,1.);
+    let colour=film(result*(1.-.042*dot(uv,uv)))+(hash(pixel)-.5)*.009;
+    return Painted(colour,nearest,selected);
+}
+@fragment fn fragment(in:Screen)->@location(0) vec4f{
+    let rd=direction(in.uv);
+    let ro=f.eye.xyz;
+    let hit=primary(rd);
+    let nearest=hit.t;
+    let steps=hit.steps;
+    let selected=hit.kind;
+    // Geometry-only passes write depth and iteration count so the
+    // optimizer must keep the actual hits. Ship silhouette still clips
+    // those rays. All lighting, hull paint and solar detail are unused.
+    if GEOMETRY_ONLY {
+        if TEST_NORMALS && selected<N {
+            params=f.worlds[selected].slots;
+            let p=ro-f.worlds[selected].sphere.xyz+rd*nearest;
+            let h=max(.000018,nearest*f.up.w*.77);
+            return vec4f(.5+.5*normal(p,h*1.65),1.);
+        }
+        return vec4f(1./(1.+nearest),steps/156.,f32(selected)/f32(N),1.);
+    }
+    return vec4f(illuminate(rd,in.uv,in.clip.xy,in.hullLight,hit).colour,1.);
 }

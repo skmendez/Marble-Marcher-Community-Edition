@@ -33,3 +33,25 @@ export function viewportFor(canvas,target,gpu,budget,detail=false,fixed=false){
   }
   return [aspect,reference]
 }
+
+// A stable presentation grid. Limit the short edge to 1080 physical
+// pixels and leave room for tall phone displays in immersive mode.
+export function displayView(canvas,target,gpu,phases,standard=false){
+  const w=canvas.clientWidth||1,h=canvas.clientHeight||1
+  const ratio=Math.min(devicePixelRatio,1080/Math.min(w,h),Math.sqrt(2600000/(w*h)),4096/Math.max(w,h))
+  const width=standard?(w>h?1920:1080):Math.max(1,Math.round(w*ratio))
+  const height=standard?(w>h?1080:1920):Math.max(1,Math.round(h*ratio))
+  if(width!==target.width || height!==target.height){
+    target.width=width
+    target.height=height
+    gpu.resize(width,height)
+  }
+  gpu.phases(phases)
+  return [width/height,height]
+}
+
+// Count actual rays including partial blocks at the display edges.
+export function rayPixels(target,phases){
+  const x=phases===9?3:phases>=4?2:1
+  return Math.ceil(target.width/x)*Math.ceil(target.height*x/phases)
+}

@@ -64,6 +64,14 @@ fn validate_full_ray_marcher() {
     for profile in PROFILES {
         validate(&me, true, Some(profile));
     }
+    validate_module(&samples(&me));
+    validate_module(RESOLVE);
+}
+
+pub(crate) const RESOLVE: &str = include_str!("resolve.wgsl");
+
+pub(crate) fn samples(me: &Explorer) -> String {
+    source(me, true, None) + include_str!("samples.wgsl")
 }
 
 #[cfg(test)]
@@ -75,14 +83,7 @@ fn validate(me: &Explorer, flight: bool, profile: Option<&str>) {
             "{name} has no effect"
         );
     }
-    let module =
-        naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
-    naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::empty(),
-    )
-    .validate(&module)
-    .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+    validate_module(&src);
     for (i, b) in me.islands.iter().enumerate() {
         // These fields are also used by the colouring pass.
         let slots = b.params.slots();
@@ -95,6 +96,18 @@ fn validate(me: &Explorer, flight: bool, profile: Option<&str>) {
         let cuts = if flight { &permanent } else { &b.cuts };
         assert!(src.contains(&generate_named_scene_functions(cuts, "cuts")));
     }
+}
+
+#[cfg(test)]
+fn validate_module(src: &str) {
+    let module =
+        naga::front::wgsl::parse_str(src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
+    naga::valid::Validator::new(
+        naga::valid::ValidationFlags::all(),
+        naga::valid::Capabilities::empty(),
+    )
+    .validate(&module)
+    .unwrap_or_else(|e| panic!("{}", e.emit_to_string(src)));
 }
 
 #[test]

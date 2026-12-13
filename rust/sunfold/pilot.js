@@ -8,9 +8,9 @@ function flightMeter(){
   $('cover').after(node)
   const label=target===canvas?'GPU pass':'Software pass'
   let size, idle, start, painted, frames, rate, cost, age
-  return (still,reset,sample)=>{
+  return (still,reset,sample,phases)=>{
     const now=performance.now()
-    const dimensions=target.width+' × '+target.height
+    const dimensions=target.width+' × '+target.height+(phases>1?' · '+Math.round(rayPixels(target,phases)/1000)+'k rays':' · native')
     if(still!==idle || reset){
       start=now
       frames=0
@@ -44,7 +44,8 @@ function flightMeter(){
 
 // Flight and survey share the renderer, audio device and saved voices.
 // Only one input loop runs. Flight never changes the survey's camera.
-function startFlight() {
+function startFlight(detail,native) {
+  const samples=sampleBudget()
   const ship = new Flight()
   ship.restore_voices(memory.voices)
   const speed = $('velocity')
@@ -113,6 +114,7 @@ function startFlight() {
     clearTimeout(hold)
   }
   function dismiss(){
+    gpu.forget_view()
     modal=null
     $('cover').hidden=true
     $('planner').hidden=$('guide').hidden=true
@@ -185,6 +187,7 @@ function startFlight() {
     disturb()
   }
   function cockpit(){
+    gpu.forget_view()
     first=!first
     setTools(false)
     disturb()
@@ -324,7 +327,7 @@ function startFlight() {
     if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()
     if(e.repeat)return
     const one={Space:toggleDrive,KeyB:brake,KeyP:pinShip,KeyM:()=>openPanel('planner'),
-      KeyH:cockpit,KeyF:listen,Slash:()=>openPanel('guide'),KeyR:()=>{tracking=false;ship.home()},
+      KeyH:cockpit,KeyF:listen,Slash:()=>openPanel('guide'),KeyR:()=>{tracking=false;ship.home();gpu.forget_view()},
       KeyT:$('warp').onclick, KeyO:()=>{ship.orbit();tracking=true}}
     if(one[e.code])one[e.code]()
     else down.add(e.code)
@@ -338,7 +341,7 @@ function startFlight() {
     disturb()
   }
   document.onvisibilitychange=()=>{
-    clearInput();stamp=0
+    clearInput();stamp=0;gpu.forget_view()
     choir.focus(!document.hidden)
     if(!document.hidden)disturb()
   }
@@ -381,21 +384,22 @@ function startFlight() {
     const refine=resting && !down.size && !fingers.size && now-lastInput>=220
     telemetry()
     const draw=perf?.time()
-    let submitted=false
+    let submitted=false,phases=1
     if(!gpu.busy()){
       try{
         const adaptive=target===canvas && !refine
         const interval=refine?(meter?1:0):(adaptive||meter?6:0)
         const passMs=interval?gpu.motion_ms():0
-        if(adaptive)budget=flightBudget(motionPixels,settled?0:passMs,ship,canvas,elapsed,settled)
-        const [aspect,height]=viewport(refine)
+        if(detail && !refine)phases=samples(elapsed,settled,settled?0:passMs)
+        else if(adaptive&&!native)budget=flightBudget(motionPixels,settled?0:passMs,ship,canvas,elapsed,settled)
+        const [aspect,height]=detail||native?displayView(canvas,target,gpu,phases):viewport(refine)
         submitted=gpu.fly(ship,aspect,height,first,interval)
-        if(meter&&submitted)meter(refine,!elapsed,passMs)
+        if(meter&&submitted)meter(refine,!elapsed,passMs,phases)
         active=!submitted
         settled=refine&&!active
       }catch(e){$('flight').hidden=true;return gallery(e)}
     }
-    perf?.frame(started,draw,target,ship,refine,submitted)
+    perf?.frame(started,draw,target,ship,refine,submitted,rayPixels(target,phases))
     // A parked ship moves with its world. Refresh slow planetary light
     // without continuously submitting expensive full-resolution frames.
     if(refine && settled && !active) timer=setTimeout(wakeShip,target===canvas?idleDelay:1400)

@@ -12,6 +12,7 @@ use wgpu::{
     util::{DeviceExt, TextureDataOrder},
     *,
 };
+mod detail;
 mod probe;
 mod timer;
 use probe::FlightProbe;
@@ -29,6 +30,7 @@ pub struct Renderer {
     group: BindGroup,
     frame: Buffer,
     timer: Option<PassTimer>,
+    detail: Option<detail::Detail>,
 }
 const BODY: usize = 15; // bounding sphere + fourteen parameter slots
 const VECTORS: usize = 10 + COUNT * BODY;
@@ -183,6 +185,7 @@ pub async fn create_renderer(
         group,
         frame,
         timer,
+        detail: None,
     })
 }
 
@@ -228,6 +231,9 @@ async fn pipeline(
 #[wasm_bindgen]
 impl Renderer {
     pub fn resize(&mut self, width: u32, height: u32) {
+        if let Some(detail) = &mut self.detail {
+            detail.invalidate();
+        }
         if let Some(timer) = &mut self.timer {
             timer.reset();
         }
@@ -431,13 +437,16 @@ impl Renderer {
             .timer
             .as_mut()
             .is_some_and(|timer| timer.due(sample_interval));
+        let detail = self.detail_passes(&mut encoder, &view, frame, sample);
         let timer = self.timer.as_ref().filter(|_| sample);
-        self.render_pass(
-            &self.scene,
-            &mut encoder,
-            &view,
-            timer.map(PassTimer::writes),
-        );
+        if !detail {
+            self.render_pass(
+                &self.scene,
+                &mut encoder,
+                &view,
+                timer.map(PassTimer::writes),
+            );
+        }
         if let Some(timer) = timer {
             timer.resolve(&mut encoder);
         }
