@@ -44,7 +44,11 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     } else {
         generate_named_scene_functions(&island.cuts, "cuts")
     };
-    let star = generate_named_scene_functions(&crate::system::star().shape, "star");
+    let sun = crate::system::star();
+    let deck = generate_named_scene_functions(&sun.deck, "deck");
+    let inside = generate_named_scene_functions(&sun.inside, "inside");
+    let vents = crate::stellar::VENTS;
+    let segments = crate::stellar::SEGMENTS;
     let solar = include_str!("solar.wgsl");
     let material = include_str!("sun.wgsl");
     format!(
@@ -61,7 +65,10 @@ var<private> params: Slots;
 {HELPERS}
 {stone}
 {cuts}
-{star}
+{deck}
+{inside}
+const VENTS:u32={vents}u;
+const SEGMENTS:u32={segments}u;
 {MARCH_CORE}
 {material}
 {solar}"

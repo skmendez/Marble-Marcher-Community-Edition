@@ -142,17 +142,48 @@ fn photosphere(q:vec3f, d:vec3f, pixel:f32)->vec3f{
         +vec3f(2.2,2.,1.4)*(hot*hot+rim*.85);
 }
 
-// The same pair of circular arcs used in the solid. Light pools around
-// the moving edge, fading to an ember before the next eruption.
+// Orthographic projection into each local tangent plane. Each tapered
+// segment minimizes distance minus radius over its entire spine.
+// Blend heat continuously where two branches meet.
+fn branch(q:vec2f,seg:Branch)->f32{
+    let a=seg.start;
+    let b=seg.line;
+    let v=q-a.xy;
+    let side=abs(dot(v,vec2f(-b.y,b.x)));
+    let t=clamp(dot(v,b.xy)+side*a.w,0.,b.z);
+    return length(v-b.xy*t)-a.z-b.w*t;
+}
+fn fissures(p:vec3f,limit:f32)->vec2f{
+    var edge=limit;
+    var heat=0.;
+    for(var i=0u;i<VENTS;i++){
+        let n=f.vents[i].axis;
+        let bound=length(p-5.7*n.xyz)-2.35;
+        if bound>=limit || -n.w>=limit {continue;}
+        let x=f.vents[i].right.xyz;
+        let q=vec2f(dot(p,x),dot(p,cross(n.xyz,x)));
+        var spine=100.;
+        for(var j=0u;j<SEGMENTS;j++){
+            spine=min(spine,branch(q,f.vents[i].cuts[j]));
+        }
+        let d=max(bound,spine+.39-n.w);
+        edge=min(edge,d);
+        heat=max(heat,smoothstep(-.09,.31,n.w)*(1.-smoothstep(.24,.62,d)));
+    }
+    let v=abs(p);
+    let along=(.77*max(v.x,max(v.y,v.z))+.23*(v.x+v.y+v.z))*inverseSqrt(1.1058);
+    let roof=1.15-sqrt(max(0.,dot(p,p)-along*along));
+    return vec2f(max(edge,roof),heat);
+}
+fn de_star(v:vec4f)->f32{
+    var deck=de_deck(v);
+    if deck<.39 {deck=max(deck,-fissures(v.xyz,-deck).x);}
+    return min(deck-.045,de_inside(v));
+}
 fn flare(q:vec3f,cell:f32,r:f32,c:vec3f)->vec3f{
-    let v=abs(q);
-    let pole=max(v.x,max(v.y,v.z));
-    var p=q.xy;
-    var width=f.openings.z;
-    if pole==v.x {p=q.yz;width=f.openings.x;}
-    else if pole==v.y {p=q.zx;width=f.openings.y;}
-    let edge=max(length(p-vec2f(0.,1.))-1.,6.-length(p-vec2f(0.,6.)))-width+.045;
-    let activity=smoothstep(-.09,.31,width);
+    let vent=fissures(q,.64);
+    let edge=vent.x+.045;
+    let activity=vent.y;
     let heat=cell-.5;
     let wave=edge+.124*heat;
     let tongue=1.-smoothstep(.0,.086,abs(wave-.108));
@@ -160,7 +191,7 @@ fn flare(q:vec3f,cell:f32,r:f32,c:vec3f)->vec3f{
     let fire=c*vec3f(1.,.18,.34)+vec3f(.85,.082,.021);
     let braid=pow(.5+.5*cos(wave*46.+heat*9.),4.);
     let spark=vec3f(3.2,1.64,.52)*(tongue+.24*braid);
-    return mix(c,fire+spark,bank*(.2+.8*activity));
+    return mix(c,fire+spark,bank*activity);
 }
 
 // The bowl points to four diagonal exits. The same rose light outlines
@@ -226,10 +257,7 @@ fn solar_wall(q:vec3f,d:vec3f,t:f32)->vec3f{
     c+=vec3f(.22,.034,.007)*(1.-exp(-.38*t));
     if r>5.36 {c=flare(q,cell,r,c);}
     else {c=waymarks(q,r,c);}
-    if f.pearl.w>0. {
-        let marble=length(q+f.star.xyz-f.pearl.xyz)/f.pearl.w;
-        c*=.14+.86*smoothstep(1.,2.55,marble);
-    }
+    // Emission is independent of the ship's position above the surface.
     return c;
 }
 
@@ -246,10 +274,7 @@ fn stellar_ray(d:vec3f,limit:f32)->SolarRay{
     var t=range.x;
     var hit=false;
     if distance<20. {
-        params[0].x=f.openings.x;
-        params[1].x=f.openings.y;
-        params[2].x=f.openings.z;
-        params[3].x=f.openings.w;
+        params[0].x=f.openings.w;
         // A ray can skim a rail, then still need to reach a distant floor.
         for(var j=0;j<224;j++){
             let s=de_star(vec4f(o+d*t,1.));
@@ -384,5 +409,5 @@ fn hull(d:vec3f,n:vec3f,sun:vec3f,hullLight:f32)->vec3f{
         silver=mix(silver,pane,1.-smoothstep(-.016-pixel,-.016+pixel,edge));
     }
     let contact=pow(max(0.,-dot(n,f.touch.xyz)),3.)*exp(-1.75*f.engine.w);
-    return silver*(1.-.94*contact);
+    return silver*(1.-.94*contact*(1.-nearStar));
 }

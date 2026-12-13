@@ -47,6 +47,7 @@ function flightMeter(){
 function startFlight(detail,native) {
   const samples=sampleBudget()
   const ship = new Flight()
+  ship.seed_sun(crypto.getRandomValues(new Uint32Array(1))[0])
   if(voyage)ship.use_voyage(systemIndex)
   else if(relief)ship.use_relief()
   else if(planetoids)ship.use_planetoids()
@@ -57,7 +58,7 @@ function startFlight(detail,native) {
   const fingers = new Map()
   const archive = voyage ? 'sunfold.voyage-pins1.'+systemIndex : relief ? 'sunfold.relief-pins1' : planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
   let pins = []
-  try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&[19,23].includes(p.state.length)) } catch {}
+  try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&[19,23,32].includes(p.state.length)) } catch {}
   let modal = null, first = false, tracking = false, hold, previous, stamp = 0
   let rate = 1, lastInput = 0, timer, queued = false, lastMode = '', lastSound = 0
   let active = true, restDelay=0

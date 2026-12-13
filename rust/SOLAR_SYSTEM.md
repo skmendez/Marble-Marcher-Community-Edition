@@ -432,13 +432,17 @@ outstanding burns and hull spin do not resume from a pin.
 converting to single precision. [The shader](sunfold/src/solar.wgsl)
 computes the light direction per hit, bounds inverse-square irradiance
 near the star and checks for eclipses against the folded rock. The ship
-casts a shadow along the solar direction and a contact shadow along the
-local surface normal. There is no global fog in flight.
+casts a soft shadow only on the visible direct solar beam. The
+penumbra grows with distance from the receiver and the Sun's apparent
+angular size. Ambient light, light from the core and self-emission
+remain independent of the ship. There is no global fog in flight.
+
+![Ship on the lit and night sides of the same landing, then on a glowing rail inside the Sun](sunfold/media/ship-light.jpg)
 
 The silver shell reflects a broad horizon and a second ray into nearby
 folded terrain. The blue glass has a darker tint and a raised metal rim.
 The side jets and rear drive glow in response to thrust. A contact shadow
-on the hull fades as the ship lifts off.
+on the hull fades as the ship lifts off or approaches the luminous Sun.
 
 Bloom and Amber have separate extinction and radii. Ten samples integrate
 single scattering along the visible path, clipped at the closest solid

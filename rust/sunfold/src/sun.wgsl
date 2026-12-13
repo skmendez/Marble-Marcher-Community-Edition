@@ -4,6 +4,8 @@ struct Body {
     sphere:vec4f,
     slots:Slots,
 }
+struct Branch { start:vec4f, line:vec4f }
+struct Fissure { axis:vec4f, right:vec4f, cuts:array<Branch,SEGMENTS> }
 struct Field {
     eye:vec4f,       // xyz, focal length
     right:vec4f,     // xyz, aspect
@@ -13,7 +15,8 @@ struct Field {
     light:vec4f,     // survey sun angle or flight eclipse mask, wave, phase, voices
     touch:vec4f,     // survey pick and resonance, or flight contact normal and time
     worlds:array<Body,N>,
-    openings:vec4f,  // X, Y, Z crescents and inner petals
+    vents:array<Fissure,VENTS>,
+    openings:vec4f,  // inner petals in w
     star:vec4f,      // camera relative position and radius, zero in survey
     rotation:vec4f,  // inverse hull orientation
     engine:vec4f,    // thruster vector and ground clearance in hull radii
@@ -303,13 +306,9 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
     var shadow=0.;
     if facing>.001 {shadow=visibility(p,n,sun,h);}
     let r=f.pearl.w;
-    // The marble casts a soft shadow. At small scales it grounds the
-    // marble and shows clearances that would otherwise be hard to judge.
-    let along=max(0.,dot(lamp,sun));
-    let across=length(lamp-sun*along);
-    let penumbra=.135*along+h;
-    let shade=smoothstep(r-penumbra,r+penumbra,across);
-    shadow*=mix(1.,shade,smoothstep(.01,.5,r/penumbra));
+    let along=dot(lamp,sun);
+    var beam=along>0.;
+    var spreadAngle=.135;
     var hemi=mix(vec3f(.13,.105,.17),vec3f(.28,.50,.92),n.y*.5+.5);
     var warm=vec3f(1.,.86,.68)*1.59;
     if FLIGHT {
@@ -319,12 +318,28 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
         let daylight=smoothstep(-.26,.15,dot(radial,sun));
         var direct=irradiance(to);
         if GALLERY {direct=clamp(direct,.92,1.52);}
-        if (u32(f.light.x)&(1u<<k))!=0u {direct*=eclipse(world,k);}
+        beam=beam && along<length(to)-f.star.w;
+        spreadAngle=f.star.w*inverseSqrt(max(.001,dot(to,to)-f.star.w*f.star.w));
+        if (u32(f.light.x)&(1u<<k))!=0u {
+            let transmission=eclipse(world,k);
+            direct*=transmission;
+            // The residual glow in a total eclipse has no direct beam.
+            beam=beam && transmission==1.;
+        }
         // Keep hollow airless structures open to direct illumination.
         let open=select(daylight,1.,air_radius(k)==0.);
         warm=vec3f(1.7,1.53,1.34)*sunlight(k,p,sun)*direct*open;
         hemi=mix(vec3f(.09,.079,.084),vec3f(.25,.39,.59),dot(radial,n)*.5+.5)
                *(.08+daylight*min(1.65,direct)*select(.27,.96,air_radius(k)>0.));
+    }
+    // Only the visible direct beam can be intercepted by the hull.
+    // The projected solar disk widens with distance from the receiver.
+    if !TEST_SHADOWS && shadow>0. && r>0. && beam {
+        let across=length(lamp-sun*along);
+        let penumbra=spreadAngle*along+h;
+        let cover=1.-smoothstep(r-penumbra,r+penumbra,across);
+        let ratio=min(1.,r/penumbra);
+        shadow*=1.-cover*ratio*ratio;
     }
     if GALLERY {hemi+=vec3f(.119,.15,.23);}
     if TERRAIN || VOYAGE!=0u {
@@ -333,47 +348,41 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
         let fill=normalize(-rd+vec3f(-.35,.67,.23));
         hemi+=max(0.,dot(fill,n))*vec3f(.48,.44,.47);
     }
-    // Broad occlusion from the marble is strongest directly under it.
-    // The tight umbra is cast along the actual light direction above.
-    let inv=1./max(.000001,dist);
-    let up=select(vec3f(0.,1.,0.),f.touch.xyz,FLIGHT);
-    let height=max(0.,dot(lamp,up));
-    let below=height*inv;
-    let gap=r*inv;
-    let offset=lamp-sun*height*.18;
-    let foot=length(offset-up*dot(offset,up))/(r+.14*dist+.000001);
-    let shadeBelow=exp(-foot*foot)*smoothstep(.035,.25,gap)*below;
-    let contact=clamp(1.-.86*gap*gap-.84*shadeBelow,.065,1.);
     let diffuse=(hemi*ao+warm*facing*shadow*(.26+.74*ao));
     let point=fire[k]*(.5+.5*dot(n,-p/max(.0001,polyp)))*.21/(.33+polyp*polyp);
-    let bounce=vec3f(.22,.48,.5)*min(.35,4.*gap*gap)*max(.08,dot(n,lamp*inv));
-    var c=nacre*(diffuse+point+bounce+.044)*contact;
+    var c=nacre*(diffuse+point+.044);
     if GALLERY && !TERRAIN && VOYAGE==0u && k==3u {
         let ember=1.-smoothstep(.42,1.43,length(vec2f(length(p.xz)-2.47,p.y)));
-        c+=ember*ember*vec3f(1.1,.145,.012)*contact;
+        c+=ember*ember*vec3f(1.1,.145,.012);
     }
     let fres=pow(1.-clamp(dot(n,-rd),0.,1.),3.);
     let gloss=pow(max(0.,dot(reflect(rd,n),sun)),34.)*(1.+tooth*.6);
     c+=warm*shadow*gloss*(.10+.17*inside)+hemi*ao*fres*(.086+.19*polish);
     c+=stone[k]*polish*.064;
-    // A little of the sun comes through the inlay as a warm caustic.
+    // Only the translucent survey marble has an inlay and a lamp.
+    let awake=(u32(f.light.w)&(1u<<k))!=0u;
+    let glint=pow(vein,15.)*(.25+.75*ao);
+    let warmth=select(vec3f(.98,.65,.23),vec3f(.57,.84,.83),k==2u);
+    c+=warmth*glint*select(0.,.16,awake);
+    if FLIGHT {return c;}
+    let inv=1./max(.000001,dist);
+    let gap=r*inv;
+    let incidence=max(0.,dot(n,lamp*inv));
+    let bounce=vec3f(.22,.48,.5)*min(.35,4.*gap*gap)*max(.08,incidence);
+    c+=nacre*bounce;
     let plane=length(lamp-sun*along)/(r+h);
     let rim=(plane-.72)*5.;
-    c+=vec3f(1.,.61,.19)*exp(-rim*rim)*facing*smoothstep(.12,.52,gap)*.32;
+    if along>0. {
+        c+=vec3f(1.,.61,.19)*exp(-rim*rim)*facing*shadow*smoothstep(.12,.52,gap)*.32;
+    }
 
     // A touch picks out the same mineral seam from different viewpoints.
-    let awake=(u32(f.light.w)&(1u<<k))!=0u;
     let centre=length(f.touch.xyz-f.worlds[k].sphere.xyz-p);
     let spread=clamp(length(f.touch.xyz-f.eye.xyz),.04,3.);
     let front=centre/spread-(1.-f.touch.w)*.92;
     let echo=f.touch.w*exp(-front*front*55.);
-    let glint=pow(vein,15.)*(.25+.75*ao);
-    let warmth=select(vec3f(.98,.65,.23),vec3f(.57,.84,.83),k==2u);
-    let trace=select(0.,.16,awake);
-    c+=warmth*(glint*trace+echo*(.084+glint*.93+polish*.24));
-    let incidence=max(0.,dot(n,lamp*inv));
-    c+=vec3f(.98,.48,.12)*albedo*min(1.4,gap*gap*5.)*incidence*f.light.z*contact;
-    if FLIGHT {return c;}
+    c+=warmth*echo*(.084+glint*.93+polish*.24);
+    c+=vec3f(.98,.48,.12)*albedo*min(1.4,gap*gap*5.)*incidence*f.light.z;
     let haze=1.-exp(-.053*t-.003*t*t);
     return mix(c,sky(rd,sun),haze);
 }

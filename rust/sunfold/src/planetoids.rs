@@ -364,7 +364,7 @@ mod tests {
         let mut star = crate::stellar::star();
         let points = samples();
         for widths in [
-            crate::stellar::MAX,
+            crate::stellar::cycle(71.3),
             crate::stellar::cycle(0.),
             crate::stellar::cycle(1.7),
             crate::stellar::cycle(5.3),
@@ -376,9 +376,6 @@ mod tests {
                 let q = p + pair[1] * [0.0003, 0.01, 0.1, 1.][i % 4];
                 let a = d(p);
                 assert!(a >= p.length() - 6.00001);
-                if widths == crate::stellar::MAX {
-                    assert!((a - d(vec3(p.z, p.x, p.y))).abs() < 0.00001);
-                }
                 assert!((a - d(q)).abs() <= p.distance(q) + 0.00001, "{p} {q}");
             }
         }

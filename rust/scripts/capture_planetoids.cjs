@@ -5,8 +5,72 @@ const fs=require('node:fs'),path=require('node:path')
 const site=path.resolve(process.argv[2]),dir=path.resolve(process.argv[3])
 const relief=process.argv.includes('--relief')
 const voyage=process.argv.includes('--voyage')
+const lighting=process.argv.includes('--check-light')
 const sun=process.argv.includes('--sun')
-const width=Number(process.argv[4]||960), height=relief||voyage||sun?width:Math.round(width*9/16)
+const width=Number(process.argv[4]||960), height=lighting||relief||voyage||sun?width:Math.round(width*9/16)
+// Change only light direction and visible hull radius in a frozen GPU
+// frame. Moving the camera to hide the ship would also change the terrain.
+async function checkLighting(sun){
+  const write=GPUQueue.prototype.writeBuffer
+  let frame, light, hidden
+  const w=innerWidth
+  GPUQueue.prototype.writeBuffer=function(buffer,offset,data,...rest){
+    if(buffer.label!=='frame')return write.call(this,buffer,offset,data,...rest)
+    const bytes=ArrayBuffer.isView(data)?new Uint8Array(data.buffer,data.byteOffset,data.byteLength):new Uint8Array(data)
+    const f=new Float32Array(bytes.slice(0,buffer.size).buffer)
+    if(light){
+      f.set(light,f.length-12) // star.xyz
+      f[20]=0 // no planetary eclipses in this fixture
+    }
+    frame=f.slice()
+    if(hidden)f[19]=0
+    return write.call(this,buffer,offset,f)
+  }
+  async function draw(hide){
+    hidden=hide
+    gpu.fly(ship,1,w,false,0)
+    while(gpu.busy())await new Promise(r=>setTimeout(r,5))
+    if(!frame?.[19])throw Error('Missing visible hull in lighting probe')
+    return out.getImageData(0,0,w,w).data
+  }
+  try{
+    const rows=[]
+    for(const i of sun?[1,3,5]:[0,1,2,3]){
+      light=null
+      if(sun)ship.visit_sun(i)
+      else ship.visit(i,true)
+      await draw(false)
+      const up=frame.slice(24,27),right=frame.slice(4,7)
+      for(const type of sun?['emission']:['night','day']){
+        if(!sun)light=up.map((v,j)=>30*(type==='night'?-v:.84*v+.54*right[j]))
+        const shown=await draw(false),absent=await draw(true)
+        const f=frame
+        let changed=0,checked=0
+        for(let y=0;y<w;y++)for(let x=0;x<w;x++){
+          // Reject rays hitting the ball, with a small margin at the limb.
+          let dot=0,ray2=0,dist2=0
+          for(let j=0;j<3;j++){
+            const d=f[12+j]*f[3]+f[4+j]*(2*(x+.5)/w-1)+f[8+j]*(1-2*(y+.5)/w)
+            dot+=d*f[16+j]
+            ray2+=d*d
+            dist2+=f[16+j]**2
+          }
+          if(dist2-dot*dot/ray2<(f[19]*1.04)**2)continue
+          checked++
+          const n=(w*y+x)*4
+          for(let c=n;c<n+3;c++){
+            if(shown[c]>absent[c])throw Error('Hull brightened the ground')
+            if(shown[c]<absent[c]){changed++;break}
+          }
+        }
+        if(!checked || (changed>0)!==(type==='day'))throw Error(type+' '+i+' changed '+changed+' of '+checked)
+        rows.push({i,type,changed,checked})
+      }
+    }
+    return rows
+  }finally{GPUQueue.prototype.writeBuffer=write}
+}
+
 async function main(){
   fs.mkdirSync(dir,{recursive:true})
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM,
@@ -39,6 +103,11 @@ async function main(){
         gpu.resize(innerWidth,innerHeight)
         explorer.free()
       },[relief,system,sun])
+      if(lighting){
+        console.table(await page.evaluate(checkLighting,sun))
+        await page.evaluate(()=>{gpu.free();ship.free()})
+        continue
+      }
       const views=sun?[0]:relief?[0,.23,.53,1,'ground','depth1','depth2','depth3']:[0,'ground']
       for(const view of views)for(let i=0;i<(sun?8:4);i++){
         const land=view==='ground'
@@ -48,7 +117,7 @@ async function main(){
         const result=await page.evaluate(async([i,land,view,bench,sun])=>{
           if(sun){
             ship.visit_sun(i)
-            if(i===2)ship.advance(2,0,0,0,false)
+            if(i===2)for(let step=0;step<3;step++)ship.advance(1,0,0,0,false)
             if(i===7)for(let frame=0;frame<252;frame++)ship.advance(.05,0,0,0,false)
           }else ship.visit(i,false)
           if(land)ship.visit(i,true)

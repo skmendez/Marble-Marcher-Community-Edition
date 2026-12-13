@@ -330,7 +330,7 @@ impl Detail {
         // Clip stale colour even when the solar camera is stationary.
         if frame[VECTORS - 3][3] > 0.
             && xyz(&frame[VECTORS - 3]).length_squared() < 400.
-            && frame[VECTORS - 4] != old[VECTORS - 4]
+            && frame[super::CRACKS..VECTORS - 3] != old[super::CRACKS..VECTORS - 3]
         {
             p[1][3] = 1.;
         }

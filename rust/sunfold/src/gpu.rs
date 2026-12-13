@@ -33,7 +33,8 @@ pub struct Renderer {
     detail: Option<detail::Detail>,
 }
 const BODY: usize = 15; // bounding sphere + fourteen parameter slots
-const VECTORS: usize = 11 + COUNT * BODY;
+const CRACKS: usize = 7 + COUNT * BODY;
+const VECTORS: usize = CRACKS + crate::stellar::VENTS * (2 + 2 * crate::stellar::SEGMENTS) + 4;
 
 #[wasm_bindgen]
 pub async fn create_renderer(
@@ -377,7 +378,8 @@ impl Renderer {
                 frame[k + 1 + crate::planetoids::TREE_SLOT][0] = i as f32;
             }
         }
-        frame[VECTORS - 4] = ship.star.widths();
+        ship.star.uniforms(&mut frame[CRACKS..VECTORS - 4]);
+        frame[VECTORS - 4][3] = ship.star.weather().petals;
         frame[VECTORS - 3] = (-eye)
             .as_vec3()
             .extend(system::RADIUS[system::SUN] as f32)
