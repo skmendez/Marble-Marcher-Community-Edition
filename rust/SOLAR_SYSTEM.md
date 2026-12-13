@@ -472,11 +472,14 @@ horizon. Contact shading fades with clearance. The display pass moves
 cap highlights and seams with the rolling layer and uses the steering
 frame for the cabin. The atlas retains its own marble.
 
-Blue plasma streams opposite the applied thrust. Fast motion through air on Bloom or
-Amber produces a separate warm bow shock. Both effects use short
-integrations clipped to the nearest surface. The heat proxy uses local
-flight speeds. The dune simulation and the film's audio stay outside the
-game.
+Blue plasma streams opposite the applied thrust. Ignition spreads from
+the powered pole over a thin curved layer, then feeds one narrowing wake.
+The bright core stays on axis while an uneven fold curls around it.
+The shader samples the skin and wake separately so the thin layer stays
+visible when looking straight down the plume. Fast motion through air on
+Bloom or Amber produces a separate warm bow shock. Both effects stop at
+the nearest surface. The heat proxy uses local flight speeds. The dune
+simulation and the film's audio stay outside the game.
 
 Bloom and Amber have separate extinction and radii. Ten samples integrate
 single scattering along the visible path, clipped at the closest solid

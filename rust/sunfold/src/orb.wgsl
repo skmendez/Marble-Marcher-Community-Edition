@@ -159,40 +159,108 @@ fn hull(d:vec3f,n:vec3f,sun:vec3f,hullLight:f32)->vec3f {
     return c*(1.-.94*contact);
 }
 
-// One continuous plume centred on the pole opposite the applied thrust.
-// The first surface (including glass) clips the volume at the hull.
-fn drive(rd:vec3f,limit:f32)->vec3f {
+// The film's powered skin and axial wake share one pole. Work in design
+// metres so the contraction, brightness falloff and skin depth track Orb B2.
+fn drive(rd:vec3f,limit:f32,background:vec3f)->vec3f {
+    let age=f.horizonUp.w;
+    if age<=0. {return background;}
     let power=length(f.engine.xyz);
-    if power<.025 {return vec3f(0.);}
     let axis=-f.engine.xyz/power;
-    let radius=f.pearl.w;
-    let centre=f.pearl.xyz+axis*radius*1.41;
+    let scale=3./f.pearl.w;
+    let centre=f.pearl.xyz*scale;
     let depth=dot(centre,rd);
-    let mid=(rd*depth-centre)/radius;
-    let span=1.-dot(mid,mid);
-    if span<=0. {return vec3f(0.);}
-    let lo=-sqrt(span);
-    let hi=min(-lo,(limit-depth)/radius);
-    if hi<=lo {return vec3f(0.);}
-    let step=(hi-lo)/6.;
-    var total=vec3f(0.);
-    for(var i=0;i<6;i++){
-        let p=mid+rd*(lo+step*(f32(i)+.5))+axis*1.41;
-        let h=dot(p,axis);
-        let r=p-axis*h;
-        let gap=max(0.,h-1.);
-        let width=.40-.18*smoothstep(0.,1.3,gap);
-        let radial=dot(r,r)/(width*width);
-        // Keep the centre smooth. Disturb only the faint outer gas so
-        // turbulence can never split the luminous core into separate jets.
-        let flow=noise(vec2f(r.y+r.x,r.z-r.y)*4.+vec2f(gap*2.-f.orb.w*2.,gap));
-        let fringe=smoothstep(.55,2.4,radial)*(flow-.5);
-        let density=exp(-radial-2.65*gap+fringe);
-        let fade=smoothstep(.69,.98,h)*(1.-smoothstep(.88,1.35,gap));
-        let colour=mix(vec3f(.065,.24,1.),vec3f(.64,.89,1.),density);
-        total+=colour*density*fade;
+    let mid=rd*depth-centre;
+    let end=limit*scale-depth;
+    let h=dot(mid,axis);
+    let slope=dot(rd,axis);
+    let side=mid-axis*h;
+    let across=rd-axis*slope;
+
+    // Clip the ray to a short cylinder and the first visible surface.
+    // Measured from the closest point on the ray to avoid axial cancellation.
+    let a=max(dot(across,across),1e-7);
+    let b=dot(side,across);
+    let det=b*b-a*(dot(side,side)-9.);
+    if det<=0. {return background;}
+    let roots=(vec2f(-1.,1.)*sqrt(det)-b)/a;
+    let inv=select(-1.,1.,slope>=0.)/max(abs(slope),1e-6);
+    let cap=(vec2f(1.55,14.)-h)*inv;
+    let lo=max(max(roots.x,min(cap.x,cap.y)),-depth);
+    let hi=min(min(roots.y,max(cap.x,cap.y)),end);
+    if hi<=lo {return background;}
+
+    let time=f.orb.w;
+    let blue=vec3f(.10,.50,1.);
+    let pale=vec3f(.36,.79,1.);
+    var light=vec3f(0.);
+    // The thin layer follows the sphere. Integrate it separately so it
+    // stays attached even when a ray looks straight down the entire wake.
+    let miss=dot(mid,mid);
+    let span=sqrt(max(0.,3.55*3.55-miss));
+    let start=max(lo,-span);
+    let stop=min(hi,span);
+    if stop>start {
+        let ds=(stop-start)/8.;
+        var glow=vec2f(0.);
+        for(var i=0;i<8;i++){
+            let s=start+ds*(f32(i)+.5);
+            let rad=sqrt(miss+s*s);
+            let gap=max(0.,rad-3.);
+            let co=(h+s*slope)/rad;
+            let r=side+across*s;
+            let az=r*inverseSqrt(dot(r,r)+.04);
+            let z=(co-.765)*4.65;
+            let drift=z*1.5+gap-time*.96;
+            let ripple=dust(az*4.1+vec3f(.43*time+z,drift,0.));
+            let fine=dust(az*9.3+vec3f(drift,4.*gap-.83*time,ripple*1.6));
+            let offset=(.203*ripple+.089*fine)*(1.-smoothstep(.90,1.,co));
+            let t=z-offset;
+            let base=smoothstep(-.21,.40,t);
+            let fold=smoothstep(-.18,.2,t)*(1.-smoothstep(.18,.94,t));
+            let strength=clamp(.5+.83*ripple+.58*fine,0.,1.);
+            let layers=(gap-vec2f(.075,.135)-offset*vec2f(.55,.66))*vec2f(5.9,8.7);
+            let fog=exp(-layers*layers);
+            let seam=(t+.31*gap)*7.3;
+            let ignition=smoothstep(0.,.10,age-.07*(1.-smoothstep(.72,1.,co)));
+            glow+=ignition*vec2f(fog.x*(1.04*base+fold*(1.2+2.*strength)),
+                fog.y*(.75*base+4.8*fold*strength*strength)
+                +fog.x*exp(-seam*seam)*(.83+1.9*strength));
+        }
+        light=(blue*.72*glow.x+pale*.84*glow.y)*ds/(1.+.64*ds*glow.x);
     }
-    return total*(step*power*5.);
+
+    // One column narrows into a waist. Advect an uneven sheath around
+    // the same axis as the continuous core, with no discrete emitters.
+    let step=(hi-lo)/10.;
+    var wake=vec2f(0.);
+    for(var i=0;i<10;i++){
+        let s=lo+step*(f32(i)+.5);
+        let u=h+s*slope;
+        let z=max(0.,u-2.7);
+        let r=side+across*s;
+        let angle=1.27*z-5.2*time;
+        let curl=r*cos(angle)+cross(axis,r)*sin(angle);
+        let grain=dust(curl*1.65+axis*(z*.75-time*3.));
+        let width=1.94/(1.+.34*z)+.06*z;
+        // A broad travelling fold wraps around the column. Its amplitude
+        // vanishes on the axis so the centre of thrust never wanders.
+        let fold=dot(curl,vec3f(.76,.52,.39))*inverseSqrt(dot(r,r)+.06);
+        let w=length(r)/(width*(1.+.11*fold)+.22*grain);
+        let transit=(sqrt(25.+54.*z)-5.)/27.;
+        let front=smoothstep(.04,.18,age-.54*transit-.04*min(2.,w*w));
+        let env=front*smoothstep(1.55,2.74,u)*exp(-.345*z)*(1.-smoothstep(10.,14.,u));
+        let rim=(w-.83+.22*grain)*4.6;
+        let sheath=exp(-rim*rim);
+        let core=exp(-1.48*w*w);
+        let ribbon=sheath*clamp(.65+.55*fold+1.25*grain,.08,1.7);
+        wake+=env*vec2f(core+.69*ribbon,
+                         1.78*exp(-5.06*w*w-.36*z)+.18*ribbon);
+    }
+    light+=step*.76*(blue*wake.x+vec3f(.72,.93,1.)*wake.y);
+    let strength=power*mix(.61,1.,smoothstep(4.,8.,f.engine.w));
+    let flux=light*strength;
+    let tint=mix(vec3f(.31,.59,.88),vec3f(1.),exp(-.84*flux.z));
+    return background*tint+flux*vec3f(.86,1.02,1.09);
 }
 
 // A thin bow shock at the leading surface. The two shell intersections

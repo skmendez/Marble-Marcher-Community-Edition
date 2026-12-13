@@ -44,6 +44,7 @@ pub struct Flight {
     bank: Vec3,
     spin: Vec3,
     pub(crate) thrust: Vec3,
+    pub(crate) drive_age: f32,
     mode: Mode,
     target: usize,
     normal: DVec3,
@@ -97,6 +98,7 @@ impl Flight {
             bank: Vec3::ZERO,
             spin: Vec3::ZERO,
             thrust: Vec3::ZERO,
+            drive_age: 0.,
             mode: Mode::Assist,
             target: 1,
             normal: DVec3::Y,
@@ -130,6 +132,7 @@ impl Flight {
         self.bank = Vec3::ZERO;
         self.spin = Vec3::ZERO;
         self.thrust = Vec3::ZERO;
+        self.drive_age = 0.;
         self.contact = true;
         self.park = true;
         self.target = 1;
@@ -507,6 +510,7 @@ impl Flight {
         self.park = s[4] > 0.5 && self.contact;
         self.remainder = 0.;
         self.thrust = Vec3::ZERO;
+        self.drive_age = 0.;
         true
     }
 }
@@ -870,6 +874,13 @@ impl Flight {
                 (self.thrust - support.as_vec3()).clamp_length_max(1.),
             );
         }
+        // Advance the ignition front on the flight clock, including short
+        // gesture burns. The full wake forms within the first second.
+        self.drive_age = if self.thrust.length_squared() >= 0.025 * 0.025 {
+            (self.drive_age + dt as f32).min(1.)
+        } else {
+            0.
+        };
         self.bodies = next;
         self.time += dt;
         if self.distance(i) < if i == SUN { 2.35 } else { 0.72 } {
@@ -974,6 +985,24 @@ mod tests {
         f.contact = false;
         f.hull = f.trim * Quat::from_rotation_z(0.2);
         assert!((f.pod_correction() - 0.181).abs() < 0.002);
+    }
+
+    #[test]
+    fn drive_ignites_on_the_physics_clock_and_resets_after_coasting() {
+        let mut f = Flight::new();
+        f.manual(false);
+        f.p = DVec3::Y * 25.;
+        f.contact = false;
+        for _ in 0..30 {
+            f.tick(DVec3::X, false);
+        }
+        assert!((f.drive_age - 0.25).abs() < 1e-6);
+        run(&mut f, 60);
+        assert_eq!(f.drive_age, 0.);
+        f.tick(DVec3::Y, false);
+        assert_eq!(f.drive_age, STEP as f32);
+        assert!(f.restore(&f.snapshot()));
+        assert_eq!(f.drive_age, 0.);
     }
 
     #[test]

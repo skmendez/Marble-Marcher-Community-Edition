@@ -13,7 +13,7 @@ struct Field {
     light:vec4f,     // survey sun angle or flight eclipse mask, wave, phase, voices
     touch:vec4f,     // survey pick and resonance, or flight contact normal
     worlds:array<Body,N>,
-    horizonUp:vec4f,
+    horizonUp:vec4f, // xyz reflection horizon, w seconds since ignition
     airflow:vec4f,   // relative velocity direction, entry heat
     links:array<vec4f,3>, // seat pin and unit axis, shared by both discs
     orb:vec4f,       // roll, seat displacement, visor correction, clock
@@ -411,7 +411,7 @@ fn illuminate(rd:vec3f,uv:vec2f,pixel:vec2f,hullLight:f32,hit:Hit)->Painted {
             }
         }
         if PAINT_HULL && f.pearl.w>0. {
-            result+=drive(rd,nearest);
+            result=drive(rd,nearest,result);
             if f.airflow.w>.035 {result+=entry(rd,nearest);}
         }
     }

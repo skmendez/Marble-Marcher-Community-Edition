@@ -377,7 +377,7 @@ impl Renderer {
             let t = ((10. - from.length()) / 6.).clamp(0., 1.);
             up = up.lerp(from.normalize_or_zero(), t * t * (3. - 2. * t));
         }
-        frame[VECTORS - 9] = up.normalize_or_zero().extend(0.).to_array();
+        frame[VECTORS - 9] = up.normalize_or_zero().extend(ship.drive_age).to_array();
         frame[VECTORS - 8] = ship.airflow().to_array();
         frame[VECTORS - 7..VECTORS - 4].copy_from_slice(&ship.orb.links());
         frame[VECTORS - 4] = [
