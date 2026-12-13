@@ -8,16 +8,23 @@ from pathlib import Path
 
 from sunfold_metrics import MAX_BODY, Reports, valid
 
-BIND = ("100.73.6.61", 5185)
+GALLERY = "--planetoids" in sys.argv
+BIND = ("100.73.6.61", 5186 if GALLERY else 5185)
 HOSTS = {"latch", "latch.tail68850f.ts.net", BIND[0]}
 ALLOWED = HOSTS | {f"{host}:{BIND[1]}" for host in HOSTS}
-ALLOWED.update({"latch:8445", "latch.tail68850f.ts.net:8445"})
+if GALLERY:
+    ALLOWED = {host + suffix for host in ("latch", "latch.tail68850f.ts.net")
+               for suffix in ("", ":5186", ":8446")}
+else:
+    ALLOWED.update({"latch:8445", "latch.tail68850f.ts.net:8445"})
 FILES = {"index.html", "sun.svg", "style.css", "game.js", "sound.js", "performance.js",
          "manifest.webmanifest", "app.js", "sw.js", "sunfold-192.png",
          "sunfold-512.png", "sunfold-maskable.png",
          "perf.html", "perf.css", "perf.js", "renderer.js", "routes.js",
          "sunfold.js", "sunfold_bg.wasm", "choir.jpg", "bloom.jpg",
          "glacier.jpg", "amber.jpg", "studies.mp4"}
+if GALLERY:
+    FILES.update(("solar-routes.jpg", "solar-transit.mp4", "sirocco.jpg", "sirocco.mp4"))
 FILES.update("perf-" + name + ".webp" for name in
              ("cover", "ridge", "orbit", "cruise", "choir", "amber", "sun"))
 
@@ -40,7 +47,7 @@ class Preview(SimpleHTTPRequestHandler):
         pass
 
     def do_POST(self):
-        if self.path != "/performance":
+        if GALLERY or self.path != "/performance":
             return self.send_error(404)
         if (self.headers.get("Host", "").lower() != "latch.tail68850f.ts.net:8445"
                 or self.headers.get("Origin") != "https://latch.tail68850f.ts.net:8445"):
@@ -70,6 +77,11 @@ class Preview(SimpleHTTPRequestHandler):
         if self.headers.get("Host", "").lower() not in ALLOWED:
             self.send_error(403)
             return
+        if GALLERY and self.path in ("/", "/index.html"):
+            self.send_response(302)
+            self.send_header("Location", "/?planetoids")
+            self.end_headers()
+            return
         path = self.path.split("?", 1)[0]
         if path in ("/perf", "/perf/"):
             self.path = path = "/perf.html"
@@ -77,13 +89,13 @@ class Preview(SimpleHTTPRequestHandler):
             self.send_error(404)
             return
         # Phone video players probe a small byte range before playback.
-        if path == "/studies.mp4":
-            self.video()
+        if path in ("/studies.mp4", "/solar-transit.mp4", "/sirocco.mp4"):
+            self.video(path[1:])
             return
         return super().send_head()
 
-    def video(self):
-        clip = Path(self.directory, "studies.mp4")
+    def video(self, name):
+        clip = Path(self.directory, name)
         size = clip.stat().st_size
         start, end = 0, size - 1
         span = re.fullmatch(r"bytes=([0-9]{1,16})-([0-9]{0,16})", self.headers.get("Range", ""))

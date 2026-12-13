@@ -66,7 +66,7 @@ fn store(c:vec3f,z:f32)->Image{
     let old=textureSampleLevel(history,smoothFilter,snapped,0.);
     let error=abs(old.w-m.w)/max(abs(m.w),.0001);
     let speed=length(displacement);
-    let moving=smoothstep(.03,.32,speed);
+    let moving=max(d.output.w,smoothstep(.03,.32,speed));
     let trust=1.-smoothstep(.012,.065,error);
     // Reject disoccluded history. Limit old radiance to local colours on
     // moving edges, while a stationary surface retains exact phase samples.

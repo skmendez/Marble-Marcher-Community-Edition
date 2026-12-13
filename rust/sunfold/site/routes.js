@@ -36,8 +36,11 @@ export const routes=[
   {name:'The Choir',shot:'choir',description:'Ring approach',prepare:approach(0,9.2)},
   {name:'Amber Vault',shot:'amber',description:'Guided descent',prepare:approach(3,32,true)},
   {name:'Solar core',shot:'sun',description:'Stellar passage',prepare(ship){
-    if(!ship.restore([0,4,4,0,0,.2,.13,7.8,0,0,-1.97,0,0,0,1,0,0,0,1]))throw Error('Invalid solar path')
-    return (t,last)=>ship.look((t-last)*.025,0,(t-last)*.064)
+    ship.visit_sun(7)
+    // Start just above the landing bowl. The replay traverses the offset
+    // door and follows the ship through the rose windows.
+    coast(ship,5)
+    return ()=>{}
   }}
 ]
 

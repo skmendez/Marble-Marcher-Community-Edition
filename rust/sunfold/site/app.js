@@ -1,7 +1,7 @@
 // Standalone windows should stay inside the app when starting a benchmark.
 // In a tab the benchmark opens separately to preserve the current flight.
 if (matchMedia('(display-mode: standalone)').matches) {
-  const link = document.querySelector('.benchLink')
+  const link = document.getElementById('benchmarkLink')
   if (link) {
     link.removeAttribute('target')
     link.href = '/perf#amber'

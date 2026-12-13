@@ -33,7 +33,8 @@ pub struct Renderer {
     detail: Option<detail::Detail>,
 }
 const BODY: usize = 15; // bounding sphere + fourteen parameter slots
-const VECTORS: usize = 10 + COUNT * BODY;
+const CRACKS: usize = 7 + COUNT * BODY;
+const VECTORS: usize = CRACKS + crate::stellar::VENTS * (2 + 2 * crate::stellar::SEGMENTS) + 4;
 
 #[wasm_bindgen]
 pub async fn create_renderer(
@@ -339,8 +340,13 @@ impl Renderer {
         height: u32,
     ) -> [[f32; 4]; VECTORS] {
         let mut frame = [[0f32; 4]; VECTORS];
-        let eye = ship.eye(quiet);
-        let focal = Explorer::focal(aspect);
+        let eye = ship.eye(quiet || ship.overview);
+        // Keep the entire silhouette in the shorter dimension on phones.
+        let focal = if ship.overview {
+            1.56 * aspect.min(1.)
+        } else {
+            Explorer::focal(aspect)
+        };
         let q = ship.attitude;
         frame[0][3] = focal;
         frame[1] = (q * glam::Vec3::X).extend(aspect).to_array();
@@ -360,7 +366,7 @@ impl Renderer {
             .to_array();
         frame[5][0] = system::possible_eclipses(&ship.bodies) as f32;
         frame[5][3] = ship.awake as f32;
-        frame[6] = ship.contact_normal().extend(0.).to_array();
+        frame[6] = ship.contact_normal().extend(ship.clock() as f32).to_array();
         // Subtract in double precision before converting to the GPU frame.
         for (i, island) in ship.islands.iter().enumerate() {
             let k = 7 + BODY * i;
@@ -368,7 +374,12 @@ impl Renderer {
             for (dst, slot) in frame[k + 1..k + BODY].iter_mut().zip(island.params.slots()) {
                 *dst = slot.to_array();
             }
+            if ship.gallery != crate::planetoids::Gallery::Off {
+                frame[k + 1 + crate::planetoids::TREE_SLOT][0] = i as f32;
+            }
         }
+        ship.star.uniforms(&mut frame[CRACKS..VECTORS - 4]);
+        frame[VECTORS - 4][3] = ship.star.weather().petals;
         frame[VECTORS - 3] = (-eye)
             .as_vec3()
             .extend(system::RADIUS[system::SUN] as f32)

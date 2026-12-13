@@ -326,6 +326,20 @@ impl Detail {
         }
         p[0] = self.grid.next();
         p[1] = [w as f32, h as f32, if valid { 1. } else { 0. }, 0.];
+        // The edges of moving vents have no rigid-body reprojection.
+        // Clip stale colour even when the solar camera is stationary.
+        if frame[VECTORS - 3][3] > 0.
+            && xyz(&frame[VECTORS - 3]).length_squared() < 400.
+            && frame[super::CRACKS..VECTORS - 3] != old[super::CRACKS..VECTORS - 3]
+        {
+            p[1][3] = 1.;
+        }
+        // Sand uses the second island's scale parameter as its wind clock.
+        // Survey and the other galleries never change it in flight.
+        let sand = 7 + BODY;
+        if xyz(&frame[sand]).length_squared() < 144. && frame[sand + 5] != old[sand + 5] {
+            p[1][3] = 1.;
+        }
         p[2..5].copy_from_slice(&old[1..4]);
         p[4][3] = old[0][3];
         let q = |a: &Frame| Quat::from_array(a[VECTORS - 2]);

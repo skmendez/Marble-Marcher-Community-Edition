@@ -2,7 +2,7 @@
 // selects a different *display pixel* within each small block.
 struct Reprojection {
     grid:vec4f,       // stride.xy and phase.xy in display pixels
-    output:vec4f,     // width, height, history valid, unused
+    output:vec4f,     // width, height, history valid, moving solar gates
     right:vec4f,      // previous camera and projection
     up:vec4f,
     forward:vec4f,

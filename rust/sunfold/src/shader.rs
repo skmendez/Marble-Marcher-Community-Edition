@@ -17,7 +17,7 @@ pub(crate) const PROFILES: [&str; 8] = [
     "HULL",
 ];
 
-/// All four param tables share one tree. Select a table once per intersected
+/// Default flight and survey share one tree. Select a table once per intersected
 /// bounding sphere and run the very same tracer as the Bevy scene browser.
 pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -> String {
     let switches = PROFILES
@@ -25,7 +25,18 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
         .join("\n");
     let island = &explorer.islands[0];
     let slots = island.params.slots().len();
-    let stone = generate_named_scene_functions(&island.stone, "stone");
+    let gallery = flight && explorer.gallery != crate::planetoids::Gallery::Off;
+    let sand = gallery && explorer.gallery == crate::planetoids::Gallery::Sand;
+    let relief = gallery && explorer.gallery == crate::planetoids::Gallery::Relief;
+    let voyage = match explorer.gallery {
+        crate::planetoids::Gallery::Voyage(system) if flight => system + 1,
+        _ => 0,
+    };
+    let stone = if gallery {
+        gallery_functions(explorer)
+    } else {
+        generate_named_scene_functions(&island.stone, "stone")
+    };
     // Both survey tools stay at the local origin with radius -1 in flight.
     // Their distance |p| + 1 always exceeds the chamber's |p| - INNER.
     // Omit both sphere evaluations from every march, normal and shadow ray.
@@ -34,11 +45,20 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     } else {
         generate_named_scene_functions(&island.cuts, "cuts")
     };
-    let star = generate_named_scene_functions(&crate::system::star(), "star");
+    let sun = crate::system::star();
+    let deck = generate_named_scene_functions(&sun.deck, "deck");
+    let inside = generate_named_scene_functions(&sun.inside, "inside");
+    let vents = crate::stellar::VENTS;
+    let segments = crate::stellar::SEGMENTS;
+    let desert = include_str!("sand.wgsl");
     let solar = include_str!("solar.wgsl");
     let material = include_str!("sun.wgsl");
     format!(
         "const FLIGHT:bool={flight};
+const GALLERY:bool={gallery};
+const SAND:bool={sand};
+const TERRAIN:bool={relief};
+const VOYAGE:u32={voyage}u;
 {switches}
 const N:u32={COUNT}u;
 const RELIEF:f32={RELIEF};
@@ -48,9 +68,13 @@ var<private> params: Slots;
 {HELPERS}
 {stone}
 {cuts}
-{star}
+{deck}
+{inside}
+const VENTS:u32={vents}u;
+const SEGMENTS:u32={segments}u;
 {MARCH_CORE}
 {material}
+{desert}
 {solar}"
     )
 }
@@ -132,4 +156,54 @@ fn flight_cuts_match_the_collision_field() {
             );
         }
     }
+}
+
+// Reuse one spare flight slot as the dispatch key. All the existing
+// primary, secondary and eclipse paths already select the body's slots.
+fn gallery_functions(explorer: &Explorer) -> String {
+    use crate::planetoids::TREE_SLOT;
+    use std::fmt::Write;
+    let mut src = String::new();
+    for i in 0..COUNT {
+        src.push_str(&generate_named_scene_functions(
+            &explorer.gallery.flight_body(i, &explorer.islands[i].fold),
+            &format!("moon{i}"),
+        ));
+    }
+    for (name, ty) in [("de", "f32"), ("col", "vec4f")] {
+        writeln!(
+            src,
+            "fn {name}_stone(p:vec4f)->{ty} {{ switch u32(params[{TREE_SLOT}].x) {{"
+        )
+        .unwrap();
+        for i in 0..COUNT - 1 {
+            writeln!(src, "case {i}u: {{return {name}_moon{i}(p);}}").unwrap();
+        }
+        writeln!(
+            src,
+            "default: {{return {name}_moon{}(p);}} }} }}",
+            COUNT - 1
+        )
+        .unwrap();
+    }
+    src
+}
+
+#[test]
+fn validate_gallery() {
+    let mut me = Explorer::new();
+    me.use_planetoids();
+    validate_module(&source(&me, true, None));
+    validate_module(&samples(&me));
+    for system in 0..3 {
+        me.use_voyage(system);
+        validate_module(&source(&me, true, None));
+        validate_module(&samples(&me));
+    }
+    me.use_sand();
+    validate_module(&source(&me, true, None));
+    validate_module(&samples(&me));
+    me.use_relief();
+    validate_module(&source(&me, true, None));
+    validate_module(&samples(&me));
 }

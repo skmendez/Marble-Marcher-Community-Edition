@@ -1,9 +1,10 @@
-// Real HTTPS, installability checks and service worker. Keep the temporary
+// Live HTTPS or intercepted local assets, installability checks and service worker. Keep the temporary
 // browser profile separate from personal data. No app is installed on the OS.
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
 const path=require('node:path')
-const origin='https://latch.tail68850f.ts.net:8445'
+const fs=require('node:fs')
+const origin=process.argv[2]?'http://localhost':'https://latch.tail68850f.ts.net:8445'
 
 async function main(){
   const context=await chromium.launchPersistentContext('',{
@@ -11,6 +12,16 @@ async function main(){
     args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader']
   })
   try{
+    // A build directory lets the integrator run install checks before
+    // deployment. Intercept worker requests as well as page requests.
+    const root=process.argv[2]
+    if(root)await context.route('**/*',route=>{
+      const url=new URL(route.request().url())
+      const name=url.pathname==='/perf'?'perf.html':path.basename(url.pathname)||'index.html'
+      const file=path.join(root,name)
+      if(url.origin!==origin||!fs.existsSync(file))return route.abort()
+      return route.fulfill({path:file})
+    })
     const page=await context.newPage()
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
@@ -40,12 +51,14 @@ async function main(){
       const media=window.matchMedia.bind(window)
       window.matchMedia=q=>media(q==='(display-mode: standalone)'?'all':q)
     })
+    if(root)await context.unroute('**/*')
     await context.setOffline(true)
     await page.goto(origin+'/')
     await page.waitForSelector('body[data-ready=flight]',{state:'attached'})
     await page.tap('#roseKey')
     await page.tap('#flightHelp')
-    await page.tap('.benchLink')
+    assert.equal(await page.getAttribute('#guide a[href="?sand"]','href'),'?sand')
+    await page.tap('#benchmarkLink')
     await page.waitForURL(manifest.shortcuts[0].url)
     await page.waitForSelector('#amber:enabled')
     assert.equal(await page.innerText('#launchMode'),'Installed app')

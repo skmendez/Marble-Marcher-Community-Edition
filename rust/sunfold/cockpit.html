@@ -1,4 +1,18 @@
 <div id="flight" hidden>
+  <nav id="tour" hidden aria-label="Planetoid gallery">
+    <button id="prevMoon" aria-label="Previous planetoid">‹</button>
+    <span id="tourDestination">
+      <span id="moon" aria-live="polite"></span>
+      <select id="voyage" hidden aria-label="Choose one of twelve worlds"></select>
+    </span>
+    <button id="nextMoon" aria-label="Next planetoid">›</button>
+    <button id="arrive" title="Toggle landing (L)">Land</button>
+    <button id="roll" hidden title="Hold to roll forward (W)">Roll</button>
+  </nav>
+  <div id="relief" hidden>
+    <label>Zoom <input id="zoom" type="range" min="0" max="1000" value="0" aria-label="Zoom from orbit to the surface"></label>
+    <button id="depth" title="Cycle through 1, 2, 3, 5 and 9 folds">9 folds</button>
+  </div>
   <div id="readout">
     <button id="plot" aria-label="Flight plan" title="Flight plan (M)">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.3" fill="currentColor" stroke="none"/><ellipse cx="12" cy="12" rx="11" ry="5.8" transform="rotate(-36 12 12)"/><circle cx="17.5" cy="4" r="1.7" fill="currentColor"/></svg>
@@ -28,7 +42,11 @@
         <dt>Flight plan</dt><dd class="touch">Orbit icon</dd><dd class="keys">M</dd>
       </dl>
       <div class="actions"><button id="home">Return home</button><button id="survey">Survey atlas</button></div>
-      <a class="benchLink" href="perf.html" target="_blank" rel="noopener">Flight benchmark ↗</a>
+      <a class="benchLink" href="?sand">Sirocco · shifting dunes ↗</a>
+      <a class="benchLink" href="?sun">Explore the Sun ↗</a>
+      <a class="benchLink" id="voyageLink" href="?voyage">Voyage · 12 worlds ↗</a>
+      <a class="benchLink" id="otherWorlds" href="?relief">Fractal surfaces ↗</a>
+      <a class="benchLink" id="benchmarkLink" href="perf.html" target="_blank" rel="noopener">Flight benchmark ↗</a>
       <button data-performance hidden></button>
     </section>
     <section id="planner" hidden>

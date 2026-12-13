@@ -4,6 +4,8 @@ struct Body {
     sphere:vec4f,
     slots:Slots,
 }
+struct Branch { start:vec4f, line:vec4f }
+struct Fissure { axis:vec4f, right:vec4f, cuts:array<Branch,SEGMENTS> }
 struct Field {
     eye:vec4f,       // xyz, focal length
     right:vec4f,     // xyz, aspect
@@ -11,8 +13,10 @@ struct Field {
     forward:vec4f,   // xyz, current pixel angle for material filtering
     pearl:vec4f,     // xyz, visible radius
     light:vec4f,     // survey sun angle or flight eclipse mask, wave, phase, voices
-    touch:vec4f,     // survey pick and resonance, or flight contact normal
+    touch:vec4f,     // survey pick and resonance, or flight contact normal and time
     worlds:array<Body,N>,
+    vents:array<Fissure,VENTS>,
+    openings:vec4f,  // inner petals in w
     star:vec4f,      // camera relative position and radius, zero in survey
     rotation:vec4f,  // inverse hull orientation
     engine:vec4f,    // thruster vector and ground clearance in hull radii
@@ -64,7 +68,10 @@ fn dust(q:vec3f)->f32{
     let p=floor(q.z);
     let z=fract(q.z);
     let a=q.xy+vec2f(37.,17.)*p;
-    return mix(noise(a),noise(a+vec2f(37.,17.)),z*z*(3.-2.*z))-.5;
+    // Form a shared slice identically from either side. Adding the
+    // offset to a rounded address can shift a high-frequency sample.
+    let b=q.xy+vec2f(37.,17.)*(p+1.);
+    return mix(noise(a),noise(b),z*z*(3.-2.*z))-.5;
 }
 // A narrow stripe covers part of a coarse pixel. Replace just the
 // unresolved portion by its average coverage instead of losing its light.
@@ -98,6 +105,7 @@ var<private> lastStone:f32;
 fn de_scene(p:vec4f)->f32{
     let stone=de_stone(p);
     lastStone=stone;
+    if GALLERY {return stone;}
     let cut=de_cuts(p);
     return rounded_max(stone,rounded_max(-cut,-mix(cut,stone,RELIEF)));
 }
@@ -128,7 +136,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
     // Only the first folds set the pigment. The full orbit contains
     // subpixel features that otherwise glitter with every camera movement.
     let count=params[9].x;
-    params[9].x=4.;
+    params[9].x=select(4.,min(3.,count),TERRAIN);
     let orbit=col_stone(vec4f(p,1.)).xyz;
     params[9].x=count;
     let pigment=dot(orbit,vec3f(.7,.47,.58));
@@ -151,7 +159,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
     let shell=smoothstep(.03,.34,vein)*(1.-smoothstep(.5,.91,vein));
     // On Bloom, the lower terraces collect verdigris. Fine streaks of
     // opal follow the tide line, with the peaks left in the sun.
-    if k==1u {
+    if !GALLERY && k==1u {
         let pool=length(p)-3.30+.032*grain+.0011*tooth+.033*mineral;
         let water=1.-smoothstep(-.14,.20,pool);
         let tide=pool*143.+2.*grain+.51*tooth+.82*dust(p*95.);
@@ -162,6 +170,111 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
         let teal=mix(vec3f(.009,.039,.061),vec3f(.063,.275,.232),mineral);
         base=mix(coral,teal,water);
         base=mix(base,vec3f(.95,.83,.57),.24*seam);
+    }
+    if GALLERY {
+        let r=length(p);
+        let shade=.19+.68*mineral+.1*grain;
+        if k==0u {
+            let gold=select(vec3f(.046,.45,.52),vec3f(.98,.51,.14),abs(length(p.xy-vec2f(.935,0.))-1.87)<.78 && abs(p.z)<.78);
+            base=mix(gold,vec3f(.96,.85,.58),.45*shade);
+        } else if k==1u {
+            let edge=smoothstep(3.42,3.79,r+.035*grain);
+            base=mix(mix(vec3f(.05,.008,.037),vec3f(.61,.092,.084),shade),
+                     vec3f(.92,.5,.18),edge);
+        } else if k==2u {
+            let cold=smoothstep(1.8,3.36,r);
+            base=mix(vec3f(1.,.32,.08),mix(vec3f(.004,.04,.16),vec3f(.29,.69,.97),shade*shade),cold);
+        } else {
+            base=mix(vec3f(.13,.006,.136),vec3f(1.,.32,.08),shade);
+        }
+    }
+    if TERRAIN {
+        let r=length(p);
+        let rise=smoothstep(3.21,3.69,r);
+        let face=clamp(dot(n,p/r),0.,1.);
+        let colour=clamp(.68*rise+.22*face+.1*mineral,0.,1.);
+        if k==0u {
+            base=mix(vec3f(.003,.011,.036),vec3f(.02,.33,.31),smoothstep(.31,.60,colour));
+            base=mix(base,vec3f(.84,.72,.44),smoothstep(.72,.93,colour));
+        } else if k==1u {
+            base=mix(vec3f(.065,.009,.021),vec3f(.77,.175,.038),colour);
+            base=mix(base,vec3f(1.,.72,.35),smoothstep(.57,.93,colour));
+        } else if k==2u {
+            base=mix(vec3f(.02,.003,.055),vec3f(.84,.105,.15),colour*colour);
+            base=mix(base,vec3f(.88,.52,.21),smoothstep(.66,.93,colour));
+        } else {
+            base=mix(vec3f(.022,.014,.11),vec3f(.055,.105,.46),colour);
+            base=mix(base,vec3f(.63,.89,1.),smoothstep(.56,.94,colour));
+        }
+    }
+    if VOYAGE!=0u {
+        // Pigments follow physical height, creases, and local orientation.
+        let id=(max(1u,VOYAGE)-1u)*4u+k;
+        let r=length(p);
+        let edge=abs(dot(n,p/max(r,.001)));
+        let facet=dot(abs(n),vec3f(.28,.44,.17));
+        var s=.45+.21*facet+.16*mineral+.06*grain;
+        var dark=vec3f(.008,.04,.055);
+        var light=vec3f(.1,.79,.52);
+        var accent=vec3f(1.,.75,.28);
+        switch id {
+            case 0u: {
+                s+=.18*sin(5.*r+2.*p.y);
+                if abs(length(p.xz)-2.08)<.33 && abs(p.y)<.33 {light=vec3f(.96,.43,.09);}
+            }
+            case 1u: {
+                dark=vec3f(.086,.009,.025); light=vec3f(.95,.29,.03);
+                s=.26+.57*smoothstep(3.30,3.54,r)+.095*grain+.09*edge;
+            }
+            case 2u: {
+                dark=vec3f(.028,.004,.12); light=vec3f(.6,.11,.67); accent=vec3f(1.,.61,.64);
+                s=.17+.59*smoothstep(2.85,4.05,r)+.15*edge;
+            }
+            case 3u: {
+                dark=vec3f(.02,.012,.057);light=vec3f(.16,.47,.74);accent=vec3f(1.,.78,.53);
+                s=.32+.5*abs(n.y)+.11*grain+.065*sin(r*21.);
+            }
+            case 4u: {
+                light=vec3f(.05,.71,.67); accent=vec3f(1.,.58,.22);
+                s+=.25*sin(8.*p.y+3.*r);
+            }
+            case 5u: {
+                dark=vec3f(.017,.014,.042);light=vec3f(.52,.39,.20);accent=vec3f(.55,.94,1.);
+                s=.12+.48*smoothstep(2.2,3.4,r)+.30*facet+.12*grain;
+            }
+            case 6u: {
+                dark=vec3f(.006,.011,.13);light=vec3f(.16,.54,.91);accent=vec3f(.82,1.,1.);
+                s+=.18*cos(6.*r);
+            }
+            case 7u: {
+                dark=vec3f(.09,.002,.025);light=vec3f(.84,.07,.085);
+                s=.16+.58*smoothstep(2.73,3.4,r)+.1*grain+.14*facet;
+                if r<2.6 {s=.97;}
+            }
+            case 8u: {
+                let v=normalize(p.xz);
+                let d=vec2f(length(p.xz)-2.65,p.y);
+                let strand=vec2f(dot(d,vec2f(v.x*v.x-v.y*v.y,-2.*v.x*v.y)),dot(d,vec2f(2.*v.x*v.y,v.x*v.x-v.y*v.y)));
+                light=select(vec3f(.05,.56,.63),vec3f(.93,.12,.19),strand.y>.0);
+                if strand.x>.18 {light=vec3f(1.,.53,.042);}
+                s+=.085*cos(r*10.);
+            }
+            case 9u: {
+                dark=vec3f(.033,.008,.032);light=vec3f(.79,.23,.038);
+                s=.47+.12*grain+.31*edge;
+                if r<2.5 {light=vec3f(.02,.46,.74);}
+            }
+            case 10u: {
+                dark=vec3f(.002,.026,.046);light=vec3f(.045,.6,.47);
+                s=.1+.75*smoothstep(3.075,3.268,r)+.09*edge;
+            }
+            default: {
+                dark=vec3f(.024,.009,.068);light=vec3f(.38,.22,.85);accent=vec3f(.84,.74,1.);
+                s+=.23*sin(4.*r);
+            }
+        }
+        base=mix(dark,light,smoothstep(.19,.89,s));
+        base=mix(base,accent,smoothstep(.77,1.,s));
     }
     let lamp=f.pearl.xyz-f.worlds[k].sphere.xyz-p;
     let dist=length(lamp);
@@ -178,26 +291,24 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
     let albedo=mix(base,interior,inside)*(.83+.34*tooth+.34*grain);
     let line=ribbon*(.1+.85*shell)*(.3+.7*grain);
     let fleck=smoothstep(.15,.43,speck+.26*sand);
-    let nacre=mix(albedo,mix(stone[k],vec3f(.94,.88,.68),.66),.54*line+.115*fleck);
+    var nacre=mix(albedo,mix(stone[k],vec3f(.94,.88,.68),.66),.54*line+.115*fleck);
 
+    if TERRAIN || VOYAGE!=0u {nacre=base*(.95+.09*grain+.11*tooth);}
     // Occlusion at three physical scales plus the local convergence rate.
     let a=max(.006,4.*h);
     var occ=1.;
     if !TEST_OCCLUSION {
         occ=clamp(.39*map(p+n*a)/a+.33*map(p+n*a*4.)/(4.*a)+.28*map(p+n*a*16.)/(16.*a),0.,1.);
     }
-    let ao=pow(.05+.95*occ,2.4)*exp(-.012*steps);
+    var ao=pow(.05+.95*occ,2.4)*exp(-.012*steps);
+    if TERRAIN || VOYAGE!=0u {ao=pow(.14+.86*occ,1.7)*exp(-.006*steps);}
     let facing=max(0.,dot(n,sun));
     var shadow=0.;
     if facing>.001 {shadow=visibility(p,n,sun,h);}
     let r=f.pearl.w;
-    // The marble casts a soft shadow. At small scales it grounds the
-    // marble and shows clearances that would otherwise be hard to judge.
-    let along=max(0.,dot(lamp,sun));
-    let across=length(lamp-sun*along);
-    let penumbra=.135*along+h;
-    let shade=smoothstep(r-penumbra,r+penumbra,across);
-    shadow*=mix(1.,shade,smoothstep(.01,.5,r/penumbra));
+    let along=dot(lamp,sun);
+    var beam=along>0.;
+    var spreadAngle=.135;
     var hemi=mix(vec3f(.13,.105,.17),vec3f(.28,.50,.92),n.y*.5+.5);
     var warm=vec3f(1.,.86,.68)*1.59;
     if FLIGHT {
@@ -206,50 +317,75 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
         let radial=p/max(.0001,polyp);
         let daylight=smoothstep(-.26,.15,dot(radial,sun));
         var direct=irradiance(to);
-        if (u32(f.light.x)&(1u<<k))!=0u {direct*=eclipse(world,k);}
+        if GALLERY {direct=clamp(direct,.92,1.52);}
+        beam=beam && along<length(to)-f.star.w;
+        spreadAngle=f.star.w*inverseSqrt(max(.001,dot(to,to)-f.star.w*f.star.w));
+        if (u32(f.light.x)&(1u<<k))!=0u {
+            let transmission=eclipse(world,k);
+            direct*=transmission;
+            // The residual glow in a total eclipse has no direct beam.
+            beam=beam && transmission==1.;
+        }
         // Keep hollow airless structures open to direct illumination.
         let open=select(daylight,1.,air_radius(k)==0.);
         warm=vec3f(1.7,1.53,1.34)*sunlight(k,p,sun)*direct*open;
         hemi=mix(vec3f(.09,.079,.084),vec3f(.25,.39,.59),dot(radial,n)*.5+.5)
                *(.08+daylight*min(1.65,direct)*select(.27,.96,air_radius(k)>0.));
     }
-    // Broad occlusion from the marble is strongest directly under it.
-    // The tight umbra is cast along the actual light direction above.
-    let inv=1./max(.000001,dist);
-    let up=select(vec3f(0.,1.,0.),f.touch.xyz,FLIGHT);
-    let height=max(0.,dot(lamp,up));
-    let below=height*inv;
-    let gap=r*inv;
-    let offset=lamp-sun*height*.18;
-    let foot=length(offset-up*dot(offset,up))/(r+.14*dist+.000001);
-    let shadeBelow=exp(-foot*foot)*smoothstep(.035,.25,gap)*below;
-    let contact=clamp(1.-.86*gap*gap-.84*shadeBelow,.065,1.);
+    // Only the visible direct beam can be intercepted by the hull.
+    // The projected solar disk widens with distance from the receiver.
+    if !TEST_SHADOWS && shadow>0. && r>0. && beam {
+        let across=length(lamp-sun*along);
+        let penumbra=spreadAngle*along+h;
+        let cover=1.-smoothstep(r-penumbra,r+penumbra,across);
+        let ratio=min(1.,r/penumbra);
+        shadow*=1.-cover*ratio*ratio;
+    }
+    if SAND && k==1u {
+        return sand_surface(p,n,rd,footprint,warm*facing*shadow,ao);
+    }
+    if GALLERY {hemi+=vec3f(.119,.15,.23);}
+    if TERRAIN || VOYAGE!=0u {
+        hemi+=vec3f(.12,.12,.17);
+        warm*=.74;
+        let fill=normalize(-rd+vec3f(-.35,.67,.23));
+        hemi+=max(0.,dot(fill,n))*vec3f(.48,.44,.47);
+    }
     let diffuse=(hemi*ao+warm*facing*shadow*(.26+.74*ao));
     let point=fire[k]*(.5+.5*dot(n,-p/max(.0001,polyp)))*.21/(.33+polyp*polyp);
-    let bounce=vec3f(.22,.48,.5)*min(.35,4.*gap*gap)*max(.08,dot(n,lamp*inv));
-    var c=nacre*(diffuse+point+bounce+.044)*contact;
+    var c=nacre*(diffuse+point+.044);
+    if GALLERY && !TERRAIN && VOYAGE==0u && k==3u {
+        let ember=1.-smoothstep(.42,1.43,length(vec2f(length(p.xz)-2.47,p.y)));
+        c+=ember*ember*vec3f(1.1,.145,.012);
+    }
     let fres=pow(1.-clamp(dot(n,-rd),0.,1.),3.);
     let gloss=pow(max(0.,dot(reflect(rd,n),sun)),34.)*(1.+tooth*.6);
     c+=warm*shadow*gloss*(.10+.17*inside)+hemi*ao*fres*(.086+.19*polish);
     c+=stone[k]*polish*.064;
-    // A little of the sun comes through the inlay as a warm caustic.
+    // Only the translucent survey marble has an inlay and a lamp.
+    let awake=(u32(f.light.w)&(1u<<k))!=0u;
+    let glint=pow(vein,15.)*(.25+.75*ao);
+    let warmth=select(vec3f(.98,.65,.23),vec3f(.57,.84,.83),k==2u);
+    c+=warmth*glint*select(0.,.16,awake);
+    if FLIGHT {return c;}
+    let inv=1./max(.000001,dist);
+    let gap=r*inv;
+    let incidence=max(0.,dot(n,lamp*inv));
+    let bounce=vec3f(.22,.48,.5)*min(.35,4.*gap*gap)*max(.08,incidence);
+    c+=nacre*bounce;
     let plane=length(lamp-sun*along)/(r+h);
     let rim=(plane-.72)*5.;
-    c+=vec3f(1.,.61,.19)*exp(-rim*rim)*facing*smoothstep(.12,.52,gap)*.32;
+    if along>0. {
+        c+=vec3f(1.,.61,.19)*exp(-rim*rim)*facing*shadow*smoothstep(.12,.52,gap)*.32;
+    }
 
     // A touch picks out the same mineral seam from different viewpoints.
-    let awake=(u32(f.light.w)&(1u<<k))!=0u;
     let centre=length(f.touch.xyz-f.worlds[k].sphere.xyz-p);
     let spread=clamp(length(f.touch.xyz-f.eye.xyz),.04,3.);
     let front=centre/spread-(1.-f.touch.w)*.92;
     let echo=f.touch.w*exp(-front*front*55.);
-    let glint=pow(vein,15.)*(.25+.75*ao);
-    let warmth=select(vec3f(.98,.65,.23),vec3f(.57,.84,.83),k==2u);
-    let trace=select(0.,.16,awake);
-    c+=warmth*(glint*trace+echo*(.084+glint*.93+polish*.24));
-    let incidence=max(0.,dot(n,lamp*inv));
-    c+=vec3f(.98,.48,.12)*albedo*min(1.4,gap*gap*5.)*incidence*f.light.z*contact;
-    if FLIGHT {return c;}
+    c+=warmth*echo*(.084+glint*.93+polish*.24);
+    c+=vec3f(.98,.48,.12)*albedo*min(1.4,gap*gap*5.)*incidence*f.light.z;
     let haze=1.-exp(-.053*t-.003*t*t);
     return mix(c,sky(rd,sun),haze);
 }
@@ -318,7 +454,7 @@ fn direction(uv:vec2f)->vec3f{
 fn primary(rd:vec3f)->Hit{
     let ro=f.eye.xyz;
     let flight=FLIGHT;
-    let angle=f.up.w*.56;
+    let angle=f.up.w*select(.56,.28,TERRAIN);
     let limit=select(MAX_DIST,4096.,flight);
     var nearest=limit;
     var selected=N+1u;
@@ -340,7 +476,24 @@ fn primary(rd:vec3f)->Hit{
             continue;
         }
         params=f.worlds[i].slots;
-        let hit=march_scene(ro-body.xyz,rd,range.x,angle,end,156);
+        var hit=march_scene(ro-body.xyz,rd,range.x,angle,end,156);
+        if TERRAIN && !hit.hit && hit.iters==155 {
+            // Grazing several compressed layers can exhaust the march.
+            // If we have a sign bracket, refine a real crossing instead
+            // of allowing stars to shine through the planet's solid core.
+            let origin=ro-body.xyz;
+            var lo=hit.t;
+            var hi=min(end,-dot(origin,rd));
+            if hi>lo && map(origin+hi*rd)<0. {
+                for(var j=0;j<20;j++){
+                    let mid=(lo+hi)*.5;
+                    if map(origin+mid*rd)>0. {lo=mid;} else {hi=mid;}
+                    if hi-lo<max(.00001,angle*hi) {break;}
+                }
+                hit=MarchResult(lo,true,155);
+                lastStone=0.;
+            }
+        }
         if hit.hit && hit.t<nearest {
             nearest=hit.t;
             selected=i;
@@ -367,9 +520,11 @@ fn illuminate(rd:vec3f,uv:vec2f,pixel:vec2f,hullLight:f32,hit:Hit)->Painted {
         if PAINT_HULL {result=hull(rd,n,sun,hullLight);}
         if !flight {result=ball(rd,n,sun);}
     }
+    var gas=vec4f(0.,0.,0.,1.);
     if flight {
         let stellar=stellar_ray(rd,nearest);
-        if stellar.w<nearest {result=stellar.xyz;nearest=stellar.w;selected=N+2u;}
+        if stellar.depth<nearest {result=stellar.light;nearest=stellar.depth;selected=N+2u;}
+        else {gas=vec4f(stellar.light,stellar.transmission);}
     }
     if selected<N {
         if flight {sun=normalize(f.star.xyz-rd*nearest+1e-8);}
@@ -390,7 +545,7 @@ fn illuminate(rd:vec3f,uv:vec2f,pixel:vec2f,hullLight:f32,hit:Hit)->Painted {
         result+=vec3f(.93,.85,.67)*(1.-smoothstep(.072,.083,d));
         result+=color*f.light.y*exp(-abs(d-.18-(1.-f.light.y)*.65)*86.);
     }
-    if flight {result=atmosphere(rd,nearest,result+corona(rd,nearest));}
+    if flight {result=atmosphere(rd,nearest,result*gas.w+gas.xyz+corona(rd,nearest));}
     let colour=film(result*(1.-.042*dot(uv,uv)))+(hash(pixel)-.5)*.009;
     return Painted(colour,nearest,selected);
 }

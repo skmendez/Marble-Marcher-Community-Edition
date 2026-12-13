@@ -81,7 +81,7 @@ pub struct Island {
     pub stone: Object,
     pub cuts: Object,
     pub params: Params,
-    fold: ClassicHandles,
+    pub(crate) fold: ClassicHandles,
     moving: Cutter,
     fixed: Cutter,
     pub index: usize,

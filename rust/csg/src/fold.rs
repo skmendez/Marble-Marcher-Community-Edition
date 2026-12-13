@@ -10,6 +10,33 @@ use crate::{Axis, IntValue, Mat2Value, Params, ScalarValue, Vec3Value};
 /// enum instead of a virtual class hierarchy (see DESIGN.md §10.4).
 #[derive(Clone, Debug)]
 pub enum Fold {
+    /// Collapse each interval [-extent, extent] to zero. A sphere seed
+    /// produces a rounded box or capsule, depending on the active axes.
+    Extrude { extent: Vec3Value },
+    /// Exterior radial power law. Exponent 2 agrees with KelvinCap.
+    PowerInversion { radius: ScalarValue, exponent: ScalarValue },
+    Chart(crate::charts::Chart),
+    /// A periodic wind phase in turns drives crossing dunes.
+    Dunes {
+        phase: ScalarValue,
+    },
+    /// Fold a spherical chart into a radius for a relief::RADIUS sphere.
+    Relief {
+        profile: crate::relief::Relief,
+        levels: IntValue,
+    },
+    /// Collapse the longitude around Y and lay the meridian into XZ.
+    /// Iteration wraps successively smaller rings around the previous tube.
+    Meridian { major: ScalarValue },
+    /// Preserve direction but fold the radius to the nearer of 0 and |span|.
+    /// Both radial and tangential stretches are at most one, even at zero.
+    RadialPleat { span: ScalarValue },
+    /// Invert only the exterior into a ball. The Jacobian there is a
+    /// reflection times R²/r² <= 1. Interior points stay fixed.
+    KelvinCap { radius: ScalarValue },
+    /// Project onto the normalized gyroid phase on X. Its gradient has
+    /// length <= 1 (see PLANETOIDS.md). Use ScaleTranslate for frequency.
+    GyroidPhase,
     /// src/fractals/FoldAbs.hpp
     Abs,
     /// src/fractals/FoldMenger.hpp
@@ -167,6 +194,54 @@ impl Fold {
     /// invert it. Mirrors the C++ `FoldableBase::Fold(Vector4f&)` overload.
     pub fn fold(&self, p: &mut Vec4, params: &Params) {
         match self {
+            Fold::Chart(chart) => *p = chart.map(p.truncate()).extend(p.w),
+            Fold::Extrude { extent } => {
+                let e = extent.get(params).abs();
+                let q = p.truncate();
+                *p = (q - q.clamp(-e, e)).extend(p.w);
+            }
+            Fold::PowerInversion { radius, exponent } => {
+                let r = p.truncate().length();
+                let a = radius.get(params).abs().max(1e-6);
+                if r > a {
+                    let k = (a / r).powf(exponent.get(params).clamp(0., 2.));
+                    *p = (p.truncate() * k).extend(p.w);
+                }
+            }
+            Fold::Relief { profile, levels } => {
+                *p = Vec4::new(0., 0., profile.radius(p.truncate(), levels.get(params)), p.w);
+            }
+            Fold::Dunes { phase } => {
+                *p = Vec4::new(
+                    crate::dunes::radius(p.truncate(), phase.get(params)),
+                    0.,
+                    0.,
+                    p.w,
+                );
+            }
+            Fold::Meridian { major } => {
+                let rho = Vec2::new(p.x, p.z).length();
+                *p = Vec4::new(rho - major.get(params), 0., p.y, p.w);
+            }
+            Fold::RadialPleat { span } => {
+                let r = p.truncate().length();
+                let a = span.get(params).abs();
+                if r > 0.5 * a {
+                    *p = (p.truncate() * ((r - a).abs() / r)).extend(p.w);
+                }
+            }
+            Fold::KelvinCap { radius } => {
+                let r2 = p.truncate().length_squared();
+                let a = radius.get(params);
+                if r2 > a * a {
+                    *p = (p.truncate() * (a * a / r2)).extend(p.w);
+                }
+            }
+            Fold::GyroidPhase => {
+                let (x, y, z) = (p.x.sin_cos(), p.y.sin_cos(), p.z.sin_cos());
+                let g = x.0 * y.1 + y.0 * z.1 + z.0 * x.1;
+                *p = Vec4::new(g * 0.57735026, 0., 0., p.w);
+            }
             Fold::Abs => {
                 *p = Vec4::new(p.x.abs(), p.y.abs(), p.z.abs(), p.w);
             }
@@ -243,7 +318,16 @@ impl Fold {
     /// `Repeat` recurse.
     pub fn fold_with_history(&self, p: &mut Vec4, hist: &mut Vec<Vec4>, params: &Params) {
         match self {
-            Fold::Abs
+            Fold::Extrude { .. }
+            | Fold::PowerInversion { .. }
+            | Fold::Chart(_)
+            | Fold::Dunes { .. }
+            | Fold::Relief { .. }
+            | Fold::Meridian { .. }
+            | Fold::KelvinCap { .. }
+            | Fold::RadialPleat { .. }
+            | Fold::GyroidPhase
+            | Fold::Abs
             | Fold::Menger
             | Fold::SmoothAbs { .. }
             | Fold::SmoothMenger { .. }
@@ -276,6 +360,107 @@ impl Fold {
     /// pops a fixed number of entries — see DESIGN.md §4).
     pub fn unfold(&self, hist: &mut Vec<Vec4>, n: &mut Vec3, params: &Params) {
         match self {
+            Fold::Extrude { extent } => {
+                let old = hist.pop().expect("fold history underflow");
+                let e = extent.get(params).abs();
+                for i in 0..3 {
+                    n[i] = if n[i] == 0. {
+                        old[i].clamp(-e[i], e[i])
+                    } else {
+                        n[i] + e[i].copysign(n[i])
+                    };
+                }
+            }
+            Fold::PowerInversion { radius, exponent } => {
+                let old = hist.pop().expect("fold history underflow").truncate();
+                let a = radius.get(params).abs().max(1e-6);
+                let power = 1. - exponent.get(params).clamp(0., 2.);
+                if old.length() > a {
+                    let ratio = n.length() / a;
+                    let r = if power.abs() < 1e-5 {
+                        old.length()
+                    } else {
+                        a * ratio.max(1e-7).powf(power.recip()).clamp(1., 1e7)
+                    };
+                    *n = n.try_normalize().unwrap_or_else(|| old.normalize()) * r;
+                }
+            }
+            Fold::Chart(chart) => {
+                let old = hist.pop().expect("fold history underflow").truncate();
+                *n = chart.project(old, *n);
+            }
+            Fold::Relief { profile, levels } => {
+                // Approximate level-set projection for the workshop only.
+                // Sunfold uses de() directly, including for swept contact.
+                let target = n.z;
+                *n = hist.pop().expect("fold history underflow").truncate();
+                let f = |q| profile.radius(q, levels.get(params));
+                for _ in 0..8 {
+                    let diff = f(*n) - target;
+                    if diff.abs() < 1e-5 {
+                        break;
+                    }
+                    let d = |a: Vec3| (f(*n + a * 0.0001) - f(*n - a * 0.0001)) * 5000.;
+                    let g = Vec3::new(d(Vec3::X), d(Vec3::Y), d(Vec3::Z));
+                    *n -= (g * (diff / g.length_squared().max(1e-6))).clamp_length_max(0.3);
+                }
+            }
+            Fold::Dunes { phase } => {
+                let p = hist.pop().expect("fold history underflow").truncate();
+                let ray = p.try_normalize().unwrap_or(Vec3::Y);
+                *n = if n.x <= 3.63 / crate::dunes::LIP {
+                    p.clamp_length_max(3.63 + crate::dunes::height(ray * 4., phase.get(params)))
+                } else {
+                    ray * (n.x * crate::dunes::LIP
+                        + crate::dunes::height(ray * 4., phase.get(params)))
+                };
+            }
+            Fold::Meridian { major } => {
+                let p = hist.pop().expect("fold history underflow");
+                let dir = Vec2::new(p.x, p.z).try_normalize().unwrap_or(Vec2::X);
+                let xz = dir * (n.x + major.get(params)).max(0.);
+                *n = Vec3::new(xz.x, n.z, xz.y);
+            }
+            Fold::RadialPleat { span } => {
+                let p = hist.pop().expect("fold history underflow").truncate();
+                let r = p.length();
+                let a = span.get(params).abs();
+                if r > 0.5 * a {
+                    let dir = n.try_normalize().unwrap_or(p / r);
+                    *n = dir
+                        * if r < a {
+                            (a - n.length()).max(0.5 * a)
+                        } else {
+                            a + n.length()
+                        };
+                }
+            }
+            Fold::KelvinCap { radius } => {
+                let p = hist.pop().expect("fold history underflow").truncate();
+                let a = radius.get(params).abs();
+                if p.length_squared() > a * a && n.length_squared() > 0. {
+                    *n *= (a * a / n.length_squared()).max(1.);
+                }
+            }
+            Fold::GyroidPhase => {
+                // Approximate the nearest point on this level set by
+                // iterated normal projection. Sunfold only needs de().
+                let target = n.x / 0.57735026;
+                *n = hist.pop().expect("fold history underflow").truncate();
+                for _ in 0..6 {
+                    let (x, y, z) = (n.x.sin_cos(), n.y.sin_cos(), n.z.sin_cos());
+                    let diff = x.0 * y.1 + y.0 * z.1 + z.0 * x.1 - target;
+                    let grad = Vec3::new(
+                        x.1 * y.1 - z.0 * x.0,
+                        y.1 * z.1 - x.0 * y.0,
+                        z.1 * x.1 - y.0 * z.0,
+                    );
+                    if diff.abs() < 1e-6 || grad.length_squared() < 1e-8 {
+                        break;
+                    }
+                    *n -= (grad * (diff / grad.length_squared())).clamp_length_max(1.);
+                }
+            }
             Fold::Abs => {
                 let p = hist.pop().expect("fold history underflow");
                 if p.x < 0.0 {
@@ -399,6 +584,14 @@ impl Fold {
     ) -> Option<(Vec3, f32)> {
         let (c, r) = child?;
         match self {
+            Fold::Meridian { major: a } | Fold::RadialPleat { span: a } => {
+                Some((Vec3::ZERO, c.length() + r + a.get(params).abs()))
+            }
+            Fold::Dunes { .. } => Some((Vec3::ZERO, (c.length() + r) * crate::dunes::LIP + 0.42)),
+            Fold::PowerInversion { .. } | Fold::Chart(_) => None,
+            Fold::Extrude { extent } => Some((c, r + extent.get(params).length())),
+            Fold::Relief { .. } => Some((Vec3::ZERO, c.length() + r + 0.53)),
+            Fold::KelvinCap { .. } | Fold::GyroidPhase => None,
             // Abs/Menger are compositions of reflections/permutations through
             // origin-containing planes, so `length(x)` is exactly preserved
             // -- but as *set* maps (not single-point maps) they're many-to-one
@@ -487,6 +680,37 @@ impl Fold {
     /// scene sync.
     pub fn encode(&self, out: &mut Vec<u8>) {
         match self {
+            Fold::Dunes { phase } => {
+                out.push(24);
+                phase.encode(out);
+            }
+            Fold::Meridian { major } => {
+                out.push(16);
+                major.encode(out);
+            }
+            Fold::RadialPleat { span } => {
+                out.push(17);
+                span.encode(out);
+            }
+            Fold::KelvinCap { radius } => {
+                out.push(18);
+                radius.encode(out);
+            }
+            Fold::GyroidPhase => out.push(19),
+            Fold::PowerInversion { radius, exponent } => {
+                out.push(21);
+                radius.encode(out);
+                exponent.encode(out);
+            }
+            Fold::Extrude { extent } => {
+                out.push(22);
+                extent.encode(out);
+            }
+            Fold::Chart(chart) => out.extend([23, *chart as u8]),
+            Fold::Relief { profile, levels } => {
+                out.extend([20, *profile as u8]);
+                levels.encode(out);
+            }
             Fold::Abs => out.push(0),
             Fold::Menger => out.push(1),
             Fold::SmoothAbs { local, world } | Fold::SmoothMenger { local, world } => {
@@ -567,6 +791,16 @@ impl Fold {
     /// exists at all.
     pub(crate) fn handles_valid_for(&self, slot_count: usize) -> bool {
         match self {
+            Fold::Dunes { phase: a }
+            | Fold::Meridian { major: a }
+            | Fold::RadialPleat { span: a }
+            | Fold::KelvinCap { radius: a } => a.handle_valid_for(slot_count),
+            Fold::GyroidPhase | Fold::Chart(_) => true,
+            Fold::Extrude { extent } => extent.handle_valid_for(slot_count),
+            Fold::PowerInversion { radius, exponent } => {
+                radius.handle_valid_for(slot_count) && exponent.handle_valid_for(slot_count)
+            }
+            Fold::Relief { levels, .. } => levels.handle_valid_for(slot_count),
             Fold::Abs | Fold::Menger => true,
             Fold::SmoothAbs { local, world } | Fold::SmoothMenger { local, world } => {
                 local.handle_valid_for(slot_count) && world.handle_valid_for(slot_count)
@@ -688,6 +922,40 @@ impl Fold {
                 };
                 (fold, pos)
             }
+            16..=18 => {
+                let (a, pos) = ScalarValue::decode_at(bytes, pos)?;
+                let fold = match tag {
+                    16 => Fold::Meridian { major: a },
+                    17 => Fold::RadialPleat { span: a },
+                    _ => Fold::KelvinCap { radius: a },
+                };
+                (fold, pos)
+            }
+            19 => (Fold::GyroidPhase, pos),
+            21 => {
+                let (radius, pos) = ScalarValue::decode_at(bytes, pos)?;
+                let (exponent, pos) = ScalarValue::decode_at(bytes, pos)?;
+                (Fold::PowerInversion { radius, exponent }, pos)
+            }
+            22 => {
+                let (extent, pos) = Vec3Value::decode_at(bytes, pos)?;
+                (Fold::Extrude { extent }, pos)
+            }
+            24 => {
+                let (phase, pos) = ScalarValue::decode_at(bytes, pos)?;
+                (Fold::Dunes { phase }, pos)
+            }
+            23 => {
+                let chart = *crate::charts::Chart::ALL.get(*bytes.get(pos)? as usize)?;
+                (Fold::Chart(chart), pos + 1)
+            }
+            20 => {
+                use crate::relief::Relief;
+                let profile = *[Relief::Blister, Relief::Stair, Relief::Stamp, Relief::Curl]
+                    .get(*bytes.get(pos)? as usize)?;
+                let (levels, pos) = IntValue::decode_at(bytes, pos + 1)?;
+                (Fold::Relief { profile, levels }, pos)
+            }
             _ => return None,
         };
         Some(fold)
@@ -702,6 +970,54 @@ mod tests {
     fn rotation_mat2(angle: f32) -> Mat2 {
         let (s, c) = angle.sin_cos();
         Mat2::from_cols(Vec2::new(c, -s), Vec2::new(s, c))
+    }
+
+    #[test]
+    fn curved_folds_transport_points_and_preserve_the_scale_budget() {
+        let params = Params::new();
+        let folds = [
+            Fold::Dunes {
+                phase: ScalarValue::Const(0.23),
+            },
+            Fold::Meridian {
+                major: ScalarValue::Const(1.87),
+            },
+            Fold::RadialPleat {
+                span: ScalarValue::Const(2.),
+            },
+            Fold::KelvinCap {
+                radius: ScalarValue::Const(1.),
+            },
+            Fold::GyroidPhase,
+        ];
+        for fold in folds {
+            let mut bytes = vec![];
+            fold.encode(&mut bytes);
+            let (decoded, size) = Fold::decode_at(&bytes, 0).unwrap();
+            assert_eq!(size, bytes.len());
+            assert!(Fold::decode_at(&bytes[..size - 1], 0).is_none());
+            let mut history = vec![];
+            for r in [0., 0.00001, 0.25, 0.99999, 1., 1.00001, 1.7, 2., 2.4, 4.] {
+                for axis in [Vec3::Y, Vec3::new(0.3, -0.5, 0.1).normalize()] {
+                    let p = (axis * r).extend(3.);
+                    let mut a = p;
+                    fold.fold_with_history(&mut a, &mut history, &params);
+                    assert_eq!(a.w, 3.);
+                    let mut near = a.truncate();
+                    fold.unfold(&mut history, &mut near, &params);
+                    assert!(history.is_empty());
+                    assert!(near.distance(p.truncate()) < 2e-6, "{fold:?} {p} {near}");
+                    let mut b = p;
+                    decoded.fold(&mut b, &params);
+                    assert_eq!(a, b);
+                    for offset in [Vec3::X, Vec3::Y, Vec3::Z, -axis] {
+                        let mut q = p + (offset * 0.001).extend(0.);
+                        fold.fold(&mut q, &params);
+                        assert!(q.distance(a) < 0.001002, "{fold:?} {p}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

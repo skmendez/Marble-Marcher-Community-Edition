@@ -423,7 +423,7 @@ finite thrust and a gradual fade into free flight. Coast cuts power.
 The orbit controller establishes tangential velocity before cutting its
 engines. Transfers use feedback to skirt other planets and match the
 destination's motion. Land probes the actual folded field for an approach.
-Enter sun aligns with an axial opening, then descends to the inner chamber.
+Enter sun lines up with a polar mouth and steers around the landing bowl through a [staggered inner gate](SUN.md). A transfer from the central chamber follows the curved route back up.
 These controllers can get stuck under overhangs. Manual input takes over.
 
 ### Planning a burn
@@ -479,13 +479,17 @@ outstanding burns and hull spin do not resume from a pin.
 converting to single precision. [The shader](sunfold/src/solar.wgsl)
 computes the light direction per hit, bounds inverse-square irradiance
 near the star and checks for eclipses against the folded rock. The ship
-casts a shadow along the solar direction and a contact shadow along the
-local surface normal. There is no global fog in flight.
+casts a soft shadow only on the visible direct solar beam. The
+penumbra grows with distance from the receiver and the Sun's apparent
+angular size. Ambient light, light from the core and self-emission
+remain independent of the ship. There is no global fog in flight.
+
+![Ship on the lit and night sides of the same landing, then on a glowing rail inside the Sun](sunfold/media/ship-light.jpg)
 
 The silver shell reflects a broad horizon and a second ray into nearby
 folded terrain. The blue glass has a darker tint and a raised metal rim.
 The side jets and rear drive glow in response to thrust. A contact shadow
-on the hull fades as the ship lifts off.
+on the hull fades as the ship lifts off or approaches the luminous Sun.
 
 Bloom and Amber have separate extinction and radii. Ten samples integrate
 single scattering along the visible path, clipped at the closest solid
