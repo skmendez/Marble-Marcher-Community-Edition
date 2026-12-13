@@ -180,21 +180,61 @@ export function performanceLog(build,benchmark=false) {
   return {renderer,frame,pause,flush,begin,scenario,diagnostic,skip:()=>{if(enabled)skipped++},time:()=>enabled?performance.now():0}
 }
 
+// Only allow the extra tiers when the ship has room to turn. A timing
+// from empty space can arrive just as the pilot points at a nearby fold.
+export function flightBudget(controller,gpu,ship,canvas,interval,paused){
+  const nearest=ship.nearest()
+  const distance=ship.distance(nearest)
+  const limit=distance<10?810000:distance<13?1080000:distance<16?1440000:2150000
+  const display=canvas.clientWidth*canvas.clientHeight*devicePixelRatio**2
+  return controller(interval,paused,gpu.motion_ms(),Math.min(limit,display))
+}
+
 // Motion only. The controller runs locally even when sharing is off.
 // Keep a single slow frame from causing a resize, then another slow frame.
 // A stable run earns a higher tier. Repeated misses drop a tier faster.
 export function motionBudget(){
-  const levels=[85,110,145,190,250,330,410,510,640,810]
+  const levels=[85,110,145,190,250,330,410,510,640,810,1080,1440,1800,2150]
+  const normal=levels.indexOf(810)
   let tier=5, ignore=1, clean=0, hold=0, severe=0
   let count=0, sum=0, late=0, stalls=0, at30=0
+  let age=31
+  const samples=[]
   function clear(){
     count=sum=late=stalls=at30=0
   }
-  return (interval,paused)=>{
+  function resize(next){
+    if(next!==tier){
+      samples.length=0
+      ignore=2
+      hold=next<tier?3:0
+      tier=next
+    }
+    clean=severe=0
+    clear()
+  }
+  return (interval,paused,passMs=0,ceiling=810000)=>{
     if(paused || interval<=0){
-      clear()
-      clean=severe=0
+      age=31
+      samples.length=0
+      resize(Math.min(tier,normal))
       ignore=1
+      return levels[tier]*1000
+    }
+    // Keep only measurements of this render size. A delayed or missing
+    // query must never block the usual cadence-based control.
+    const fresh=passMs>0 && passMs<=60000
+    if(fresh){
+      age=0
+      samples.push(passMs)
+      if(samples.length>3)samples.shift()
+    }else if(++age>30)samples.length=0
+    // The last tier may reach the display's exact size via viewportFor.
+    let cap=levels.findIndex(k=>1000*k>=ceiling)
+    if(cap<0)cap=levels.length-1
+    if(age>30)cap=Math.min(cap,normal)
+    if(tier>cap){
+      resize(cap)
     }else if(ignore)ignore--
     else{
       const dt=Math.min(interval,90)
@@ -205,8 +245,17 @@ export function motionBudget(){
       severe=dt>50?severe+1:0
       if(dt>=30 && dt<=36)at30++
       const mean=sum/count
+      const peak=Math.max(0,...samples)
+      // Reserve time for presentation. Aim for 60 Hz unless we are
+      // already seeing a sustained higher refresh rate.
+      const target=mean<13?mean*.84:13.6
+      const costly=fresh && samples.length>=2 && Math.min(...samples.slice(-2))>15.5
       let step=0
       if(severe>=3)step=-3
+      else if(fresh && passMs>27 && tier>5)step=Math.max(-3,5-tier)
+      else if(costly)step=-1
+      else if(count>=12 && count<24 && !hold && mean<17.8 && !late &&
+              samples.length===3 && peak<target*.38 && tier<cap)step=3
       else if(count===12 && mean>27 && late>=6)step=-1
       // When a pan starts missing every third refresh, walk back an
       // earned increase in half a window. Keep the starting tier intact.
@@ -221,20 +270,24 @@ export function motionBudget(){
         }
         if(!step)clear()
       }
+      if(step>0 && age<=30){
+        // A 60 Hz presentation cadence alone cannot tell a 2 ms and
+        // a 16 ms view apart. Promote only after sustained headroom.
+        step=Math.min(step,cap-tier)
+        if(samples.length<3)step=0
+        while(step>0 && peak*levels[tier+step]>target*levels[tier])step--
+        if(!step){
+          clean=0
+          clear()
+        }
+      }
       if(step){
         // Keep moderate jitter and a fixed 30 Hz browser cadence from
         // driving the resolution to the minimum. Sustained heavier
         // loads can still use the tiers below the starting resolution.
         const mild=mean<23 && !stalls
-        const floor=step===-1 && (mild || at30>=count*.83) ? Math.min(tier,5) : 0
-        const next=Math.max(floor,Math.min(levels.length-1,tier+step))
-        if(next!==tier){
-          ignore=2
-          hold=step<0?3:0
-          tier=next
-        }
-        clean=severe=0
-        clear()
+        const floor=step===-1 && !costly && (mild || at30>=count*.83) ? Math.min(tier,5) : 0
+        resize(Math.max(floor,Math.min(cap,tier+step)))
       }
     }
     return levels[tier]*1000

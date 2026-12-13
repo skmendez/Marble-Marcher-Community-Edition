@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 
 const source=readFileSync(new URL('../sunfold/site/performance.js',import.meta.url))
-const {motionBudget}=await import('data:text/javascript;base64,'+source.toString('base64'))
+const {motionBudget,flightBudget}=await import('data:text/javascript;base64,'+source.toString('base64'))
 const sample=motionBudget()
 const run=(n,ms)=>Array.from({length:n},()=>sample(ms,false)).at(-1)
 assert.equal(sample(1400,true),330000)
@@ -42,3 +42,44 @@ assert.equal(prev,330000,'brief headroom should not immediately resize again')
 for(let i=0;i<24;i++)prev=pan(16.67,false)
 assert.equal(prev,410000)
 console.log('Motion quality tests passed, mixed cadence resizes',changes)
+
+// The phone measured these pass times at 330k, 809k and 2108k pixels.
+// Interpolate between the measurements to exercise the controller.
+globalThis.devicePixelRatio=2.5
+const screen={clientWidth:400,clientHeight:843}
+const ridge=[17.41,37.50,85.11],cruise=[.90,2.44,4.48],amber=[15.77,33.77,76.11]
+function simulate(){
+  const control=motionBudget()
+  let pixels=330000,age=0
+  return (duration,times,distance)=>{
+    const sizes=[]
+    for(let i=0;i<duration;i++){
+      const x=Math.min(pixels/1000,2108)
+      const [a,b,c]=times||[0,0,0]
+      const ms=x<330?a*x/330:x<809?a+(b-a)*(x-330)/479:b+(c-b)*(x-809)/1299
+      const gpu={motion_ms:()=>age%6===3?ms:0}
+      const ship={nearest:()=>1,distance:()=>distance}
+      const next=flightBudget(control,gpu,ship,screen,16.64,false)
+      age=next===pixels?age+1:0
+      pixels=next
+      sizes.push(pixels)
+    }
+    return sizes
+  }
+}
+const transfer=simulate()
+const rising=transfer(180,cruise,23)
+assert.equal(rising.at(-1),2150000,'free headroom can reach the display cap')
+assert.ok(new Set(rising).size<=6)
+assert.ok(transfer(1,cruise,12)[0]<=1080000,'anticipate the approach')
+assert.ok(transfer(1,cruise,7)[0]<=810000,'clear distant budgets before arrival')
+for(const heavy of [ridge,amber]){
+  const close=simulate()
+  const sizes=close(240,heavy,4)
+  assert.equal(sizes.at(-1),250000)
+  assert.equal(new Set(sizes).size,2,'stay stable after a sustained overload')
+  assert.equal(close(240,cruise,20).at(-1),2150000,'recover after launch')
+  assert.equal(close(90,null,20).at(-1),810000,'stale timings restore cadence fallback')
+}
+assert.equal(simulate()(600,null,30).at(-1),810000,'no optional queries')
+console.log('Measured GPU load, approach limits and timing fallback passed')

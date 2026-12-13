@@ -13,7 +13,9 @@ use wgpu::{
     *,
 };
 mod probe;
+mod timer;
 use probe::FlightProbe;
+use timer::PassTimer;
 
 #[wasm_bindgen]
 pub struct Renderer {
@@ -25,6 +27,7 @@ pub struct Renderer {
     scene: RenderPipeline,
     group: BindGroup,
     frame: Buffer,
+    timer: Option<PassTimer>,
 }
 const BODY: usize = 15; // bounding sphere + fourteen parameter slots
 const VECTORS: usize = 10 + COUNT * BODY;
@@ -188,6 +191,7 @@ pub async fn create_renderer(
     if let Some(err) = device.pop_error_scope().await {
         return Err(err.to_string().into());
     }
+    let timer = PassTimer::new(&device);
     Ok(Renderer {
         readback,
         surface,
@@ -197,12 +201,16 @@ pub async fn create_renderer(
         scene,
         group,
         frame,
+        timer,
     })
 }
 
 #[wasm_bindgen]
 impl Renderer {
     pub fn resize(&mut self, width: u32, height: u32) {
+        if let Some(timer) = &mut self.timer {
+            timer.reset();
+        }
         self.config.width = width.max(1);
         self.config.height = height.max(1);
         if let Some(output) = &mut self.readback {
@@ -256,7 +264,11 @@ impl Renderer {
                 *dst = slot.to_array();
             }
         }
-        self.present(&frame)
+        self.present(&frame, false)
+    }
+    /// Consume at most one recent pass duration. Never wait for the GPU.
+    pub fn motion_ms(&self) -> f64 {
+        self.timer.as_ref().map_or(0., PassTimer::take)
     }
     pub fn fly(
         &mut self,
@@ -264,12 +276,12 @@ impl Renderer {
         aspect: f32,
         reference_height: u32,
         quiet: bool,
+        adaptive: bool,
     ) -> Result<bool, JsValue> {
         let frame = Self::flight_frame(ship, aspect, reference_height, quiet, self.config.height);
-        self.present(&frame)
+        self.present(&frame, adaptive)
     }
-    /// Freeze one normal flight pose. Only the diagnostic page allocates
-    /// the offscreen target or asks for the timestamp-query feature.
+    /// Freeze one normal flight pose for the diagnostic page's offscreen target.
     pub fn offscreen(
         &self,
         ship: &Flight,
@@ -362,7 +374,7 @@ impl Renderer {
         pass.draw(0..3, 0..1);
     }
 
-    fn present(&mut self, frame: &[[f32; 4]; VECTORS]) -> Result<bool, JsValue> {
+    fn present(&mut self, frame: &[[f32; 4]; VECTORS], adaptive: bool) -> Result<bool, JsValue> {
         let mut target = None;
         let texture = if let Some(output) = &self.readback {
             if output.pending.get() {
@@ -385,11 +397,19 @@ impl Renderer {
         self.queue
             .write_buffer(&self.frame, 0, bytemuck::cast_slice(frame));
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.render_pass(&mut encoder, &view, None);
+        let sample = self.timer.as_mut().is_some_and(|timer| timer.due(adaptive));
+        let timer = self.timer.as_ref().filter(|_| sample);
+        self.render_pass(&mut encoder, &view, timer.map(PassTimer::writes));
+        if let Some(timer) = timer {
+            timer.resolve(&mut encoder);
+        }
         if let Some(output) = &self.readback {
             output.copy(&mut encoder);
         }
         self.queue.submit([encoder.finish()]);
+        if let Some(timer) = timer {
+            timer.read(self.queue.get_timestamp_period());
+        }
         if let Some(output) = &self.readback {
             output.present();
         } else if let Some(frame) = target {

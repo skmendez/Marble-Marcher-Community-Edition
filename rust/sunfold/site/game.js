@@ -1,7 +1,7 @@
 import init, {Explorer, Flight} from './sunfold.js'
 import {makeRenderer,viewportFor} from './renderer.js'
 import {Choir} from './sound.js'
-import {performanceLog,motionBudget} from './performance.js'
+import {performanceLog,motionBudget,flightBudget} from './performance.js'
 
 const $ = id => document.getElementById(id)
 const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']
@@ -512,7 +512,7 @@ async function start() {
   me.visit(1)
   load()
   const survey = new URLSearchParams(location.search).has('atlas') || location.hash.startsWith('#view=')
-  const renderer = await makeRenderer(canvas,me,survey)
+  const renderer = await makeRenderer(canvas,me,survey,!survey)
   target = renderer.target
   gpu = renderer.gpu
   if(target!==canvas)budget=100000

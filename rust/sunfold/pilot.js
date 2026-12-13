@@ -319,9 +319,10 @@ function startFlight() {
     let submitted=false
     if(!gpu.busy()){
       try{
-        if(target===canvas && !refine)adapt(elapsed)
+        const adaptive=target===canvas && !refine
+        if(adaptive)budget=flightBudget(motionPixels,gpu,ship,canvas,elapsed,settled)
         const [aspect,height]=viewport(refine)
-        submitted=gpu.fly(ship,aspect,height,first)
+        submitted=gpu.fly(ship,aspect,height,first,adaptive)
         active=!submitted
         settled=refine&&!active
       }catch(e){$('flight').hidden=true;return gallery(e)}

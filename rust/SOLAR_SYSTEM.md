@@ -117,6 +117,26 @@ eight passes, with a single readback at the end. On a given device,
 compare the idle frame interval with measured pass time and completed
 throughput. Leave room for compositing and variation within a flight.
 
+### Spend the available GPU time
+
+The phone's browser delivered one idle callback every 16.64 ms. Render
+pass times for fixed views on build `7d4b81327572` explain why a single
+resolution limit leaves detail on the table during a transfer.
+
+| View | 330k pixels | 809k pixels | 2,108k pixels |
+|---|---:|---:|---:|
+| Bloom Sea | 17.41 ms | 37.50 ms | 85.11 ms |
+| Open space | 0.90 ms | 2.44 ms | 4.48 ms |
+| Amber Vault | 15.77 ms | 33.77 ms | 76.11 ms |
+
+* [ ] Sample the actual flight render pass asynchronously and keep at most
+  one outstanding readback. Keep the existing cadence fallback.
+* [ ] Raise the ceiling toward the display resolution when sustained
+  measurements show headroom in open space. React before arrival, protect
+  frame pacing near terrain and leave settled and fixed views unchanged.
+* [ ] Replay the measured loads, check the timing path with WebGPU,
+  compare fixed-size images and verify the live preview.
+
 ## The first flight
 
 The ship sits on a ridge on Bloom Sea. The windshield and side jets

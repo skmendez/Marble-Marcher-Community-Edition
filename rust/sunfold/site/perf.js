@@ -1,7 +1,7 @@
 import init,{Explorer,Flight} from './sunfold.js'
 import {makeRenderer,viewportFor,dimensions} from './renderer.js'
 import {routes,replay} from './routes.js'
-import {performanceLog,queueProbe,counters,submission,motionBudget} from './performance.js'
+import {performanceLog,queueProbe,counters,submission,motionBudget,flightBudget} from './performance.js'
 
 const build='__SUNFOLD_BUILD__'
 const $=id=>document.getElementById(id)
@@ -197,12 +197,12 @@ async function scenario(run,index,position){
     const measuring=warm && start-warm>=1000
     if(measuring){
       advance(epoch?Math.min(seconds,(start-epoch)/1000):0)
-      if(adaptive&&!software)pixels=motion(timestamp-lastTime,!previous)
+      if(adaptive&&!software)pixels=flightBudget(motion,gpu,ship,canvas,timestamp-lastTime,!previous)
     }
     lastTime=timestamp
     const draw=performance.now()
     const [aspect,height]=viewportFor(canvas,target,gpu,pixels,false,!adaptive)
-    if(!gpu.fly(ship,aspect,height,false)){
+    if(!gpu.fly(ship,aspect,height,false,!!measuring&&adaptive&&!software)){
       if(epoch)skipped++
       continue
     }
