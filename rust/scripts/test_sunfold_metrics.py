@@ -112,6 +112,25 @@ class Collection(unittest.TestCase):
         self.assertIn("10.00", report)
         self.assertNotIn("fps", report)
 
+    def test_steady_view(self):
+        data = sample()
+        data.update(page="benchmark", event="ready")
+        r = dict(data["rows"][0], task="330k", scene=0, lo=330, hi=330,
+                 n=3, kpx=990, queue=37, probes=2, qmax=20)
+        data["rows"] = [dict(r) for _ in range(18)]
+        for idle in data["rows"][6:12]:
+            idle.update(queue=0, qmax=0, probes=0, ms=1410, worst=470,
+                        bins=[0]*(len(BOUNDS)-1)+[3,0])
+        self.assertEqual(self.send(json.dumps(data).encode()), 204)
+        with patch("sys.stdout", new_callable=StringIO) as out:
+            show([dict(data, utc="2026-12-13")], timeline=True)
+        report = out.getvalue()
+        self.assertIn("Steady view", report)
+        self.assertIn("Resume", report)
+        self.assertIn("18.50", report)
+        self.assertRegex(report, r"Idle\s+330\s+18\s+2\.1\s+500\s+1\.33\s+-\s+-\s+0")
+        self.assertNotIn("Offscreen", report)
+
 
 if __name__ == "__main__":
     unittest.main()

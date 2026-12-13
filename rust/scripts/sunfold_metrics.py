@@ -143,12 +143,40 @@ def summary(rows):
             f"{total('resizes'):4}")
 
 
-def show_gpu(rows):
-    """Benchmark ready events contain one idle row and fixed-view batches.
+def show_steady(rows, timeline):
+    """Same image and resolution, varying only the submission schedule."""
+    print("Steady view on Bloom Sea, 460 ms sleep during idle")
+    print("Phase       kpx frames   fps  gap95  CPU ms  pass ms  max ms samples")
 
-    Here ms covers every completed pass in the batch. Queue probes are
-    optional WebGPU pass timestamps. Neither is a presentation interval.
+    def line(label, group):
+        def total(key):
+            return sum(r[key] for r in group)
+        n, samples = total("n"), total("probes")
+        bins = list(map(sum, zip(*(r["bins"] for r in group))))
+        rate = f"{1000*n/total('ms'):.1f}" if total('ms') else "-"
+        mean = f"{total('queue')/samples:.2f}" if samples else "-"
+        peak = f"{max(r['qmax'] for r in group):.2f}" if samples else "-"
+        print(f"{label:<10} {total('kpx')/n:4.0f} {n:6} {rate:>5} "
+              f"{percentile(bins,.95):>6} {total('draw')/n:7.2f} {mean:>8} {peak:>7} {samples:7}")
+
+    for i, phase in enumerate(("Active", "Idle", "Resume")):
+        group = rows[i*6:i*6+6]
+        line(phase, group)
+        if timeline:
+            for j, row in enumerate(group):
+                line(f"  {j+1}", [row])
+
+
+def show_gpu(rows, timeline=False):
+    """Benchmark ready events hold a steady view or offscreen batches.
+
+    In both, queue probes are optional WebGPU pass timestamps. Steady view
+    has six consecutive windows per phase with one gap per submitted frame.
+    Offscreen tests start with a zero-pixel browser calibration row.
     """
+    if len(rows) == 18 and all(r["scene"] == 0 and r["task"] == "330k" and
+                               r["kpx"] and sum(r["bins"]) == r["n"] for r in rows):
+        return show_steady(rows, timeline)
     for r in rows:
         if r["kpx"] == 0 and r["ms"]:
             print(f"Idle browser {1000*r['n']/r['ms']:.1f} Hz, {r['ms']/r['n']:.2f} ms per refresh")
@@ -174,7 +202,7 @@ def show(session, timeline=False):
     groups = defaultdict(list)
     for r in session:
         if r["page"] == "benchmark" and r["event"] == "ready":
-            show_gpu(r["rows"])
+            show_gpu(r["rows"], timeline)
             continue
         for row in r["rows"]:
             names = ROUTES if r["page"] == "benchmark" else SCENES

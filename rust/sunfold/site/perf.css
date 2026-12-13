@@ -44,17 +44,23 @@ input {position:absolute;width:1px;height:1px;opacity:0}
 label span {display:block;line-height:39px;font-size:13px;color:var(--dim);border-radius:10px}
 input:checked+span {background:#263746;color:var(--paper);box-shadow:0 1px 5px #0005}
 #run {background:var(--gold);color:#141b23;border-radius:14px;font-weight:650;min-height:52px;width:100%}
-#gpuCheck {width:100%;margin-top:9px;border:var(--line);border-radius:14px;color:var(--gold);font-size:14px;font-weight:550}
-#gpuCheck svg {width:18px}
-#probeResults {border-top:var(--line);margin-top:18px;padding-top:20px}
-#probeResults p {font-size:12px;color:var(--dim);margin:8px 0 0}
-#probeResults table {width:100%;border-collapse:collapse;font-size:13px;margin:12px 0}
-#probeResults th {font-size:12px;font-weight:500;text-align:left}
-#probeResults thead {color:var(--dim)}
-#probeResults th,#probeResults td {padding:7px 0}
-#probeResults td,#probeResults thead th:not(:first-child) {text-align:right}
-#probeResults td small {display:block;color:var(--dim);font-size:10px}
-#probeResults tr {border-bottom:var(--line)}
+.checks {display:flex;gap:8px;margin-top:9px}
+.checks button {flex:1;border:var(--line);border-radius:14px;color:var(--gold);font-size:14px;font-weight:550}
+.checks svg {width:18px}
+.report {border-top:var(--line);margin-top:18px;padding-top:20px}
+.report p {font-size:12px;color:var(--dim);margin:8px 0 0}
+.report table {width:100%;border-collapse:collapse;font-size:13px;margin:12px 0}
+.report th {font-size:12px;font-weight:500;text-align:left}
+.report thead {color:var(--dim)}
+.report th,.report td {padding:7px 0}
+.report td,.report thead th:not(:first-child) {text-align:right}
+.report td small {display:block;color:var(--dim);font-size:10px}
+.report tr {border-bottom:var(--line)}
+#steadyResults td {width:23%}
+#steadyResults td:has(.bars) {color:var(--mint);font-weight:550}
+#steadyResults tr:nth-child(2) td {color:var(--gold)}
+.bars {display:flex;height:30px;align-items:flex-end;gap:2px;margin:6px 0 2px 8px}
+.bars i {flex:1;background:currentColor;opacity:.8;border-radius:2px 2px 0 0}
 #probeResults .fits {color:var(--mint)}
 #probeResults .over {color:var(--gold)}
 #notice,#compare {margin:14px 0 0;font-size:13px;color:var(--dim)}
@@ -106,6 +112,9 @@ body.running {overflow:hidden;overscroll-behavior:none}
 .bottom {bottom:0;padding-bottom:max(24px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#030810bf);padding-top:74px}
 #counter {color:var(--gold);display:block}
 #stop {background:#060e17a8;color:var(--paper)}
+#stage.steady .top {top:auto;bottom:54px;padding-bottom:24px;align-items:center;background:none}
+#stage.steady .bottom {padding-top:10px}
+#stage.steady .top h2 {font-size:24px}
 .stats {margin-bottom:12px;font-size:14px}
 .stats strong {font-size:17px;font-weight:550}
 #resolution {font:13px ui-monospace,monospace}

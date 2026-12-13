@@ -171,13 +171,20 @@ to interpret in a hardware graph that averages over its own intervals.
 
 * [x] Show the actual idle pass cost and redraw cadence in the optional
   meter. Leave room at the top for the phone's GPUWatch overlay.
-* [ ] Hold Bloom Sea and the pixel count fixed for three six-second
+* [x] Hold Bloom Sea and the pixel count fixed for three six-second
   intervals. Render continuously, use the idle delay, then resume.
   Keep the GPU timestamps tied to the frames that generated them.
-* [ ] Compare pass cost, submission intervals and CPU cost over time.
+* [x] Compare pass cost, submission intervals and CPU cost over time.
   Keep the test separate from ordinary flight and offscreen throughput.
-* [ ] Verify delayed readbacks, missing timestamps, reporting, interruption
+* [x] Verify delayed readbacks, missing timestamps, reporting, interruption
   and mobile layout on the private preview.
+
+[Steady view](README.md#steady-view) uses the real on-screen pipeline.
+The browser labels the three intervals for tracing and reports six timing
+windows for each one. The preview accepted the full 18-window report from
+software WebGPU. A separate local test with timestamp queries disabled
+kept cadence data and showed gaps for missing GPU times. The flight meter
+and test keep the top of the screen free for the phone's hardware graphs.
 
 ## The first flight
 

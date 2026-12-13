@@ -11,6 +11,7 @@ async function main(){
     args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader']})
   try{
     const gpuCheck=!!process.env.GPU_CHECK
+    const disableTiming=!!process.env.NO_TIMING&&!process.env.LIVE
     const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,
       deviceScaleFactor:gpuCheck?2.5:1})
     const errors=[],reports=[],statuses=[]
@@ -24,6 +25,10 @@ async function main(){
       const name=url.pathname==='/perf'?'perf.html':path.basename(url.pathname)
       const file=path.join(root,name)
       if(!name||url.origin!==origin||!fs.existsSync(file))return route.abort()
+      if(name==='renderer.js'&&disableTiming){
+        const body=fs.readFileSync(file,'utf8').replace(',survey,timings)',',survey,false)')
+        return route.fulfill({contentType:'text/javascript',body})
+      }
       return route.fulfill({path:file})
     })
     async function picture(name){
@@ -55,6 +60,49 @@ async function main(){
     await picture('mobile')
     assert.equal(await page.locator('article').count(),6)
     assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
+    if(process.env.STEADY){
+      await tap('steady')
+      await page.waitForFunction(()=>document.querySelector('#title').textContent==='Idle',null,{timeout:50000})
+      await picture('steady-idle')
+      await done()
+      await picture('steady')
+      const read=()=>page.evaluate(()=>JSON.parse(localStorage['sunfold.steady1']))
+      const result=await read()
+      assert.equal(await windows(),3)
+      assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
+      assert.equal(await page.locator('#steadyResults .bars i').count(),36)
+      assert.deepEqual(result.steps.map(s=>s.name),['Active','Idle','Resume'])
+      assert.equal(reports.length,2)
+      assert.deepEqual(statuses,[204,204])
+      assert.equal(reports[1].event,'ready')
+      assert.equal(reports[1].rows.length,18)
+      assert.ok(reports.every(r=>r.page==='benchmark'&&r.source==='test'))
+      assert.ok(!JSON.stringify(reports).includes('Test handset'))
+      for(const row of reports[1].rows){
+        assert.ok(row.n>=1&&row.bins.reduce((a,b)=>a+b)===row.n&&row.probes<=row.n)
+        assert.ok(row.lo===row.hi&&Math.abs(row.lo-330)<=1&&!row.resizes)
+      }
+      const supported=!disableTiming&&await page.evaluate(async()=>(await navigator.gpu.requestAdapter()).features.has('timestamp-query'))
+      for(const s of result.steps){
+        console.log(s.name,s.fps.toFixed(2),s.pass?.toFixed(2),'ms',s.samples,'samples')
+        assert.ok(s.duration>=6000&&s.windows.length===6)
+        if(s.name==='Idle')assert.ok(s.fps<2.3)
+        if(supported)assert.ok(s.samples>0&&s.pass>0)
+        else assert.equal(s.pass,null)
+      }
+      await page.reload()
+      await page.waitForSelector('#steadyResults')
+      await page.tap('[data-performance]')
+      await tap('steady')
+      await page.waitForTimeout(600)
+      await tap('stop')
+      await done()
+      assert.deepEqual(await read(),result)
+      assert.equal(reports.length,2)
+      assert.deepEqual(errors,[])
+      console.log('Fixed view, phases, upload, reload and cancellation passed')
+      return
+    }
     if(gpuCheck){
       await tap('gpuCheck')
       await page.waitForSelector('#probeResults',{timeout:110000})

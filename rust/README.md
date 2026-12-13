@@ -82,18 +82,44 @@ measure hardware utilization or predict the display rate of a moving scene.
 
 The latest GPU check stays in this browser for the current build and screen
 size. With phone sharing on, one summary goes to the same private collector
-when the entire check finishes. In the report reader, benchmark `ready`
-events show the idle cadence and a separate offscreen table. The `pass ms`
+when the entire check finishes. In the report reader, its benchmark `ready`
+event shows the idle cadence and a separate offscreen table. The `pass ms`
 column uses timestamp probes and shows a dash if unavailable. Only
 benchmark `sample` events contribute to the flight FPS table.
+
+### Steady view
+
+Tap **Steady view** on [the benchmark](https://latch.tail68850f.ts.net:8445/perf)
+to isolate the effect of sleeping between draws. Keep GPUWatch visible
+for about 20 seconds. The camera, simulation time and resolution stay
+fixed at the same 330k-pixel Bloom Sea view used in GPU check. After a
+warm-up, Active draws on animation callbacks. Idle inserts a 460 ms wait
+between draws. Resume returns to continuous drawing. These intervals
+each last about six seconds. The selected flight budget has no effect.
+
+Each bar represents a window of about a second. FPS counts submissions.
+GPU pass averages sampled timestamps from the frames in that window,
+including delayed results. Blank slots have no sample. P95 gap is the
+95th percentile of intervals between submissions. CPU draw measures the
+time spent submitting a frame. Compare the two continuous periods first.
+If pass times hold steady while frame gaps grow, check the browser and
+presentation timeline. If pass times rise on the same image, check GPU
+frequency and other GPU activity in a device trace. A screen recording
+can add GPU work, so use the same capture setup for comparisons.
+
+With sharing on, one completed test sends 18 timing summaries in a
+benchmark `ready` event. Use `--benchmark --timeline` to see the individual
+windows. **Save JSON** includes the results. GPUWatch data stays on the phone.
 
 ### Live GPU timing
 
 [Fly with GPU timing](https://latch.tail68850f.ts.net:8445/?gpu=1) and
 drag to look around or launch into orbit. The readout shows the last
 sampled pass in milliseconds, successful submissions per second and the
-size of the render target. It clears the timing at rest and on resize.
-The same samples guide the adaptive resolution during normal flight.
+size of the render target. It clears stale readings when switching modes
+or resizing. During motion the controller samples roughly one in six
+frames. In the timing view it also measures each idle redraw when the
+query buffer is free. The game skips those extra probes in normal play.
 At 60 Hz each refresh is 16.7 ms. Compositing and presenting the result
 also take time. A pass duration alone cannot give a GPU load percentage.
 
@@ -163,6 +189,8 @@ node scripts/smoke_timer.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 LIVE=1 node scripts/smoke_performance.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 GPU_CHECK=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
+STEADY=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
+STEADY=1 NO_TIMING=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 python3 -B scripts/sunfold_metrics.py --test
 ```
 
