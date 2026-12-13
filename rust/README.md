@@ -63,7 +63,29 @@ own ship and leaves the player's saves alone. Each run gets a fresh ID.
 When phone performance sharing is on, the preview receives one timing
 summary per completed route. The detailed frame graphs stay on the device.
 
-[Phone layout](sunfold/media/benchmark.png) · [In flight](sunfold/media/benchmark-flight.png)
+[Phone layout](sunfold/media/benchmark.png) · [In flight](sunfold/media/benchmark-flight.png) · [GPU check](sunfold/media/gpu-check.png)
+
+**GPU check** measures the browser's idle animation cadence for a second,
+then draws three fixed poses offscreen with the flight pipeline. It tests
+330k and 810k pixels. Above 900k display pixels, it adds a third column at
+the current viewport's native pixel count, capped at 2.15 million. The
+flight controller and your saved scenario results are unaffected.
+
+The top number in each cell is completed offscreen frames per second.
+Mint indicates a rate at least as fast as the measured browser cadence.
+The smaller number is the mean WebGPU render pass time. An asterisk marks
+a fallback to elapsed batch time per frame, including submission and
+waiting for readback. The first draw at each size warms up the renderer.
+Short batches keep the queue bounded and remove the wait for each repaint.
+These measurements describe throughput for a fixed view. They cannot
+measure hardware utilization or predict the display rate of a moving scene.
+
+The latest GPU check stays in this browser for the current build and screen
+size. With phone sharing on, one summary goes to the same private collector
+when the entire check finishes. In the report reader, benchmark `ready`
+events show the idle cadence and a separate offscreen table. The `pass ms`
+column uses timestamp probes and shows a dash if unavailable. Only
+benchmark `sample` events contribute to the flight FPS table.
 
 To check a shader optimization, keep the two builds in separate directories
 and run `node scripts/compare_flight.cjs old-site new-site` with the Chromium
@@ -114,6 +136,7 @@ python3 -B scripts/test_sunfold_metrics.py
 node scripts/test_motion.mjs
 LIVE=1 node scripts/smoke_performance.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
+GPU_CHECK=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 python3 -B scripts/sunfold_metrics.py --test
 ```
 

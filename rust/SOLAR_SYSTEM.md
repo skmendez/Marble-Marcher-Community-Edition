@@ -102,12 +102,20 @@ ridge, up from 44.5 at 406k. Cruise and the solar core both held 60.1 fps
 in both runs. Queue completion can include several frames and the browser
 callback. It cannot tell us how much time a single render pass took.
 
-* [ ] Measure idle browser animation cadence, then render the same views
+* [x] Measure idle browser animation cadence, then render the same views
   offscreen at 330k and 810k pixels without waiting for repaints.
-* [ ] Use WebGPU timestamps when available and measure completed batches
+* [x] Use WebGPU timestamps when available and measure completed batches
   even on devices without the optional feature. Keep the game unchanged.
-* [ ] Validate the new check, sharing preference and ordinary benchmark
+* [x] Validate the new check, sharing preference and ordinary benchmark
   on the private preview. Keep its results separate from flight FPS.
+
+The [GPU check](README.md#flight-benchmark) uses the ridge at 3.8 seconds
+and both open space and Amber Vault at 2.7 seconds. On larger displays it
+adds the viewport's pixel count up to 2.15 million. The offscreen target
+uses the game pipeline and camera settings. Each batch contains up to
+eight passes, with a single readback at the end. On a given device,
+compare the idle frame interval with measured pass time and completed
+throughput. Leave room for compositing and variation within a flight.
 
 ## The first flight
 
