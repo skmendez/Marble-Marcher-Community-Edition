@@ -54,7 +54,7 @@ function startFlight(detail,native) {
   const fingers = new Map()
   const archive = 'sunfold.orbits1'
   let pins = []
-  try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&p.state.length===19) } catch {}
+  try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&[19,21].includes(p.state.length)) } catch {}
   let modal = null, first = false, tracking = false, hold, previous, stamp = 0
   let rate = 1, lastInput = 0, timer, queued = false, lastMode = '', lastSound = 0
   let active = true
@@ -380,7 +380,7 @@ function startFlight(detail,native) {
       choir.engines(ship.power(),ship.landing())
       lastSound=now
     }
-    const resting=ship.parked() || (ship.assisted() && !ship.stabilizing() && ship.speed(ship.nearest())<.003)
+    const resting=!ship.stabilizing() && (ship.parked() || (ship.assisted() && ship.speed(ship.nearest())<.003))
     const refine=resting && !down.size && !fingers.size && now-lastInput>=220
     telemetry()
     const draw=perf?.time()

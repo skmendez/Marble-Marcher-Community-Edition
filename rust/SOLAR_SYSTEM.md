@@ -362,7 +362,7 @@ scale. These image checks use software WebGPU.
 
 ## The first flight
 
-The ship sits on a ridge on Bloom Sea. The windshield and side jets
+The ship sits on a ridge on Bloom Sea. The swept collars on Orb B2
 show the roll. The terrain darkens where the hull meets the stone. Moving the
 camera leaves the trajectory alone. Lift off until the atmosphere thins
 and the bright patch between the rocks turns out to be a whole star.
@@ -410,11 +410,19 @@ A gentle impact transfers tangential travel into hull rotation. A harder
 one rebounds. A parked ship inherits the planet's velocity. The camera
 keeps its own attitude, even when gravity changes direction.
 
-On takeoff a rotation damper catches the spin within about nine degrees
-of follow-through. A spring banks the hull briefly into a drag or sideways
-burn. Sustained forward thrust brings the curved glass screen around to
-face the direction of thrust. Coasting lets the pilot look back at the
-ship. The same 120 Hz controller runs in both flight modes. Tests replay
+[Orb B2](sunfold/src/orb.rs) uses a uniform scale of 0.626 to fit the
+six-metre design inside that same collision sphere. The rolling layer
+slips briefly on contact. Its axle turns perpendicular to the direction of travel.
+The cabin follows the steering frame and counters 91% of a small bank.
+A damped seat responds to contact impulses, with travel limited to
+285 mm in design units. The three slats on each disc keep their length
+as the pins move along the circular guide. None of these motions applies
+forces to the ship. On takeoff the shell keeps turning until it spins down.
+
+A spring banks the frame briefly into a drag or sideways burn.
+Sustained forward thrust brings the axle across the heading.
+Coasting lets the pilot look back at the ship. The same 120 Hz controller
+runs in both flight modes. Tests replay
 a turn with input at 30 and 120 Hz, compare its trajectory with a hands-off
 coast and check that a short pinch cannot flip the ship.
 
@@ -440,8 +448,10 @@ The preview samples the same gravity, engine limits and moving bodies over
 The line between a future target and the ship marks the closest sampled
 approach in three dimensions. Forecasts are approximate. Small errors grow
 near terrain. The chart previews one new manoeuvre from the current state.
-Flight pins preserve the epoch, pose and relative velocity. Guidance,
-outstanding burns and hull spin do not resume from a pin.
+Flight pins preserve the epoch, pose and relative velocity. The last two
+values store collar angle and seat travel. Original 19-value pins still
+load with a centred seat and zero collar angle. Guidance, outstanding
+burns and hull spin do not resume from a pin.
 
 ## Light
 
@@ -452,10 +462,21 @@ near the star and checks for eclipses against the folded rock. The ship
 casts a shadow along the solar direction and a contact shadow along the
 local surface normal. There is no global fog in flight.
 
-The silver shell reflects a broad horizon and a second ray into nearby
-folded terrain. The blue glass has a darker tint and a raised metal rim.
-The side jets and rear drive glow in response to thrust. A contact shadow
-on the hull fades as the ship lifts off.
+The [Orb shader](sunfold/src/orb.wgsl) intersects the glass band, chrome
+caps, B2 mounts and visor A analytically. It follows the original flight
+renderer, including the swept collar B and the thin satin visor trim.
+Rays that pass through both sides of the glass continue into the scene.
+A bit in the existing hit buffer marks these rays for the lighting pass.
+Metal gets one coarse terrain reflection. The clear coat uses a shared
+horizon. Contact shading fades with clearance. The display pass moves
+cap highlights and seams with the rolling layer and uses the steering
+frame for the cabin. The atlas retains its own marble.
+
+Blue plasma streams opposite the applied thrust. Fast motion through air on Bloom or
+Amber produces a separate warm bow shock. Both effects use short
+integrations clipped to the nearest surface. The heat proxy uses local
+flight speeds. The dune simulation and the film's audio stay outside the
+game.
 
 Bloom and Amber have separate extinction and radii. Ten samples integrate
 single scattering along the visible path, clipped at the closest solid

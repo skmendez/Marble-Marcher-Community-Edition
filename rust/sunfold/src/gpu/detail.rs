@@ -214,7 +214,7 @@ impl Detail {
         });
         let params = device.create_buffer(&BufferDescriptor {
             label: Some("Prior pose"),
-            size: 16 * 16,
+            size: 18 * 16,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -311,8 +311,8 @@ impl Detail {
         }
     }
 
-    fn parameters(&mut self, w: u32, h: u32, frame: &Frame) -> [[f32; 4]; 16] {
-        let mut p = [[0.; 4]; 16];
+    fn parameters(&mut self, w: u32, h: u32, frame: &Frame) -> [[f32; 4]; 18] {
+        let mut p = [[0.; 4]; 18];
         let old = self.previous.as_ref().unwrap_or(frame);
         let xyz = |v: &[f32; 4]| Vec3::new(v[0], v[1], v[2]);
         let delta = |i: usize| (xyz(&old[i]) - xyz(&frame[i])).extend(0.).to_array();
@@ -347,6 +347,13 @@ impl Detail {
             .to_array();
         p[14] = (prior * xyz(&old[4])).extend(old[4][3]).to_array();
         p[15] = (prior * Quat::from_array(p[5]) * current).to_array();
+        // The spherical caps rotate about the axle independently of the
+        // stabilised cabin. Resolve their seams at the display pixel.
+        let axle = current.conjugate() * q(frame).conjugate() * Vec3::X;
+        let roll = old[VECTORS - 4][0] - frame[VECTORS - 4][0];
+        p[16] = axle.extend(1.515 / 3.).to_array();
+        p[17] = (prior * q(old).conjugate() * Quat::from_rotation_x(roll) * q(frame) * current)
+            .to_array();
         self.previous = Some(*frame);
         p
     }

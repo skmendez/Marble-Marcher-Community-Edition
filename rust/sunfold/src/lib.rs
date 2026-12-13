@@ -2,6 +2,7 @@
 mod flight;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
+mod orb;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod shader;
 #[cfg(target_arch = "wasm32")]

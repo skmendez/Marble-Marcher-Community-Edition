@@ -33,7 +33,7 @@ pub struct Renderer {
     detail: Option<detail::Detail>,
 }
 const BODY: usize = 15; // bounding sphere + fourteen parameter slots
-const VECTORS: usize = 10 + COUNT * BODY;
+const VECTORS: usize = 16 + COUNT * BODY;
 
 #[wasm_bindgen]
 pub async fn create_renderer(
@@ -369,6 +369,23 @@ impl Renderer {
                 *dst = slot.to_array();
             }
         }
+        // Shared reflection horizon. Do this once instead of a four-body
+        // search per metal or glass sample.
+        let mut up = glam::vec3(-0.24, 0.92, 0.3).normalize();
+        for body in &ship.bodies[..COUNT] {
+            let from = (ship.p - body.p).as_vec3();
+            let t = ((10. - from.length()) / 6.).clamp(0., 1.);
+            up = up.lerp(from.normalize_or_zero(), t * t * (3. - 2. * t));
+        }
+        frame[VECTORS - 9] = up.normalize_or_zero().extend(0.).to_array();
+        frame[VECTORS - 8] = ship.airflow().to_array();
+        frame[VECTORS - 7..VECTORS - 4].copy_from_slice(&ship.orb.links());
+        frame[VECTORS - 4] = [
+            ship.orb.roll,
+            ship.orb.stroke,
+            ship.pod_correction(),
+            (ship.clock() % 4096.) as f32,
+        ];
         frame[VECTORS - 3] = (-eye)
             .as_vec3()
             .extend(system::RADIUS[system::SUN] as f32)

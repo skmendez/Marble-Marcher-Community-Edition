@@ -36,6 +36,7 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     };
     let star = generate_named_scene_functions(&crate::system::star(), "star");
     let solar = include_str!("solar.wgsl");
+    let orb = include_str!("orb.wgsl");
     let material = include_str!("sun.wgsl");
     format!(
         "const FLIGHT:bool={flight};
@@ -51,7 +52,8 @@ var<private> params: Slots;
 {star}
 {MARCH_CORE}
 {material}
-{solar}"
+{solar}
+{orb}"
     )
 }
 

@@ -21,7 +21,7 @@ fn ray_uv(pixel:vec2f)->vec2f {
     let a=primary(direction(ray_uv(pixel_at(in.clip.xy))));
     // Keep full precision for the hit distance. Only the local pigment
     // distance is half precision. Kinds and iteration counts fit in bytes.
-    let bits=pack2x16float(vec2f(a.stone,0.)) | (u32(a.steps)<<16u) | (a.kind<<24u);
+    let bits=pack2x16float(vec2f(a.stone,0.)) | (u32(a.steps)<<16u) | (a.kind<<24u) | select(0u,0x80000000u,a.glass);
     return vec2u(bitcast<u32>(a.t),bits);
 }
 struct Sample {
@@ -33,7 +33,7 @@ struct Sample {
     let uv=ray_uv(pixel);
     let rd=direction(uv);
     let packed=textureLoad(hits,vec2i(in.clip.xy),0).xy;
-    let a=Hit(bitcast<f32>(packed.x),packed.y>>24u,f32((packed.y>>16u)&255u),unpack2x16float(packed.y).x);
+    let a=Hit(bitcast<f32>(packed.x),(packed.y>>24u)&127u,f32((packed.y>>16u)&255u),unpack2x16float(packed.y).x,(packed.y>>31u)!=0u);
     let c=illuminate(rd,uv,pixel,in.hullLight,a);
 
     // Reproject hits relative to the body, including orbital motion.

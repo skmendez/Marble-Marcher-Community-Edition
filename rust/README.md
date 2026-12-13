@@ -2,13 +2,14 @@
 
 [Play on the tailnet](https://latch.tail68850f.ts.net:8445/) · [Flight benchmark](https://latch.tail68850f.ts.net:8445/perf) · [12-second flight](sunfold/media/studies.mp4) · [Phone](sunfold/media/landing.png) · [System](sunfold/media/system.png) · [Burn](sunfold/media/burn.png) · [Design](SOLAR_SYSTEM.md)
 
-![Leaving Bloom Sea](sunfold/media/flight.png)
+![Orb B2 on the Bloom Sea ridge](sunfold/media/flight.png)
 
 Start parked on Bloom Sea. Drag to look up, then spread two fingers to
 lift off. Tap the speed to cut the engines and fall back. Keep some
-sideways speed on the way down and watch the glass screen turn as you roll.
-Lift off again and the spin settles. A brief turn banks the hull. Sustained
-forward thrust brings the nose around to your heading.
+sideways speed on the way down. Watch the three swept seams on each disc
+roll past the visor while the cabin stays steady. Lift off again and the
+shell coasts to a stop. A brief turn banks the hull. Sustained forward
+thrust brings the axle across your heading.
 
 For a first orbit, open the lower-left orbit icon and choose **Orbit**.
 Wait for **Coast**. The map now shows your unpowered path around the
