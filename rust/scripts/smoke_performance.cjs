@@ -68,6 +68,13 @@ async function main(){
     await meter('Idle')
     console.log('Idle measurement',await page.innerText('#gpuMeter'))
     if(process.env.CAPTURE)await page.screenshot({path:path.join(process.env.CAPTURE,'idle-gpu.png')})
+    // Hover above Bloom Sea with zero relative velocity. A measured rate
+    // requires sustained active frames past the initial input grace period.
+    await page.evaluate(()=>{location.hash='flight=0,1,1,1,0,-1.03814,2.71686,2.30432,0,0,0,0,0,0,1,0,0,0,1'})
+    await meter('Active')
+    assert.equal(await page.innerText('#mode'),'Assist')
+    await page.keyboard.press('r')
+    await meter('Idle')
     await page.tap('#plot')
     assert.equal(await page.isVisible('#gpuMeter'),false)
     await page.tap('#insert')

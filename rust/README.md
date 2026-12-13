@@ -100,8 +100,10 @@ tests keep separate results and use the same sharing settings.
 In [normal flight](https://latch.tail68850f.ts.net:8445/) hardware WebGPU
 uses the display size up to 1080 pixels on the short edge and 2.6 million
 pixels overall. The controller adapts how many rays it traces per frame.
-It can use one ray per 1, 2, 4, 6 or 9 display pixels. Stationary views
-refresh natively. [Force native rendering](https://latch.tail68850f.ts.net:8445/?native=1)
+It can use one ray per 1, 2, 4, 6 or 9 display pixels. Assisted hover
+keeps rendering continuously so the exhaust stays animated. Once parked
+with the engine off, the view refreshes natively at a reduced cadence.
+[Force native rendering](https://latch.tail68850f.ts.net:8445/?native=1)
 for a visual reference. The [GPU meter](https://latch.tail68850f.ts.net:8445/?gpu=1)
 shows both output dimensions and fresh ray count during reconstruction.
 

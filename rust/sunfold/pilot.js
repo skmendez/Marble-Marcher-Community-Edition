@@ -380,7 +380,8 @@ function startFlight(detail,native) {
       choir.engines(ship.power(),ship.landing())
       lastSound=now
     }
-    const resting=!ship.stabilizing() && (ship.parked() || (ship.assisted() && ship.speed(ship.nearest())<.003))
+    // Assist can hold zero speed with a live plume. Only sleep after touchdown and engine cutoff.
+    const resting=ship.parked() && ship.power()===0 && !ship.stabilizing()
     const refine=resting && !down.size && !fingers.size && now-lastInput>=220
     telemetry()
     const draw=perf?.time()
