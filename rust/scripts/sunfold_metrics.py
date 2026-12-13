@@ -143,9 +143,8 @@ def summary(rows):
             f"{total('resizes'):4}")
 
 
-def show_steady(rows, timeline):
-    """Same image and resolution, varying only the submission schedule."""
-    print("Steady view on Bloom Sea, 460 ms sleep during idle")
+def show_windows(rows, timeline, labels, seconds):
+    """Fixed scenes use one submission gap per frame and delayed pass timestamps."""
     print("Phase       kpx frames   fps  gap95  CPU ms  pass ms  max ms samples   >30ms")
 
     def line(label, group):
@@ -161,8 +160,8 @@ def show_steady(rows, timeline):
               f"{percentile(bins,.95):>6} {total('draw')/n:7.2f} {mean:>8} {peak:>7} {samples:7}"
               f" {100*long_gaps/n:6.1f}%")
 
-    for i, phase in enumerate(("Active", "Idle", "Resume")):
-        group = rows[i*6:i*6+6]
+    for i, phase in enumerate(labels):
+        group = rows[i*seconds:(i+1)*seconds]
         line(phase, group)
         if timeline:
             for j, row in enumerate(group):
@@ -170,15 +169,23 @@ def show_steady(rows, timeline):
 
 
 def show_gpu(rows, timeline=False):
-    """Benchmark ready events hold a steady view or offscreen batches.
-
-    In both, queue probes are optional WebGPU pass timestamps. Steady view
-    has six consecutive windows per phase with one gap per submitted frame.
-    Offscreen tests start with a zero-pixel browser calibration row.
-    """
+    """Benchmark ready events use queue probes for optional WebGPU timestamps."""
+    # Fullscreen and tab each have a calibration and two four-second views.
+    if len(rows) == 18 and all(
+        (r["kpx"] == 0 and r["ms"] > 0) if i % 9 == 0 else
+        (r["scene"] == (2 if i % 9 <= 4 else 0) and r["task"] == "330k"
+         and r["kpx"] and sum(r["bins"]) == r["n"])
+        for i, r in enumerate(rows)
+    ):
+        for start, label in ((0, "Fullscreen"), (9, "Tab")):
+            idle = rows[start]
+            print(f"{label} · idle browser {1000*idle['n']/idle['ms']:.1f} Hz")
+            show_windows(rows[start+1:start+9], timeline, ("Open space", "Bloom Sea"), 4)
+        return
     if len(rows) == 18 and all(r["scene"] == 0 and r["task"] == "330k" and
                                r["kpx"] and sum(r["bins"]) == r["n"] for r in rows):
-        return show_steady(rows, timeline)
+        print("Steady view on Bloom Sea, 460 ms sleep during idle")
+        return show_windows(rows, timeline, ("Active", "Idle", "Resume"), 6)
     for r in rows:
         if r["kpx"] == 0 and r["ms"]:
             print(f"Idle browser {1000*r['n']/r['ms']:.1f} Hz, {r['ms']/r['n']:.2f} ms per refresh")

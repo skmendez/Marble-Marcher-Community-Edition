@@ -42,6 +42,16 @@ async function main(){
       await checkLighting(page,'Bloom Sea launch')
     }
     await picture('landing')
+    await tap('roseKey')
+    await picture('flight-tools')
+    for(const full of [true,false]){
+      await tap('fullscreen')
+      await page.waitForFunction(value=>!!document.fullscreenElement===value,full)
+      await page.waitForSelector('#instruments',{state:'hidden'})
+      await tap('roseKey')
+      assert.equal(await page.getAttribute('#fullscreen','aria-label'),full?'Exit fullscreen':'Enter fullscreen')
+    }
+    await tap('roseKey')
     await tap('plot')
     await tap('global')
     await page.waitForTimeout(300)

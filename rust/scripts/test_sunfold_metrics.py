@@ -112,6 +112,24 @@ class Collection(unittest.TestCase):
         self.assertIn("10.00", report)
         self.assertNotIn("fps", report)
 
+    def test_fullscreen_pair(self):
+        data = sample()
+        data.update(page="benchmark", event="ready")
+        base = dict(data["rows"][0], task="330k", n=3, lo=330, hi=330, kpx=990)
+        idle = dict(base, task="adaptive", scene=0, lo=0, hi=0, kpx=0,
+                    ms=50, worst=17, queue=0, qmax=0, probes=0)
+        views = [dict(base, scene=i) for i in [2]*4 + [0]*4]
+        data["rows"] = [dict(idle, ms=25), *views, idle, *views]
+        self.assertEqual(self.send(json.dumps(data).encode()), 204)
+        with patch("sys.stdout", new_callable=StringIO) as out:
+            show([dict(data, utc="2026-12-13")], timeline=True)
+        report = out.getvalue()
+        self.assertIn("Fullscreen · idle browser 120.0 Hz", report)
+        self.assertIn("Tab · idle browser 60.0 Hz", report)
+        self.assertEqual(report.count("Open space"), 2)
+        self.assertEqual(report.count("Bloom Sea"), 2)
+        self.assertNotIn("Offscreen", report)
+
     def test_steady_view(self):
         data = sample()
         data.update(page="benchmark", event="ready")

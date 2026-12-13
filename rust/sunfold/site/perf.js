@@ -10,13 +10,14 @@ const log=performanceLog(build,true)
 const store='sunfold.bench1'
 const checkStore='sunfold.gpu1'
 const steadyStore='sunfold.steady1'
+const screenStore='sunfold.screen1'
 const phases=['Active','Idle','Resume']
 const seconds=6
 const budget=()=>document.querySelector('[name=budget]:checked').value
 const size=()=>[$('extent').clientWidth,$('extent').clientHeight,devicePixelRatio].join('×')
 const profile=()=>budget()+'-'+size()
 const display=n=>Number(n).toFixed(1)
-let renderer,ship,probe,current,selection,diagnostic,steady,results=[]
+let renderer,ship,probe,current,selection,diagnostic,steady,comparison,results=[]
 const entries=[]
 
 function message(text,error=false){
@@ -63,8 +64,14 @@ function recall(clearNotice=true){
     const saved=JSON.parse(localStorage.getItem(steadyStore))
     if(saved?.build===build && saved.size===size())steady=saved
   }catch{}
+  comparison=null
+  try{
+    const saved=JSON.parse(localStorage.getItem(screenStore))
+    if(saved?.build===build)comparison=saved
+  }catch{}
   showDiagnostic()
   showSteady()
+  showComparison()
   entries.forEach((entry,i)=>{entry.classList.remove('open');paint(i)})
   if(clearNotice)message('')
 }
@@ -121,7 +128,7 @@ function paint(i){
     note.classList.toggle('slower',delta<0)
     if(open)details(node,r)
   }else name.removeAttribute('aria-expanded')
-  $('download').hidden=!diagnostic&&!steady&&!results.some(Boolean)
+  $('download').hidden=!diagnostic&&!steady&&!comparison&&!results.some(Boolean)
   $('compare').textContent=results.some(r=>r?.previous!=null)?
     'Changes compare with the last run at this budget and screen size.':results.some(Boolean)?
     'Tap a result for frame times.':''
@@ -145,7 +152,7 @@ function register(route,i){
 }
 function download(){
   const link=document.createElement('a')
-  const json=JSON.stringify({profile:selection,scenarios:results.filter(Boolean),diagnostic,steady},null,2)
+  const json=JSON.stringify({profile:selection,scenarios:results.filter(Boolean),diagnostic,steady,comparison},null,2)
   link.href=URL.createObjectURL(new Blob([json],{type:'application/json'}))
   link.download='sunfold-'+budget()+'-'+build+'.json'
   link.click()
@@ -172,7 +179,10 @@ function interrupt(reason){
 function check(run){
   if(run.stop)throw Error(run.stop)
   if(document.hidden)throw Error('Tab hidden. Run again to resume testing.')
-  if(run.profile!==profile())throw Error('Screen size changed. Run again at this size.')
+  if(run.compare && !!document.fullscreenElement!==run.full){
+    throw Error('Fullscreen changed. Test stopped.')
+  }
+  if(!run.switching && run.profile!==profile())throw Error('Screen size changed. Run again at this size.')
 }
 // Label the measured windows on the browser's User Timing track. These
 // spans include the wait between frames and exclude the warm-up.
@@ -301,8 +311,8 @@ function showDiagnostic(){
     (samples.some(s=>s.gpuMs==null)?' *Batch time per frame where GPU timing is unavailable.':'')
 }
 
-async function browserRate(run){
-  $('counter').textContent='GPU check'
+async function browserRate(run,label='GPU check'){
+  $('counter').textContent=label
   $('title').textContent='Browser refresh'
   $('rate').textContent='Measuring idle cadence'
   const idle=counters(0,'adaptive')
@@ -432,18 +442,16 @@ function showSteady(){
   }
 }
 
-// For both types of benchmark diagnostic the probe fields hold pass
-// timestamps. Keep one pointer to the originating window even when a
-// result arrives after the boundary. Never guess a missing measurement.
-async function steadyCheck(run){
+// One fixed scene per call. Associate delayed GPU timestamps with
+// the window that submitted the pass, even across a phase boundary.
+async function fixedScene(run,{scene,time,view,label,phases,seconds,rows,total}){
   const {gpu,target}=renderer
-  const software=target!==canvas
-  replay(ship,routes[0])(3.8)
-  const [aspect,height]=viewportFor(canvas,target,gpu,330000,false,true)
+  replay(ship,routes[scene])(time)
+  const [aspect,height]=view
   const kpx=Math.round(target.width*target.height/1000)
-  const rows=[],steps=[]
-  $('counter').textContent='Steady view'
-  $('title').textContent='Bloom Sea'
+  const steps=[]
+  $('counter').textContent=label
+  $('title').textContent=routes[scene].name
   $('rate').textContent='Warming up'
   $('resolution').textContent=target.width+' × '+target.height
   let pending=null,last=performance.now()
@@ -478,23 +486,23 @@ async function steadyCheck(run){
   // Warm up pipeline compilation and the swapchain outside the trace.
   await submit(null)
   const warm=last
-  while(last-warm<1000)await submit(null)
+  while(last-warm<(run.compare?1500:1000))await submit(null)
   for(const [i,name] of phases.entries()){
-    const epoch=last, gaps=[]
-    $('counter').textContent='Steady view · '+(i+1)+' / 3'
+    const epoch=last, gaps=[], idle=name==='Idle'
+    if(phases.length>1)$('counter').textContent=label+' · '+(i+1)+' / '+phases.length
     $('title').textContent=name
-    $('rate').textContent=i===1?idleDelay+' ms pause':'Continuous'
-    for(let second=1;second<=6;second++){
-      const row=counters(0,'330k')
+    $('rate').textContent=idle?idleDelay+' ms pause':'Continuous'
+    for(let second=1;second<=seconds;second++){
+      const row=counters(scene,'330k')
       rows.push(row)
-      do { gaps.push(await submit(row,i===1)) }
+      do { gaps.push(await submit(row,idle)) }
       while(last-epoch<second*1000)
       $('rate').textContent=display(1000*row.n/row.ms)+' fps'
-      $('fill').style.transform='scaleX('+rows.length/18+')'
+      $('fill').style.transform='scaleX('+rows.length/total+')'
     }
-    traceWindow('Steady view · '+name,epoch,last)
+    traceWindow(label+' · '+name,epoch,last)
     gaps.sort((a,b)=>a-b)
-    steps.push({name,p95:gaps[Math.ceil(gaps.length*.95)-1],
+    steps.push({name,group:rows.slice(-seconds),p95:gaps[Math.ceil(gaps.length*.95)-1],
       longGaps:100*gaps.filter(ms=>ms>30).length/gaps.length})
   }
   // Only the final query may still be in flight. No extra render.
@@ -509,11 +517,15 @@ async function steadyCheck(run){
     return {fps:1000*sum('n')/sum('ms'),pass:samples?sum('queue')/samples:null,
       samples,cpu:sum('draw')/sum('n'),duration:sum('ms')}
   }
-  steps.forEach((step,i)=>{
-    const group=rows.slice(i*6,i*6+6)
-    Object.assign(step,stats(group),{windows:group.map(row=>stats([row]))})
-  })
-  steady={build,size:size(),date:Date.now(),backend:software?'Software':'WebGPU',
+  return steps.map(({group,...step})=>({...step,...stats(group),windows:group.map(row=>stats([row]))}))
+}
+
+async function steadyCheck(run){
+  const {gpu,target}=renderer
+  const view=viewportFor(canvas,target,gpu,330000,false,true)
+  const rows=[]
+  const steps=await fixedScene(run,{scene:0,time:3.8,view,label:'Steady view',phases,seconds:6,rows,total:18})
+  steady={build,size:size(),date:Date.now(),backend:target===canvas?'WebGPU':'Software',
     width:target.width,height:target.height,steps}
   try{localStorage.setItem(steadyStore,JSON.stringify(steady))}catch{}
   showSteady()
@@ -522,14 +534,106 @@ async function steadyCheck(run){
   run.finished++
 }
 
-async function run(indices,fixedView=false){
+function showComparison(){
+  const box=$('screenResults')
+  box.hidden=!comparison
+  if(!comparison)return
+  const {width,height,backend,modes}=comparison
+  $('screenSize').textContent=width+' × '+height+' · '+backend+' · 4 s per view'
+  const table=box.querySelector('table')
+  table.replaceChildren()
+  const header=table.createTHead().insertRow()
+  for(const name of ['','Fullscreen','Tab'])cell(header,'th',name)
+  const body=table.createTBody()
+  function metric(name,values,unit='',highlight=false){
+    const row=body.insertRow()
+    if(highlight)row.className='view'
+    cell(row,'th',name)
+    for(const v of values)cell(row,'td',v==null?'—':display(v)+unit)
+  }
+  metric('Idle callbacks',modes.map(m=>m.hz),' Hz')
+  modes[0].steps.forEach(({name},i)=>{
+    const values=key=>modes.map(m=>m.steps[i][key])
+    metric(name,values('fps'),' fps',true)
+    metric('GPU pass',values('pass'),' ms')
+    metric('P95 gap',values('p95'),' ms')
+    metric('Over 30 ms',values('longGaps'),'%')
+  })
+}
+
+// Permit resizing only around an intentional browser UI transition.
+// Keep the original backing buffer and camera when the tab gets shorter.
+async function switchScreen(run,full){
+  run.switching=true
+  run.full=full
+  if(full){
+    if(!document.fullscreenEnabled)throw Error('Fullscreen unavailable. Try opening in Chrome.')
+    if(document.fullscreenElement)throw Error('Exit fullscreen before starting the test.')
+    try{
+      await document.documentElement.requestFullscreen({navigationUI:'hide'})
+      run.ownsScreen=true
+    }catch{throw Error('Fullscreen blocked. Try opening in Chrome.')}
+  }else{
+    if(!document.fullscreenElement)throw Error('Fullscreen ended. Test stopped.')
+    await document.exitFullscreen()
+    run.ownsScreen=false
+  }
+  const start=performance.now()
+  let changed=start
+  run.profile=profile()
+  do{
+    await frame()
+    check(run)
+    if(profile()!==run.profile){
+      run.profile=profile()
+      changed=performance.now()
+    }
+    if(performance.now()-start>5000)throw Error('Screen size did not settle. Try again.')
+  }while(performance.now()-changed<500)
+  run.switching=false
+}
+
+async function compareScreens(run){
+  const {target,gpu}=renderer
+  const view=viewportFor(canvas,target,gpu,330000,false,true)
+  const {width,height}=target
+  const modes=[],rows=[]
+  // Two groups of nine rows. Each starts with one zero-pixel
+  // calibration followed by four one-second windows per scene.
+  for(const name of ['Fullscreen','Tab']){
+    canvas.style.visibility='hidden'
+    $('resolution').textContent=''
+    if(modes.length)await switchScreen(run,false)
+    const idle=await browserRate(run,name)
+    rows.push(idle)
+    canvas.style.visibility=''
+    const steps=[]
+    for(const [scene,time] of [[2,2.7],[0,3.8]]){
+      const [step]=await fixedScene(run,{scene,time,view,label:name,phases:[routes[scene].name],
+        seconds:4,rows,total:18})
+      steps.push(step)
+    }
+    modes.push({name,size:size(),hz:1000*idle.n/idle.ms,steps})
+  }
+  check(run)
+  comparison={build,width,height,date:Date.now(),backend:target===canvas?'WebGPU':'Software',modes}
+  try{localStorage.setItem(screenStore,JSON.stringify(comparison))}catch{}
+  showComparison()
+  const sent=log?.diagnostic(rows)
+  if(sent)run.uploads.push(sent)
+  run.finished++
+}
+
+async function run(indices,kind=''){
   if(current)return
   if(selection!==profile())recall()
-  const run={profile:selection,total:indices.length,mode:budget(),finished:0,uploads:[]}
+  const compare=kind==='fullscreen',fixedView=kind==='steady'
+  const run={profile:selection,total:indices.length,mode:budget(),finished:0,uploads:[],compare}
   current=run
   message('')
   $('dashboard').hidden=true
-  $('stage').classList.toggle('steady',fixedView)
+  $('stage').classList.toggle('steady',fixedView||compare)
+  $('stage').classList.toggle('compare',compare)
   $('stage').hidden=false
   $('title').textContent='Preparing flight'
   $('counter').textContent='Sunfold'
@@ -546,8 +650,11 @@ async function run(indices,fixedView=false){
     else handle.release()
   }).catch(()=>{})
   try{
+    // Must issue the fullscreen request within the tap, before WebGPU setup.
+    if(compare)await switchScreen(run,true)
     await prepare()
     check(run)
+    if(compare)return await compareScreens(run)
     if(fixedView)return await steadyCheck(run)
     if(!indices.length)return await gpuCheck(run)
     // Simulate each approach before the suite. Amber alone needs 3,840
@@ -569,6 +676,8 @@ async function run(indices,fixedView=false){
     const reason=run.stop||error.message
     message(reason+(run.finished?' Completed results saved.':''),!run.stop)
   }finally{
+    canvas.style.visibility=''
+    if(run.ownsScreen && document.fullscreenElement)await document.exitFullscreen().catch(()=>{})
     for(const pilot of flights)pilot.free()
     lock?.release().catch(()=>{})
     current=null
@@ -577,7 +686,9 @@ async function run(indices,fixedView=false){
     document.body.classList.remove('running')
     if(selection!==profile())recall(false)
     else entries.forEach((entry,i)=>paint(i))
-    if(!indices.length&&run.finished){
+    if(compare&&run.finished){
+      $('screenResults').scrollIntoView({block:'center'})
+    }else if(!indices.length&&run.finished){
       $(fixedView?'steadyResults':'probeResults').scrollIntoView({block:'nearest'})
     }else if(indices.length===1&&run.finished){
       const i=indices[0]
@@ -601,15 +712,20 @@ $('run').onclick=()=>run(routes.map((_,i)=>i))
 $('run').disabled=false
 $('gpuCheck').onclick=()=>run([])
 $('gpuCheck').disabled=false
-$('steady').onclick=()=>run([],true)
+$('steady').onclick=()=>run([],'steady')
 $('steady').disabled=false
+$('fullscreen').onclick=()=>run([],'fullscreen')
+$('fullscreen').disabled=false
 for(const input of document.querySelectorAll('input[name=budget]'))input.onchange=()=>recall()
 document.addEventListener('keydown',e=>{if(e.key==='Escape')interrupt('Stopped.')})
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden)interrupt('Page hidden. Current flight discarded.')
 })
 window.addEventListener('resize',()=>{
-  if(current&&current.profile!==profile())interrupt('Screen changed. Current flight discarded.')
+  if(current&&!current.switching&&current.profile!==profile())interrupt('Screen changed. Current flight discarded.')
   else if(!current&&selection!==profile())recall()
+})
+screen.orientation?.addEventListener('change',()=>{
+  if(current?.compare)interrupt('Orientation changed. Test stopped.')
 })
 recall()

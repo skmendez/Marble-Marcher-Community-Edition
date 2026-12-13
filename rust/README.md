@@ -87,6 +87,26 @@ event shows the idle cadence and a separate offscreen table. The `pass ms`
 column uses timestamp probes and shows a dash if unavailable. Only
 benchmark `sample` events contribute to the flight FPS table.
 
+### Fullscreen test
+
+In flight, tap the compass and then the four corners to enter or exit
+fullscreen. The browser's Back gesture can also exit it.
+
+On [the benchmark](https://latch.tail68850f.ts.net:8445/perf#fullscreen),
+tap **Fullscreen test** once. Keep the phone still for about 26 seconds.
+The test enters fullscreen first and exits automatically for the tab
+measurement. Each half measures idle animation callbacks, then renders
+Open space and Bloom Sea continuously for four seconds each following
+a 1.5 s warm-up per view. The camera, shader and 330k-pixel buffer
+stay fixed across the switch. The displayed crop can change.
+
+Compare FPS and P95 submission gaps with sampled GPU pass times. A
+change in callbacks alone can be a browser scheduling effect. Clock and
+temperature changes can affect a single run, especially given the fixed
+order. Use the same capture setup for both halves. With sharing on, one
+completed comparison sends both halves. The report reader identifies
+each mode and `--timeline` shows the four windows per view.
+
 ### Steady view
 
 Tap **Steady view** on [the benchmark](https://latch.tail68850f.ts.net:8445/perf)

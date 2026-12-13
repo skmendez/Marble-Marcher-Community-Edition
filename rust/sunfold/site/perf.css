@@ -47,6 +47,12 @@ input:checked+span {background:#263746;color:var(--paper);box-shadow:0 1px 5px #
 .checks {display:flex;gap:8px;margin-top:9px}
 .checks button {flex:1;border:var(--line);border-radius:14px;color:var(--gold);font-size:14px;font-weight:550}
 .checks svg {width:18px}
+#fullscreen small {font-size:12px;color:var(--dim);font-weight:400}
+#fullscreen:target {border-color:var(--gold);scroll-margin-top:35svh}
+#screenResults td {width:27%;font-variant-numeric:tabular-nums}
+#screenResults .view th {color:var(--gold);font-size:14px;padding-top:14px}
+#screenResults .view {border-bottom:0}
+#screenResults .view td {color:var(--mint);padding-top:14px}
 .report {border-top:var(--line);margin-top:18px;padding-top:20px}
 .report p {font-size:12px;color:var(--dim);margin:8px 0 0}
 .report table {width:100%;border-collapse:collapse;font-size:13px;margin:12px 0}
@@ -107,6 +113,7 @@ body.running {overflow:hidden;overscroll-behavior:none}
 #extent {visibility:hidden;pointer-events:none}
 #stage {background:#060b11;touch-action:none}
 #screen {display:block;width:100%;height:100%}
+#stage.compare #screen {object-fit:cover}
 .top,.bottom {position:absolute;width:100%;padding:24px;text-shadow:0 1px 5px #000}
 .top {align-items:flex-start;top:0;padding-top:max(24px,env(safe-area-inset-top));background:linear-gradient(#030810bf,transparent);padding-bottom:84px}
 .bottom {bottom:0;padding-bottom:max(24px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#030810bf);padding-top:74px}

@@ -249,6 +249,18 @@ prepares all six flight states before the first warm-up, moving the
 matches poses and lighting every second against the original sequential
 replay. Any change in phone frame gaps remains unmeasured.
 
+### Fullscreen experiment
+
+* [x] Add a reversible fullscreen control under the flight compass.
+* [x] Compare fullscreen and normal browser presentation in one run.
+  Keep the WebGPU buffer, camera, shader and warm-up identical. Measure
+  idle animation callbacks, then compare a light and a demanding scene
+  using submission gaps and sampled GPU pass times.
+* [x] Check Android-style viewport changes, interrupted runs, sharing
+  preferences and missing timestamps in Chromium with software WebGPU.
+* [ ] Validate the phone effect separately. Fullscreen always runs first
+  so that the test only needs one tap. Treat small differences cautiously.
+
 ## The first flight
 
 The ship sits on a ridge on Bloom Sea. The windshield and side jets

@@ -54,7 +54,19 @@
               Steady view
             </button>
           </div>
+          <div class="checks">
+            <button id="fullscreen" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg>
+              Fullscreen test <small>~26 s</small>
+            </button>
+          </div>
           <p id="notice" role="status"></p>
+          <div id="screenResults" class="report" hidden>
+            <h2>Fullscreen test</h2>
+            <p id="screenSize"></p>
+            <table aria-label="Fullscreen and browser performance at identical resolution"></table>
+            <p>Higher FPS and lower GPU times are better. A dash means timing was unavailable.</p>
+          </div>
           <div id="steadyResults" class="report" hidden>
             <h2>Steady view</h2>
             <p id="steadySize"></p>
@@ -103,6 +115,7 @@
         <p>FPS counts frames submitted to WebGPU. P95 is the frame interval that 95% of samples met or beat. The graph shows peaks against a 16.7 ms guide for 60 fps. Queue timing includes the browser callback.</p>
         <p>GPU check measures browser animation callbacks at idle, then draws three fixed views offscreen in short batches. The last column on large displays uses the display pixel count up to 2.15 million. Each rate includes the wait for completed work. WebGPU timestamps measure the render pass where supported.</p>
         <p>Steady view holds one Bloom Sea image at 330k pixels for three six-second intervals. Only the middle interval sleeps between frames. GPU pass is the mean sampled duration. P95 gap measures the time between submissions. CPU draw measures the time to submit one frame.</p>
+        <p>Fullscreen test starts in fullscreen, then returns to the tab automatically. Both runs measure idle browser callbacks and draw the same two views at 330k pixels. GPU times come from sampled render passes. P95 gap measures the interval between submissions.</p>
         <p>Results stay in this browser. With sharing on, timing summaries also go to the private preview for seven days.</p>
       </details>
     </footer>

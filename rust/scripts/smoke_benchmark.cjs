@@ -60,6 +60,69 @@ async function main(){
     await picture('mobile')
     assert.equal(await page.locator('article').count(),6)
     assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
+    if(process.env.FULLSCREEN){
+      const read=()=>page.evaluate(()=>JSON.parse(localStorage['sunfold.screen1']))
+      const full=value=>page.waitForFunction(v=>!!document.fullscreenElement===v,value,{timeout:50000})
+      await tap('fullscreen')
+      await full(true)
+      // Simulate disappearing Android navigation bars even when headless
+      // Chromium leaves its viewport unchanged in fullscreen.
+      await page.setViewportSize({width:390,height:912})
+      await full(false)
+      await page.setViewportSize({width:390,height:844})
+      await done()
+      await picture('fullscreen')
+      const result=await read()
+      assert.equal(await windows(),4)
+      assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
+      assert.deepEqual(result.modes.map(m=>m.name),['Fullscreen','Tab'])
+      assert.notEqual(result.modes[0].size,result.modes[1].size)
+      assert.ok(Math.abs(result.width*result.height-330000)<1000)
+      const supported=!disableTiming&&await page.evaluate(async()=>(await navigator.gpu.requestAdapter()).features.has('timestamp-query'))
+      for(const m of result.modes){
+        assert.ok(m.hz>0)
+        assert.deepEqual(m.steps.map(s=>s.name),['Open space','Bloom Sea'])
+        for(const s of m.steps){
+          console.log(m.name,s.name,s.fps.toFixed(2),s.pass?.toFixed(2),'ms',s.samples,'samples')
+          assert.ok(s.duration>=4000&&s.windows.length===4&&s.fps>0)
+          if(supported)assert.ok(s.samples>0&&s.pass>0)
+          else assert.equal(s.pass,null)
+        }
+      }
+      assert.deepEqual(statuses,[204,204])
+      assert.ok(reports.every(r=>r.page==='benchmark'&&r.source==='test'))
+      assert.equal(reports[1].event,'ready')
+      const rows=reports[1].rows
+      assert.equal(rows.length,18)
+      for(const [i,row] of rows.entries()){
+        assert.equal(row.scene,i%9>0&&i%9<=4?2:0)
+        assert.equal(row.lo,i%9?Math.round(result.width*result.height/1000):0)
+        assert.equal(row.hi,row.lo)
+        assert.equal(row.n,row.bins.reduce((a,b)=>a+b))
+      }
+      await page.reload()
+      await page.waitForSelector('#screenResults')
+      await page.tap('[data-performance]')
+      await tap('fullscreen')
+      await full(true)
+      await page.evaluate(()=>document.exitFullscreen())
+      await done()
+      assert.match(await page.innerText('#notice'),/stopped/i)
+      await tap('fullscreen')
+      await full(true)
+      await tap('stop')
+      await done()
+      assert.equal(await page.evaluate(()=>document.fullscreenElement),null)
+      await page.evaluate(()=>{document.documentElement.requestFullscreen=()=>Promise.reject(Error())})
+      await tap('fullscreen')
+      await done()
+      assert.match(await page.innerText('#notice'),/blocked/)
+      assert.deepEqual(await read(),result)
+      assert.equal(reports.length,2)
+      assert.deepEqual(errors,[])
+      console.log('Fullscreen comparison, viewport changes, reporting, interruption and denial passed')
+      return
+    }
     if(process.env.STEADY){
       await tap('steady')
       await page.waitForFunction(()=>document.querySelector('#title').textContent==='Idle',null,{timeout:50000})
