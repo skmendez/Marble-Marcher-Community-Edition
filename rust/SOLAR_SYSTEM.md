@@ -317,6 +317,24 @@ The other two had none. Build `f64135794321` lowers fresh work from
 four phases to six under sustained pressure above 17.2 ms. The fixed
 motion comparison always uses four. Check the effect in live flight.
 
+The matching Android trace kept the display at 60 Hz. Matching Chrome
+submissions to the six flights gives approximate boundaries. Excluding
+250 ms at each end, SurfaceFlinger presented 60.1, 59.8 and 51.4 fps
+in rebuilt mode and 22.3, 20.4 and 8.1 fps in native mode respectively.
+The GPU held 1,200 MHz throughout native Ridge and Orbit. At 26.055 s
+and 36.095 s Samsung requested GPU ceilings of 734 and 607 MHz within
+22 ms of thermal callbacks. The clock immediately settled at each value.
+The trace gives neither a temperature reading nor a GPU busy fraction.
+All rebuilt Amber frames ran under the first ceiling. The second arrived
+during native Amber. Test order confounds comparisons between scenes.
+
+* [x] Extract explicit GPU limit requests alongside the measured clocks
+  in the local trace report.
+* [x] Add [six identical Amber descents](https://latch.tail68850f.ts.net:8445/perf#amber)
+  at reconstructed 1080p, without native passes. Verify the fixed ray
+  count, fullscreen transitions, six timing records and saved results in Chromium.
+* [ ] Compare time per GPU frame and pacing across repeats on the phone.
+
 [Scaled, reconstructed and native orbit images, left to right](sunfold/media/detail.png)
 come from the same pose at 360 × 640. Across four moving captures,
 [compare_detail.cjs](scripts/compare_detail.cjs) measured 19–61% less

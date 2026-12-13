@@ -47,9 +47,10 @@ input:checked+span {background:#263746;color:var(--paper);box-shadow:0 1px 5px #
 .checks {display:flex;gap:8px;margin-top:9px}
 .checks button {flex:1;border:var(--line);border-radius:14px;color:var(--gold);font-size:14px;font-weight:550}
 .checks svg {width:18px}
-#hd {display:flex;width:100%;margin-top:9px;border-radius:14px;color:var(--mint);background:#8bdbcc0c;border:1px solid #8bdbcc60;font-size:15px;font-weight:600;min-height:48px}
-#hd small {font-size:12px;color:var(--dim);font-weight:400}
-#hd:target,#fullscreen:target,#shader:target {border-color:var(--gold);scroll-margin-top:35svh}
+#hd,#amber {display:flex;width:100%;margin-top:9px;border-radius:14px;color:var(--mint);background:#8bdbcc0c;border:1px solid #8bdbcc60;font-size:15px;font-weight:600;min-height:48px}
+#hd small,#amber small {font-size:12px;color:var(--dim);font-weight:400}
+#hd:target,#amber:target,#fullscreen:target,#shader:target {border-color:var(--gold);scroll-margin-top:35svh}
+#amberResults td:first-of-type {color:var(--mint)}
 #stage.hd #screen {object-fit:contain}
 #motionResults td {width:27%}
 #motionResults .routeRate {color:var(--mint)}

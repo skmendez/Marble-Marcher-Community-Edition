@@ -14,7 +14,8 @@ const screenStore='sunfold.screen1'
 const shaderStore='sunfold.shader1'
 let shaderResult
 const motionStore='sunfold.motion1'
-let motionResult
+const amberStore='sunfold.amber1'
+let motionResult,amberResult
 const phases=['Active','Idle','Resume']
 const seconds=6
 const budget=()=>document.querySelector('[name=budget]:checked').value
@@ -89,6 +90,12 @@ function recall(clearNotice=true){
     if(saved?.results?.length===6)motionResult=saved
   }catch{}
   showMotion()
+  amberResult=null
+  try{
+    const saved=JSON.parse(localStorage.getItem(amberStore))
+    if(saved?.results?.length===6)amberResult=saved
+  }catch{}
+  showAmber()
   entries.forEach((entry,i)=>{entry.classList.remove('open');paint(i)})
   if(clearNotice)message('')
 }
@@ -145,7 +152,7 @@ function paint(i){
     note.classList.toggle('slower',delta<0)
     if(open)details(node,r)
   }else name.removeAttribute('aria-expanded')
-  $('download').hidden=!diagnostic&&!steady&&!comparison&&!shaderResult&&!motionResult&&!results.some(Boolean)
+  $('download').hidden=!diagnostic&&!steady&&!comparison&&!shaderResult&&!motionResult&&!amberResult&&!results.some(Boolean)
   $('compare').textContent=results.some(r=>r?.previous!=null)?
     'Changes compare with the last run at this budget and screen size.':results.some(Boolean)?
     'Tap a result for frame times.':''
@@ -169,7 +176,7 @@ function register(route,i){
 }
 function download(){
   const link=document.createElement('a')
-  const json=JSON.stringify({profile:selection,scenarios:results.filter(Boolean),diagnostic,steady,comparison,shaderResult,motionResult},null,2)
+  const json=JSON.stringify({profile:selection,scenarios:results.filter(Boolean),diagnostic,steady,comparison,shaderResult,motionResult,amberResult},null,2)
   link.href=URL.createObjectURL(new Blob([json],{type:'application/json'}))
   link.download='sunfold-'+budget()+'-'+build+'.json'
   link.click()
@@ -649,13 +656,14 @@ async function run(indices,kind=''){
   if(current)return
   if(selection!==profile())recall()
   const compare=kind==='fullscreen',fixedView=kind==='steady'
+  const hd=kind==='hd'||kind==='amber'
   const run={profile:selection,dashboard:size(),total:indices.length,mode:budget(),finished:0,uploads:[],compare}
   current=run
   message('')
   $('dashboard').hidden=true
   $('stage').classList.toggle('steady',fixedView||compare)
   $('stage').classList.toggle('compare',compare)
-  $('stage').classList.toggle('hd',kind==='hd')
+  $('stage').classList.toggle('hd',hd)
   $('stage').hidden=false
   $('title').textContent='Preparing flight'
   $('counter').textContent='Sunfold'
@@ -677,12 +685,12 @@ async function run(indices,kind=''){
     await prepare()
     check(run)
     renderer.gpu.phases(1)
-    if(kind==='hd'||(indices.length&&run.mode==='adaptive'&&renderer.target===canvas)){
+    if(hd||(indices.length&&run.mode==='adaptive'&&renderer.target===canvas)){
       const e=new Explorer()
       try{await renderer.gpu.enable_detail(e)}finally{e.free()}
       check(run)
     }
-    if(kind==='hd')return await motionCheck(run)
+    if(hd)return await motionCheck(run,kind==='amber')
     if(kind==='shader')return await shaderProfile(run)
     if(compare)return await compareScreens(run)
     if(fixedView)return await steadyCheck(run)
@@ -720,8 +728,8 @@ async function run(indices,kind=''){
     document.body.classList.remove('running')
     if(selection!==profile())recall(false)
     else entries.forEach((entry,i)=>paint(i))
-    if(kind==='hd'&&run.finished){
-      $('motionResults').scrollIntoView({block:'center'})
+    if(hd&&run.finished){
+      $(kind==='amber'?'amberResults':'motionResults').scrollIntoView({block:'center'})
     }else if(kind==='shader'&&run.finished){
       $('shaderResults').scrollIntoView({block:'center'})
     }else if(compare&&run.finished){
@@ -758,6 +766,8 @@ $('shader').onclick=()=>run([],'shader')
 $('shader').disabled=false
 $('hd').onclick=()=>run([],'hd')
 $('hd').disabled=false
+$('amber').onclick=()=>run([],'amber')
+$('amber').disabled=false
 for(const input of document.querySelectorAll('input[name=budget]'))input.onchange=()=>recall()
 document.addEventListener('keydown',e=>{if(e.key==='Escape')interrupt('Stopped.')})
 document.addEventListener('visibilitychange',()=>{

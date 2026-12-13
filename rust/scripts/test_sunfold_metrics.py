@@ -127,6 +127,19 @@ class Collection(unittest.TestCase):
         self.assertEqual(report.count("Native"), 3)
         self.assertRegex(report, r"Amber descent\s+Native\s+2074k\s+30\.0\s+16\.00")
 
+    def test_amber_repeats(self):
+        data = sample()
+        data.update(page="benchmark", event="ready")
+        base = dict(data["rows"][0], task="adaptive", scene=4, lo=518, hi=518, kpx=518*4)
+        data["rows"] = [dict(base, probes=2, queue=20+i*2, qmax=10+i) for i in range(6)]
+        self.assertEqual(self.send(json.dumps(data).encode()), 204)
+        with patch("sys.stdout", new_callable=StringIO) as out:
+            show([dict(data, utc="2026-12-13")])
+        report = out.getvalue()
+        self.assertIn("1080p Amber repeats", report)
+        self.assertRegex(report, r"Amber 1\s+Rebuilt\s+518k\s+30\.0\s+10\.00")
+        self.assertRegex(report, r"Amber 6\s+Rebuilt\s+518k\s+30\.0\s+15\.00")
+
     def test_shader_pairs(self):
         data = sample()
         data.update(page="benchmark", event="ready")

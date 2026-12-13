@@ -190,15 +190,19 @@ def show_shader(rows):
 
 def show_gpu(rows, timeline=False):
     """Benchmark ready events use queue probes for optional WebGPU timestamps."""
+    amber = len(rows) == 6 and all(r["scene"] == 4 for r in rows)
+    scenes = [4]*6 if amber else [0, 0, 1, 1, 4, 4]
+    samples = [518]*6 if amber else [518, 2074, 2074, 518, 518, 2074]
     if len(rows) == 6 and all(
         r["task"] == "adaptive" and r["scene"] == scene and r["lo"] == r["hi"] == rays
         and sum(r["bins"]) == r["n"]-1
-        for r, scene, rays in zip(rows, [0, 0, 1, 1, 4, 4], [518, 2074, 2074, 518, 518, 2074])
+        for r, scene, rays in zip(rows, scenes, samples)
     ):
-        print("1080p motion · 2,073,600 output pixels")
+        print("1080p Amber repeats · 2,073,600 output pixels" if amber
+              else "1080p motion · 2,073,600 output pixels")
         print("Flight          Mode        Rays     FPS    GPU ms   Gap95  Worst   Samples")
-        for r in rows:
-            name = {0: "Ridge run", 1: "Orbital bank", 4: "Amber descent"}[r["scene"]]
+        for i, r in enumerate(rows, 1):
+            name = f"Amber {i}" if amber else {0: "Ridge run", 1: "Orbital bank", 4: "Amber descent"}[r["scene"]]
             mode = "Native" if r["lo"] == 2074 else "Rebuilt"
             gpu = f"{r['queue']/r['probes']:.2f}" if r["probes"] else "-"
             rate = f"{1000*(r['n']-1)/r['ms']:.1f}" if r["ms"] else "-"

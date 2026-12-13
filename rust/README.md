@@ -68,6 +68,13 @@ and 4.5 measured seconds per mode. Order alternates by path. With
 sharing on, a completed run sends six summaries. **Save JSON** includes
 the results. The fixed comparison ignores the selected budget.
 
+To check sustained speed, [repeat Amber at 1080p](https://latch.tail68850f.ts.net:8445/perf#amber)
+first in a new session. It runs the same rebuilt descent six times in
+about 34 seconds, with a second of warm-up before each pass. This skips
+the native workloads that preceded Amber in the comparison. Look for
+changes in GPU time even when the frame rate stays at 60. The two
+tests keep separate results and use the same sharing settings.
+
 In [normal flight](https://latch.tail68850f.ts.net:8445/) hardware WebGPU
 uses the display size up to 1080 pixels on the short edge and 2.6 million
 pixels overall. The controller adapts how many rays it traces per frame.
@@ -244,9 +251,12 @@ The query pairs Chrome frames with Android display frames and groups
 them by second. Look for long gaps at a steady refresh rate. Compare
 the median time from app frame start to display with the portion after
 the frame was ready. The latter includes composition. The 25 ms threshold
-assumes a 60 Hz display. Edge seconds can be partial. GPU clock speed
-is a device-wide time average. Measuring actual utilization requires
-separate driver counters.
+assumes a 60 Hz display. Edge seconds can be partial. `mean_mhz` is the
+device-wide time average. On Samsung traces, `requested_max_mhz` gives
+the last new GPU frequency limit requested in that second. A blank
+means no request was observed in that bin. Compare with the measured
+clock to see whether it took effect. Measuring actual utilization
+requires separate driver counters.
 
 To check a shader optimization, keep the two builds in separate directories
 and run `node scripts/compare_flight.cjs old-site new-site` with the Chromium
@@ -303,6 +313,7 @@ LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-sit
 GPU_CHECK=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 FULLSCREEN=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 HD=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
+AMBER=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 node scripts/compare_detail.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 SHADER=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 SHADER=1 NO_TIMING=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"

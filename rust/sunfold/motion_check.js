@@ -1,18 +1,20 @@
 
 // Fixed output and matched paths. Do not mix the number of display
 // pixels with the number of freshly traced samples in timing reports.
-async function motionCheck(run){
+async function motionCheck(run,repeatAmber){
   const {gpu,target}=renderer
   const flights=[],rows=[],steps=[]
   try{
-    // Alternate order to distribute warm-up and thermal effects.
-    for(const [i,route] of passes1080.entries()){
-      for(const phases of (i%2?[1,4]:[4,1])){
-        const pilot=new Flight()
-        flights.push(pilot)
-        const advance=movingFlight(pilot,route.scene)
-        steps.push({route,pilot,advance,phases})
-      }
+    // Keep the entire sequence at the same cost for the sustained test.
+    // The comparison alternates which renderer goes first on each path.
+    const plan=repeatAmber
+      ?Array(6).fill([passes1080.find(route=>route.scene===4),4])
+      :passes1080.flatMap((route,i)=>(i%2?[1,4]:[4,1]).map(n=>[route,n]))
+    for(const [route,phases] of plan){
+      const pilot=new Flight()
+      flights.push(pilot)
+      const advance=movingFlight(pilot,route.scene)
+      steps.push({route,pilot,advance,phases})
     }
     const results=[]
     for(const [index,step] of steps.entries()){
@@ -66,7 +68,7 @@ async function motionCheck(run){
         }
         if(before-start>=duration&&gaps.length)break
       }
-      traceWindow('1080p · '+route.name+' · '+mode,start,previous)
+      traceWindow('1080p · '+route.name+' · '+mode+(repeatAmber?' · '+(index+1):''),start,previous)
       while(pending&&performance.now()-previous<500){
         await frame()
         check(run)
@@ -78,15 +80,42 @@ async function motionCheck(run){
         pass:row.probes?row.queue/row.probes:null,samples:row.probes,kpx,frames:row.n})
       rows.push(row)
     }
-    motionResult={build,width:target.width,height:target.height,date:Date.now(),results}
-    try{localStorage.setItem(motionStore,JSON.stringify(motionResult))}catch{}
-    showMotion()
+    const report={build,width:target.width,height:target.height,date:Date.now(),results}
+    try{localStorage.setItem(repeatAmber?amberStore:motionStore,JSON.stringify(report))}catch{}
+    if(repeatAmber){
+      amberResult=report
+      showAmber()
+    }else{
+      motionResult=report
+      showMotion()
+    }
     const sent=log?.diagnostic(rows)
     if(sent)run.uploads.push(sent)
     run.finished++
   }finally{
     gpu.phases(1)
     for(const pilot of flights)pilot.free()
+  }
+}
+
+function showAmber(){
+  const box=$('amberResults')
+  box.hidden=!amberResult
+  if(!amberResult)return
+  const {width,height,results}=amberResult
+  $('amberSize').textContent=width+' × '+height+' · '+
+    (amberResult.build===build?'Rebuilt':'Earlier build '+amberResult.build)
+  const table=box.querySelector('table')
+  table.replaceChildren()
+  const header=table.createTHead().insertRow()
+  for(const name of ['Run','FPS','GPU ms','P95 gap'])cell(header,'th',name)
+  const body=table.createTBody()
+  for(const [i,r] of results.entries()){
+    const row=body.insertRow()
+    cell(row,'th',String(i+1))
+    cell(row,'td',display(r.fps))
+    cell(row,'td',r.pass==null?'—':display(r.pass))
+    cell(row,'td',display(r.p95)+' ms')
   }
 }
 
