@@ -1,12 +1,12 @@
 //! Ship dynamics in the inertial solar frame. Controls produce acceleration.
 //! The camera is a viewer, never part of a collision or a source of velocity.
+use crate::stellar::{cycle, Star};
 use crate::{
     planetoids::Gallery,
     space::{Island, COUNT},
     system::*,
 };
 use glam::{dvec3, DVec3, Mat3, Quat, Vec3};
-use marble_csg::Object;
 use wasm_bindgen::prelude::*;
 
 pub const HULL: f64 = 0.01877108;
@@ -23,7 +23,7 @@ const DIVE_SPEED: f64 = 0.52;
 // Return transverse position, slope and curvature as functions of depth.
 fn solar_course(z: f64) -> (f64, f64, f64) {
     let (mut x, mut dx, mut ddx) = (0., 0., 0.);
-    let k = 1. / (1.41 * 1.41);
+    let k = 1. / (1.325 * 1.325);
     for sign in [1., -1.] {
         let d = z - 3.70 * sign;
         let lobe = sign * 1.135 * (-k * d * d).exp();
@@ -84,7 +84,7 @@ pub struct Flight {
     pub(crate) gallery: Gallery,
     zoom: f64,
     pub(crate) overview: bool,
-    star: Object,
+    pub(crate) star: Star,
     pub(crate) bodies: System,
     pub(crate) p: DVec3,
     v: DVec3,
@@ -211,6 +211,7 @@ impl Flight {
             return;
         }
         self.time = 0.;
+        self.star.set(cycle(0.));
         self.bodies = system(0.);
         let (ray, distance, mut approach, mut way) = self.gallery.pose(i);
         if land && self.relief_overview() && self.nearest() == i {
@@ -266,21 +267,26 @@ impl Flight {
             return;
         }
         self.time = 0.;
+        self.star.set(cycle(0.));
         self.bodies = system(0.);
         self.zoom = 0.;
-        let ray = dvec3(0.39, 0.26, 1.).normalize();
-        let rim = dvec3(1., 0.118, 0.054).normalize();
+        let ray = dvec3(0.49, 0.18, 1.).normalize();
+        let rim = dvec3(1., 0.045, -0.104).normalize();
         // Hover starts are in free space. For the rolling starts trace
         // the actual inflated CSG, including the rail's curved crown.
         let (mut q, mut forward, mut up) = match index {
-            1 => (rim * 6.2, -dvec3(0., 0.118, 0.054), rim),
-            2 => (dvec3(0.23, 0.13, 6.63), dvec3(-0.18, -0.12, -1.), DVec3::Y),
+            1 => (rim * 6.2, -dvec3(0., 0.045, -0.104), rim),
+            2 => (
+                dvec3(0.33, 0.25, 7.61),
+                dvec3(-0.17, -0.08, -1.),
+                dvec3(0.37, 1., 0.),
+            ),
             3 => (dvec3(4.97, 0.91924, 0.91924), dvec3(0., -1., 1.), DVec3::X),
             4 => (dvec3(4.35, 1.6, 1.37), dvec3(-0.26, 0.15, -1.), DVec3::X),
             5 => (
-                dvec3(1., 0.39, 0.14).normalize() * 3.84,
+                dvec3(1., 0.41, 0.2).normalize() * 3.84,
                 -DVec3::Y,
-                dvec3(1., 0.39, 0.14).normalize(),
+                dvec3(1., 0.41, 0.2).normalize(),
             ),
             6 => (dvec3(0., 0., 0.21), DVec3::ONE, DVec3::Y),
             7 => (DVec3::Z * 7.42, DVec3::NEG_Z, DVec3::Y),
@@ -292,7 +298,7 @@ impl Flight {
                 let step = self.field(SUN, q) - HULL;
                 if step < SKIN * 1.6 {
                     up = self.outward(SUN, q);
-                    forward = tangent(up, forward) - up * if index == 1 { 0.65 } else { 0.26 };
+                    forward = tangent(up, forward) - up * if index == 3 { 0.26 } else { 0.62 };
                     parked = true;
                     break;
                 }
@@ -300,6 +306,9 @@ impl Flight {
             }
         }
         self.attitude = camera_rotation(forward.as_vec3(), up.as_vec3());
+        if index == 0 {
+            self.attitude *= Quat::from_rotation_z(-0.49);
+        }
         self.start_at(SUN, q, parked);
         self.overview = index == 0;
         if index == 7 {
@@ -319,6 +328,7 @@ impl Flight {
             );
         }
         self.time = 0.;
+        self.star.set(cycle(0.));
         self.bodies = system(0.);
         self.attitude = camera_rotation(Vec3::new(-1., 0.22, -0.28), HOME.as_vec3().normalize());
         self.attitude =
@@ -603,8 +613,14 @@ impl Flight {
         if input.length_squared() > 0. {
             self.take_control();
         }
-        // Hold the composition until thrust or guidance takes over.
+        // The gallery cameras are fixed until takeoff. Only the solar
+        // globe needs to keep the clock running for its changing passages.
         if self.overview {
+            if self.sun_overview() {
+                self.time += seconds.clamp(0., 2.);
+                self.bodies = system(self.time);
+                self.star.set(cycle(self.time));
+            }
             return;
         }
         let command = (self.attitude * input.clamp_length_max(1.)).as_dvec3();
@@ -635,6 +651,7 @@ impl Flight {
         delay: f64,
     ) -> Vec<f64> {
         let mut track = Vec::new();
+        let mut forecast = None;
         let (mut p, mut v, mut b) = (self.p, self.v, self.bodies);
         let mut burn = DVec3::ZERO;
         let dt = duration.clamp(1., 300.) / 1200.;
@@ -657,16 +674,45 @@ impl Flight {
             let q = p + w * dt;
             // Keep the preview from drawing a course through solid ground.
             let i = nearest(p, &b);
-            if p.distance(b[i].p) < RADIUS[i] + 0.5 + w.length() * dt {
+            let near = p.distance(b[i].p) < RADIUS[i] + 0.5 + w.length() * dt;
+            if !near || i != SUN {
+                forecast = None;
+            }
+            if near {
                 let mut d = 0.;
                 let start = p - b[i].p;
                 let travel = q - next[i].p - start;
                 let len = travel.length();
+                if i == SUN {
+                    // On arrival from orbit start at the predicted epoch,
+                    // retaining any occupied gate on the first step.
+                    let sun = forecast.get_or_insert_with(|| {
+                        let mut sun = star();
+                        sun.set(if j == 0 {
+                            self.star.widths()
+                        } else {
+                            cycle(self.time + j as f64 * dt)
+                        });
+                        sun
+                    });
+                    sun.advance(
+                        self.time + (j + 1) as f64 * dt,
+                        dt,
+                        start.as_vec3(),
+                        HULL as f32,
+                        None,
+                    );
+                }
                 for _ in 0..48 {
                     if d >= len {
                         break;
                     }
-                    let gap = self.field(i, start + travel * (d / len)) - HULL;
+                    let pos = start + travel * (d / len);
+                    let gap = if let Some(sun) = &forecast {
+                        sun.de(pos.as_vec3()) as f64
+                    } else {
+                        self.field(i, pos)
+                    } - HULL;
                     if gap < -SKIN {
                         return track;
                     }
@@ -695,10 +741,16 @@ impl Flight {
         for q in [self.attitude, self.hull] {
             s.extend(q.as_dquat().to_array());
         }
+        if i == SUN {
+            s.extend(self.star.widths().map(f64::from));
+        }
         s
     }
     pub fn restore(&mut self, s: &[f64]) -> bool {
-        if s.len() != 19 || s.iter().any(|v| !v.is_finite()) || !(0.0..1e9).contains(&s[0]) {
+        if !matches!(s.len(), 19 | 23)
+            || s.iter().any(|v| !v.is_finite())
+            || !(0.0..1e9).contains(&s[0])
+        {
             return false;
         }
         let (i, t) = (s[1] as usize, s[2] as usize);
@@ -714,8 +766,21 @@ impl Flight {
             || v.length() > 1000.
             || !camera.is_normalized()
             || !hull.is_normalized()
-            || self.gap(p, &b) < -0.0001
         {
+            return false;
+        }
+        let widths = if s.len() == 23 {
+            std::array::from_fn(|j| s[19 + j] as f32)
+        } else {
+            cycle(s[0])
+        };
+        if !Star::valid(widths) {
+            return false;
+        }
+        let old = self.star.widths();
+        self.star.set(widths);
+        if self.gap(p, &b) < -0.0001 {
+            self.star.set(old);
             return false;
         }
         self.bodies = b;
@@ -800,8 +865,7 @@ impl Flight {
     }
     fn field(&self, i: usize, q: DVec3) -> f64 {
         if i == SUN {
-            self.star
-                .de(q.as_vec3().extend(1.), &self.islands[0].params) as f64
+            self.star.de(q.as_vec3()) as f64
         } else if self.gallery != Gallery::Off {
             let island = &self.islands[i];
             island.stone.de(q.as_vec3().extend(1.), &island.params) as f64
@@ -1003,6 +1067,23 @@ impl Flight {
         let i = self.nearest();
         let current = self.bodies[i];
         let next = system(self.time + dt);
+        if i == SUN {
+            let guide = match self.mode {
+                Mode::Align | Mode::Descend if self.target == SUN => Some(self.normal.as_vec3()),
+                Mode::Transfer if self.normal != DVec3::ZERO => Some(self.normal.as_vec3()),
+                _ => None,
+            };
+            self.star
+                .advance(self.time + dt, dt, self.p.as_vec3(), HULL as f32, guide);
+            // A berth can open under a parked marble. Release it once
+            // there is no support and let assist take over the hover.
+            if self.contact && self.field(SUN, self.p) > HULL + SKIN * 3. {
+                self.park = false;
+                self.contact = false;
+            }
+        } else {
+            self.star.set(cycle(self.time + dt));
+        }
         if self.park {
             self.p += next[i].p - current.p;
             self.v = next[i].v;
@@ -1531,12 +1612,92 @@ mod tests {
     }
 
     #[test]
+    fn solar_clock_moves_both_decks_without_moving_camera() {
+        let mut f = Flight::new();
+        f.visit_sun(0);
+        let eye = f.p;
+        let points = [
+            DVec3::X * 5.7,
+            DVec3::Y * 5.7,
+            DVec3::Z * 5.7,
+            dvec3(1., 0.23, 0.23).normalize() * 3.37,
+        ];
+        let mut low = [f64::MAX; 4];
+        let mut high = [f64::MIN; 4];
+        let initial = f.star.widths();
+        for _ in 0..330 {
+            f.advance(0.1, 0., 0., 0., false);
+            for (j, p) in points.iter().enumerate() {
+                let v = f.field(SUN, *p);
+                low[j] = low[j].min(v);
+                high[j] = high[j].max(v);
+            }
+        }
+        assert!(f.p == eye && f.sun_overview());
+        for j in 0..4 {
+            assert!(
+                low[j] < -HULL && high[j] > 0.25,
+                "{j}: {:?} {:?}",
+                low,
+                high
+            );
+            assert!((initial[j] - f.star.widths()[j]).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn solar_gates_wait_for_the_marble_and_pins_keep_the_opening() {
+        for (slot, position, peak, period) in [
+            (0, DVec3::X * 5.7, 2.8 + 22. / 3., 11.),
+            (1, DVec3::Y * 5.7, 2.8 + 11. / 3., 11.),
+            (2, DVec3::Z * 5.7, 2.8, 11.),
+            (3, dvec3(1., 0.23, 0.23).normalize() * 3.37, 1.1, 6.6),
+        ] {
+            let mut f = Flight::new();
+            f.time = peak;
+            f.bodies = system(f.time);
+            f.star.set(cycle(f.time));
+            f.start_at(SUN, position, false);
+            assert!(f.clearance() > 0.25);
+            for _ in 0..(60. * period) as usize {
+                run(&mut f, 1);
+                assert!(f.clearance() >= 0.055, "{slot} {}", f.clearance());
+            }
+            assert!(cycle(f.time)[slot] < 0. && f.star.widths()[slot] > 0.11);
+            let saved = f.snapshot();
+            let held = f.star.widths();
+            let mut other = Flight::new();
+            assert!(other.restore(&saved));
+            assert_eq!(other.star.widths(), held);
+            assert!(!other.restore(&saved[..19]));
+            assert_eq!(other.star.widths(), held);
+            let mut bad = saved.clone();
+            bad[19 + slot] = 100.;
+            assert!(!other.restore(&bad));
+            f.start_at(SUN, position.normalize() * 6.45, false);
+            run(&mut f, 65);
+            assert!(f.star.widths()[slot] < 0.);
+        }
+    }
+
+    #[test]
+    fn opening_releases_a_parked_marble() {
+        let mut f = Flight::new();
+        let r = f.landing_radius(SUN, DVec3::Y).unwrap();
+        f.start_at(SUN, DVec3::Y * r, true);
+        assert!(f.parked());
+        run(&mut f, 780);
+        assert!(!f.parked() && !f.contact && f.clearance() > 0.2);
+    }
+
+    #[test]
     fn solar_wells_have_floors() {
-        let f = Flight::new();
+        let mut f = Flight::new();
+        f.star.set(crate::stellar::MAX);
         // Direct polar drops now catch the landing bowl. The pilot has
         // to travel sideways in the gap between shells to reach the core.
         for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
-            assert!(f.field(SUN, axis * 5.7) > 0.4);
+            assert!(f.field(SUN, axis * 5.7) > 0.34);
             assert!(f.field(SUN, axis * 4.33) < -HULL);
         }
         // Equal-area sampling at the mid-depth of both decks. No
@@ -1558,7 +1719,7 @@ mod tests {
             "{openings} open directions of {N}, {:.2}% of the shell",
             100. * fraction
         );
-        assert!((0.02..0.08).contains(&fraction));
+        assert!((0.01..0.025).contains(&fraction));
     }
     #[test]
     fn lift_roll_and_park() {

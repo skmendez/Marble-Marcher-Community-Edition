@@ -116,7 +116,8 @@ fn atmosphere(d:vec3f,t:f32,incoming:vec3f)->vec3f{
 fn convection(q:vec3f, pixel:f32)->f32{
     let phase=f.touch.w*.18;
     let curl=vec3f(dust(q*1.7),dust(q.yzx*1.9+7.),dust(q.zxy*1.6-8.));
-    let p=q*5.+curl*2.7+.23*sin(phase+q.zxy*2.);
+    let p=q*5.+curl*2.7+.45*sin(phase+q.zxy*2.)
+        +.18*cos(q.yzx*4.-phase*2.3);
     let bend=dot(sin(p),cos(p.yzx));
     var heat=.5+.24*bend+.36*dust(p*1.6);
     let wave=p*2.5+bend*1.3;
@@ -141,6 +142,27 @@ fn photosphere(q:vec3f, d:vec3f, pixel:f32)->vec3f{
         +vec3f(2.2,2.,1.4)*(hot*hot+rim*.85);
 }
 
+// The same pair of circular arcs used in the solid. Light pools around
+// the moving edge, fading to an ember before the next eruption.
+fn flare(q:vec3f,cell:f32,r:f32,c:vec3f)->vec3f{
+    let v=abs(q);
+    let pole=max(v.x,max(v.y,v.z));
+    var p=q.xy;
+    var width=f.openings.z;
+    if pole==v.x {p=q.yz;width=f.openings.x;}
+    else if pole==v.y {p=q.zx;width=f.openings.y;}
+    let edge=max(length(p-vec2f(0.,1.))-1.,6.-length(p-vec2f(0.,6.)))-width+.045;
+    let activity=smoothstep(-.09,.31,width);
+    let heat=cell-.5;
+    let wave=edge+.124*heat;
+    let tongue=1.-smoothstep(.0,.086,abs(wave-.108));
+    let bank=(1.-smoothstep(.06,.46,wave))*smoothstep(5.36,5.9,r);
+    let fire=c*vec3f(1.,.18,.34)+vec3f(.85,.082,.021);
+    let braid=pow(.5+.5*cos(wave*46.+heat*9.),4.);
+    let spark=vec3f(3.2,1.64,.52)*(tongue+.24*braid);
+    return mix(c,fire+spark,bank*(.2+.8*activity));
+}
+
 // The bowl points to four diagonal exits. The same rose light outlines
 // the gates in the floor below. These markings live in world space.
 fn waymarks(q:vec3f,r:f32,c:vec3f)->vec3f{
@@ -161,11 +183,15 @@ fn waymarks(q:vec3f,r:f32,c:vec3f)->vec3f{
         return mix(c,enamel+vec3f(3.6,1.58,.81)*(spoke+.4*band+.65*point*smoothstep(.15,.37,rho)),mask);
     }
     if r<3.7 {
-        let along=(pole+.23*(v.x+v.y+v.z-pole))*inverseSqrt(1.+2.*.23*.23);
-        let g=sqrt(max(0.,dot(q,q)-along*along));
-        let gate=(1.-smoothstep(.43,.58,g))*(1.-smoothstep(3.67,3.7,r))*smoothstep(3.12,3.15,r);
-        let edge=1.-smoothstep(.012,.036,abs(g-.394));
-        return mix(c,c*vec3f(1.,.26,.9)+vec3f(.72,.049,.19)+vec3f(2.6,.9,.74)*edge,gate);
+        let across=(v.x+v.y+v.z-pole)*.70710678;
+        let y=abs(across-.325269*pole)*.950955;
+        let along2=max(0.,dot(q,q)-pole*pole-across*across);
+        let edge=sqrt((y+.43)*(y+.43)+along2)-.43-f.openings.w+.055;
+        let pulse=smoothstep(-.09,.24,f.openings.w);
+        let mask=(1.-smoothstep(.04,.18,edge))*smoothstep(3.12,3.15,r)*(1.-smoothstep(3.64,3.7,r));
+        let halo=1.-smoothstep(.005,.042,abs(edge-.046));
+        let rose=c*vec3f(1.,.22,.84)+vec3f(.66,.03,.095)+vec3f(2.6,.9,.74)*halo;
+        return mix(c,rose,mask*(.15+.85*pulse));
     }
     return c;
 }
@@ -198,7 +224,8 @@ fn solar_wall(q:vec3f,d:vec3f,t:f32)->vec3f{
     c+=vec3f(.17,.015,.006)+rail*vec3f(.22,.045,.02);
     c+=gold*(.45*vein+rim*rim*1.1+hot*hot*.27);
     c+=vec3f(.22,.034,.007)*(1.-exp(-.38*t));
-    c=waymarks(q,r,c);
+    if r>5.36 {c=flare(q,cell,r,c);}
+    else {c=waymarks(q,r,c);}
     if f.pearl.w>0. {
         let marble=length(q+f.star.xyz-f.pearl.xyz)/f.pearl.w;
         c*=.14+.86*smoothstep(1.,2.55,marble);
@@ -219,6 +246,10 @@ fn stellar_ray(d:vec3f,limit:f32)->SolarRay{
     var t=range.x;
     var hit=false;
     if distance<20. {
+        params[0].x=f.openings.x;
+        params[1].x=f.openings.y;
+        params[2].x=f.openings.z;
+        params[3].x=f.openings.w;
         // A ray can skim a rail, then still need to reach a distant floor.
         for(var j=0;j<224;j++){
             let s=de_star(vec4f(o+d*t,1.));

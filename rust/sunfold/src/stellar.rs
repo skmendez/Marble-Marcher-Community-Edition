@@ -1,8 +1,11 @@
-//! The continuous skin uses the original 3D position. Hardware and
-//! openings share the chamber x >= y >= z >= 0 across all 48 copies.
+//! Untiled continuous crust, three pairs of crescent vents and a
+//! second, faster cycle of petal gates inside the Sun.
 use glam::{vec3, Vec3};
 use marble_csg::{
-    charts::Chart, scenes::rotation_mat2, Axis, Fold, Mat2Value, Object, ScalarValue::Const,
+    charts::Chart,
+    scenes::rotation_mat2,
+    Axis, Fold, Mat2Value, Object, Params, ScalarParam,
+    ScalarValue::{Const, Param},
     Vec3Value,
 };
 
@@ -86,26 +89,120 @@ fn crust() -> Object {
     )
 }
 
-pub fn star() -> Object {
-    let edge = vec3(1., 1., 0.).normalize();
+// Two disks internally tangent at the origin. Offsetting their
+// difference separates the two arcs, then brings the tips together.
+fn crescent(width: ScalarParam, axis: Axis, angle: f32) -> Object {
+    let circle = |r| at(Vec3::Z * r, Object::Cylinder { radius: Const(r) });
+    transform(
+        Fold::Rotate {
+            axis,
+            mat: Mat2Value::Const(rotation_mat2(angle)),
+        },
+        Object::Offset {
+            base: Box::new(cut(circle(1.0), circle(6.0))),
+            offset: Param(width),
+        },
+    )
+}
+
+// The uniform, collision solver and saved poses share these four scalars.
+pub(crate) struct Star {
+    pub shape: Object,
+    handles: [ScalarParam; 4],
+    params: Params,
+}
+pub const MAX: [f32; 4] = [0.39, 0.39, 0.39, 0.39];
+const MIN: f32 = -0.09;
+
+pub fn cycle(time: f64) -> [f32; 4] {
+    let pulse = |peak: f64, period: f64, max: f32| {
+        let wave = (std::f64::consts::TAU * ((time - peak) / period)).cos() as f32;
+        let t = ((wave + 0.78) / 1.52).clamp(0., 1.);
+        (MIN + (max - MIN) * t * t * (3. - 2. * t)).min(max)
+    };
+    [
+        pulse(2.8 - 11. / 3., 11., MAX[0]),
+        pulse(2.8 + 11. / 3., 11., MAX[1]),
+        pulse(2.8, 11., MAX[2]),
+        pulse(1.1, 6.6, MAX[3]),
+    ]
+}
+impl Star {
+    pub fn widths(&self) -> [f32; 4] {
+        self.handles.map(|h| self.params.scalar(h))
+    }
+    pub fn set(&mut self, values: [f32; 4]) {
+        for (h, v) in self.handles.into_iter().zip(values) {
+            self.params.set_scalar(h, v);
+        }
+    }
+    pub fn de(&self, p: Vec3) -> f32 {
+        self.shape.de(p.extend(1.), &self.params)
+    }
+    pub fn valid(values: [f32; 4]) -> bool {
+        values
+            .into_iter()
+            .zip(MAX)
+            .all(|(v, max)| (MIN..=max).contains(&v))
+    }
+
+    // Only narrowing a vent can add rock. Test that part of the step
+    // against the old hull position before sweeping the ship. Hold the
+    // occupied gate if it would pinch, then catch up at a bounded speed.
+    pub fn advance(&mut self, time: f64, dt: f64, p: Vec3, hull: f32, guide: Option<Vec3>) {
+        let mut target = cycle(time);
+        let r = p.length();
+        if let Some(axis) = guide {
+            for j in 0..3 {
+                if axis[j].abs() > 0.5 && r > 4.23 {
+                    target[j] = MAX[j];
+                }
+            }
+            if r < 5.12 {
+                target[3] = MAX[3];
+            }
+        }
+        let old = self.widths();
+        let limit = (dt * 0.56) as f32;
+        let next = std::array::from_fn(|j| target[j].clamp(old[j] - limit, old[j] + limit));
+        self.set(next);
+        if (3.0..6.1).contains(&r) {
+            let slot = if r < 4.0 {
+                3
+            } else {
+                (0..3)
+                    .max_by(|&a, &b| p[a].abs().total_cmp(&p[b].abs()))
+                    .unwrap()
+            };
+            if next[slot] < old[slot] {
+                let clearance = self.de(p);
+                if clearance < hull + 0.055 {
+                    // Ignore nearby static ground. Only wait if undoing
+                    // this one closure would give the pilot more room.
+                    self.params.set_scalar(self.handles[slot], old[slot]);
+                    if self.de(p) <= clearance {
+                        self.params.set_scalar(self.handles[slot], next[slot]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn star() -> Star {
+    use std::f32::consts::FRAC_PI_2;
+    let mut params = Params::new();
+    let handles = cycle(0.).map(|w| params.alloc_scalar(w));
     let corner = Vec3::ONE.normalize();
-    // The top deck has six flared polar mouths, twelve round windows,
-    // eight corner wells and progressively smaller satellite perforations.
     let wells = union([
-        bore(Vec3::X, 0.51),
-        at(Vec3::X * 6.14, ball(0.66)),
-        bore(edge, 0.355),
-        bore(corner, 0.42),
-        bore(vec3(1., 0.45, 0.), 0.205),
-        bore(vec3(1., 0.36, 0.36), 0.18),
-        bore(vec3(1., 1., 0.43), 0.15),
-        bore(vec3(1., 0.55, 0.25), 0.12),
+        crescent(handles[0], Axis::Z, FRAC_PI_2),
+        crescent(handles[1], Axis::Y, FRAC_PI_2),
+        crescent(handles[2], Axis::X, -FRAC_PI_2),
     ]);
     // This guard only improves the distance far outside the Sun. Keep
     // it strictly inactive at the visible surface, even on the peaks.
     let deck = Object::Intersect(Box::new(shell(5.43, 5.95)), Box::new(crust()));
-    let surface = round(cut(deck, repeat(wells)), 0.045);
-    let lip = along(Vec3::X, at(Vec3::Y * 5.40, hoop(0.59, 0.092)));
+    let surface = round(cut(deck, wells), 0.045);
     // A solid landing bowl catches a straight drop. Aim between the
     // arches to fly around its rolled edge to the next set of wells.
     let bowl = Object::Intersect(Box::new(shell(4.27, 4.39)), Box::new(bore(Vec3::X, 0.59)));
@@ -128,17 +225,24 @@ pub fn star() -> Object {
             hoop(1.05, 0.142),
         ),
     );
-    // Stagger the doors. Neither of these two directions is visible
-    // along a radius through any of the seven families of surface wells.
+    // Two tangent cylinders make a pointed petal between adjacent
+    // arches. Its long axis runs across the direction of descent.
     let gate = vec3(1., 0.23, 0.23);
+    let shift = vec3(-0.46, 1., 1.).normalize() * 0.43;
+    let petal = Object::Intersect(
+        Box::new(at(shift, bore(gate, 0.43))),
+        Box::new(at(-shift, bore(gate, 0.43))),
+    );
     let inside = round(
         cut(
             shell(3.21, 3.54),
-            union([bore(gate, 0.375), bore(vec3(1., 0.72, 0.24), 0.255)]),
+            Object::Offset {
+                base: Box::new(petal),
+                offset: Param(handles[3]),
+            },
         ),
         0.055,
     );
-    let collar = along(gate, at(Vec3::Y * 3.59, hoop(0.394, 0.059)));
     // The innermost windows stay open to the central crossing.
     let heart = along(
         corner,
@@ -148,10 +252,15 @@ pub fn star() -> Object {
             at(Vec3::Y * 2.35, hoop(0.88, 0.09)),
         ]),
     );
-    union([
+    let shape = union([
         surface,
-        repeat(union([lip, bowl, rim, rails, arch, inside, collar, heart])),
-    ])
+        repeat(union([bowl, rim, rails, arch, inside, heart])),
+    ]);
+    Star {
+        shape,
+        params,
+        handles,
+    }
 }
 
 #[cfg(test)]
@@ -164,7 +273,7 @@ mod tests {
         let params = Params::new();
         let body = star();
         let skin = crust();
-        let d = |q: Vec3| body.de(q.extend(1.), &params);
+        let d = |q: Vec3| body.de(q);
         let mut worst = 0_f32;
         let mut count = 0;
         for i in 1..1000 {

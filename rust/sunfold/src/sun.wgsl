@@ -13,6 +13,7 @@ struct Field {
     light:vec4f,     // survey sun angle or flight eclipse mask, wave, phase, voices
     touch:vec4f,     // survey pick and resonance, or flight contact normal and time
     worlds:array<Body,N>,
+    openings:vec4f,  // X, Y, Z crescents and inner petals
     star:vec4f,      // camera relative position and radius, zero in survey
     rotation:vec4f,  // inverse hull orientation
     engine:vec4f,    // thruster vector and ground clearance in hull radii

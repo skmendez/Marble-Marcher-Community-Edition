@@ -360,17 +360,27 @@ mod tests {
     }
 
     #[test]
-    fn solar_field_respects_symmetry_radius_and_step_bound() {
-        let star = crate::stellar::star();
-        let params = Params::new();
-        let d = |p: Vec3| star.de(p.extend(1.), &params);
-        for (i, pair) in samples().windows(2).enumerate() {
-            let p = pair[0] * 1.65;
-            let q = p + pair[1] * [0.0003, 0.01, 0.1, 1.][i % 4];
-            let a = d(p);
-            assert!(a >= p.length() - 6.00001);
-            assert!((a - d(vec3(-p.z, p.x, -p.y))).abs() < 0.00001);
-            assert!((a - d(q)).abs() <= p.distance(q) + 0.00001, "{p} {q}");
+    fn solar_field_respects_radius_and_step_bound() {
+        let mut star = crate::stellar::star();
+        let points = samples();
+        for widths in [
+            crate::stellar::MAX,
+            crate::stellar::cycle(0.),
+            crate::stellar::cycle(1.7),
+            crate::stellar::cycle(5.3),
+        ] {
+            star.set(widths);
+            let d = |p: Vec3| star.de(p);
+            for (i, pair) in points.windows(2).enumerate() {
+                let p = pair[0] * 1.65;
+                let q = p + pair[1] * [0.0003, 0.01, 0.1, 1.][i % 4];
+                let a = d(p);
+                assert!(a >= p.length() - 6.00001);
+                if widths == crate::stellar::MAX {
+                    assert!((a - d(vec3(p.z, p.x, p.y))).abs() < 0.00001);
+                }
+                assert!((a - d(q)).abs() <= p.distance(q) + 0.00001, "{p} {q}");
+            }
         }
     }
 
@@ -481,7 +491,7 @@ mod tests {
             println!("{name}: {:.2} ns", times[4]);
         };
         let star = crate::stellar::star();
-        probe("Sun", &|p| star.de(p.extend(1.), &params));
+        probe("Sun", &|p| star.de(p));
         for (i, name) in NAMES.iter().enumerate() {
             let moon = body(i);
             probe(name, &|p| moon.de(p.extend(1.), &params));

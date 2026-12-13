@@ -44,7 +44,7 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     } else {
         generate_named_scene_functions(&island.cuts, "cuts")
     };
-    let star = generate_named_scene_functions(&crate::system::star(), "star");
+    let star = generate_named_scene_functions(&crate::system::star().shape, "star");
     let solar = include_str!("solar.wgsl");
     let material = include_str!("sun.wgsl");
     format!(

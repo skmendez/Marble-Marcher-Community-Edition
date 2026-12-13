@@ -48,6 +48,7 @@ async function main(){
         const result=await page.evaluate(async([i,land,view,bench,sun])=>{
           if(sun){
             ship.visit_sun(i)
+            if(i===2)ship.advance(2,0,0,0,false)
             if(i===7)for(let frame=0;frame<252;frame++)ship.advance(.05,0,0,0,false)
           }else ship.visit(i,false)
           if(land)ship.visit(i,true)

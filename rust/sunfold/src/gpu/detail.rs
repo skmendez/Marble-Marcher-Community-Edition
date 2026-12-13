@@ -326,6 +326,14 @@ impl Detail {
         }
         p[0] = self.grid.next();
         p[1] = [w as f32, h as f32, if valid { 1. } else { 0. }, 0.];
+        // The edges of moving vents have no rigid-body reprojection.
+        // Clip stale colour even when the solar camera is stationary.
+        if frame[VECTORS - 3][3] > 0.
+            && xyz(&frame[VECTORS - 3]).length_squared() < 400.
+            && frame[VECTORS - 4] != old[VECTORS - 4]
+        {
+            p[1][3] = 1.;
+        }
         p[2..5].copy_from_slice(&old[1..4]);
         p[4][3] = old[0][3];
         let q = |a: &Frame| Quat::from_array(a[VECTORS - 2]);

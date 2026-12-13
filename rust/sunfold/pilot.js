@@ -57,10 +57,10 @@ function startFlight(detail,native) {
   const fingers = new Map()
   const archive = voyage ? 'sunfold.voyage-pins1.'+systemIndex : relief ? 'sunfold.relief-pins1' : planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
   let pins = []
-  try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&p.state.length===19) } catch {}
+  try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&[19,23].includes(p.state.length)) } catch {}
   let modal = null, first = false, tracking = false, hold, previous, stamp = 0
   let rate = 1, lastInput = 0, timer, queued = false, lastMode = '', lastSound = 0
-  let active = true
+  let active = true, restDelay=0
   const chart = flightChart(ship, dismiss, n=>{tracking=n}, logbook)
   const bodyName = i=>ship.name(i)
   const tour = $('tour')
@@ -520,6 +520,10 @@ function startFlight(detail,native) {
     if(modal||document.hidden)return
     const started=perf?.time()
     const elapsed=stamp?(now-stamp):0
+    // Keep an intentional pause between idle solar draws out of the
+    // resolution controller. Physics still receives the full interval.
+    const intervalMs=Math.max(0,elapsed-restDelay)
+    restDelay=0
     const dt=Math.max(0,Math.min(elapsed/1000,ship.parked()?2:.4))
     stamp=now
     gestures()
@@ -543,7 +547,8 @@ function startFlight(detail,native) {
       lastSound=now
     }
     const resting=ship.parked() || (ship.assisted() && !ship.stabilizing() && ship.speed(ship.nearest())<.003)
-    const refine=resting && !rolling && !down.size && !fingers.size && now-lastInput>=220
+    const liveSun=ship.sun_overview()||ship.distance(4)<8
+    const refine=!liveSun && resting && !rolling && !down.size && !fingers.size && now-lastInput>=220
     telemetry()
     const draw=perf?.time()
     let submitted=false,phases=1
@@ -552,8 +557,8 @@ function startFlight(detail,native) {
         const adaptive=target===canvas && !refine
         const interval=refine?(meter?1:0):(adaptive||meter?6:0)
         const passMs=interval?gpu.motion_ms():0
-        if(detail && !refine)phases=samples(elapsed,settled,settled?0:passMs)
-        else if(adaptive&&!native)budget=flightBudget(motionPixels,settled?0:passMs,ship,canvas,elapsed,settled)
+        if(detail && !refine)phases=samples(intervalMs,settled,settled?0:passMs)
+        else if(adaptive&&!native)budget=flightBudget(motionPixels,settled?0:passMs,ship,canvas,intervalMs,settled)
         const [aspect,height]=detail||native?displayView(canvas,target,gpu,phases):viewport(refine)
         submitted=gpu.fly(ship,aspect,height,first,interval)
         if(meter&&submitted)meter(refine,!elapsed,passMs,phases)
@@ -565,6 +570,10 @@ function startFlight(detail,native) {
     // A parked ship moves with its world. Refresh slow planetary light
     // without continuously submitting expensive full-resolution frames.
     if(refine && settled && !active) timer=setTimeout(wakeShip,target===canvas?idleDelay:1400)
+    else if(liveSun && resting && !fingers.size && !down.size && !rolling && !active){
+      restDelay=Math.max(0,33-(performance.now()-now))
+      timer=setTimeout(wakeShip,restDelay)
+    }
     else wakeShip()
   }
   $('loading').hidden=true
