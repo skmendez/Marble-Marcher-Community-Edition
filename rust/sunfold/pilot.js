@@ -47,13 +47,14 @@ function flightMeter(){
 function startFlight(detail,native) {
   const samples=sampleBudget()
   const ship = new Flight()
-  if(planetoids)ship.use_planetoids()
+  if(relief)ship.use_relief()
+  else if(planetoids)ship.use_planetoids()
   ship.restore_voices(memory.voices)
   const speed = $('velocity')
   const control = $('drive')
   const meter = flightMeter()
   const fingers = new Map()
-  const archive = planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
+  const archive = relief ? 'sunfold.relief-pins1' : planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
   let pins = []
   try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&p.state.length===19) } catch {}
   let modal = null, first = false, tracking = false, hold, previous, stamp = 0
@@ -71,6 +72,7 @@ function startFlight(detail,native) {
     setTools(false)
     chapter=(index+4)%4
     ship.visit(chapter,land)
+    if(relief)$('zoom').value=0
     showChapter(chapter,ship.parked())
     gpu.forget_view()
     stamp=0
@@ -82,6 +84,26 @@ function startFlight(detail,native) {
     $('moon').textContent=bodyName(chapter)
     $('arrive').textContent=land?'Wide view':'Land'
     $('roll').hidden=!land
+  }
+  function zoomBy(amount){
+    const slider=$('zoom')
+    slider.value=Number(slider.value)+amount
+    ship.zoom_relief(Number(slider.value)/1000)
+    gpu.forget_view()
+    disturb()
+  }
+  let levels=9
+  if(relief){
+    $('otherWorlds').href='?planetoids'
+    $('otherWorlds').textContent='First gallery ↗'
+    $('zoom').oninput=()=>zoomBy(0)
+    $('depth').onclick=()=>{
+      levels=({1:2,2:3,3:5,5:9,9:1})[levels]
+      ship.relief_levels(levels)
+      $('depth').textContent=levels===1?'1 fold':levels+' folds'
+      gpu.forget_view()
+      disturb()
+    }
   }
   if(planetoids){
     $('prevMoon').onclick=()=>visit(chapter-1)
@@ -98,7 +120,8 @@ function startFlight(detail,native) {
     roll.onkeydown=e=>{if(e.key==='Enter'){rolling=true;disturb()}}
     roll.onkeyup=()=>{rolling=false}
     roll.onblur=()=>{rolling=false}
-    visit(1)
+    const slot=Number(search.get('relief'))-1
+    visit(relief?(Number.isInteger(slot)&&slot>=0&&slot<4?slot:2):1)
   }
   // 100 metres per simulation unit. Show altitude only close to the ground.
   function telemetry() {
@@ -135,6 +158,7 @@ function startFlight(detail,native) {
       if(i<4 && chapter!==i)showChapter(i,ship.parked())
       if(ship.parked() && i<4 && !onGround)showChapter(i,true)
       tour.hidden=first||!cue.hidden||!$('warp').hidden
+      if(relief)$('relief').hidden=tour.hidden||!ship.relief_overview()||!$('instruments').hidden
     }
   }
   function disturb(){
@@ -149,6 +173,7 @@ function startFlight(detail,native) {
   }
   function setTools(open){
     $('instruments').hidden=!open
+    if(relief)$('relief').hidden=open||tour.hidden||!ship.relief_overview()
     $('roseKey').setAttribute('aria-expanded',String(open))
     $('roseKey').querySelector('use').setAttribute('href',open?'#close':'#rose')
   }
@@ -191,7 +216,7 @@ function startFlight(detail,native) {
         if(ship.restore(state)){tracking=false;dismiss()}
       }
       const link=iconButton('Copy link','share',async ()=>{
-        const url=location.origin+location.pathname+(planetoids?'?planetoids':'')+'#flight='+state.join(',')
+        const url=location.origin+location.pathname+(relief?'?relief':planetoids?'?planetoids':'')+'#flight='+state.join(',')
         try {await navigator.clipboard.writeText(url); acknowledge(link)}
         catch { prompt('Link',url) }
       })
@@ -281,7 +306,7 @@ function startFlight(detail,native) {
   $('bookmark').onclick=pinShip
   $('survey').onclick=()=>location.assign('?atlas')
   function home(){
-    if(planetoids)return visit(1)
+    if(planetoids)return visit(relief?2:1)
     ship.home()
     tracking=false
     gpu.forget_view()
@@ -313,6 +338,10 @@ function startFlight(detail,native) {
     if(Math.min(a[2],b[2])<16)return
     const angle=Math.atan2(Math.sin(b[3]-a[3]),Math.cos(b[3]-a[3]))
     if(Math.abs(angle)>2.3)return
+    if(relief&&ship.relief_overview()){
+      zoomBy(370*Math.log(b[2]/a[2]))
+      return
+    }
     const span=b[2]-a[2]
     let x=b[0]-a[0],y=a[1]-b[1]
     // Aim a burn with one finger. Parallel fingers translate in the
@@ -334,7 +363,7 @@ function startFlight(detail,native) {
     previous=snapshot()
     clearTimeout(hold)
     if(fingers.size>1)for(const p of fingers.values())p.solo=false
-    else if(!first && Math.hypot(e.clientX-innerWidth*.5,e.clientY-innerHeight*.62)<Math.max(52,innerHeight*.11)){
+    else if(!ship.relief_overview() && !first && Math.hypot(e.clientX-innerWidth*.5,e.clientY-innerHeight*.62)<Math.max(52,innerHeight*.11)){
       hold=setTimeout(brake,320)
     }
     disturb()
@@ -364,6 +393,7 @@ function startFlight(detail,native) {
     if(modal)return
     e.preventDefault()
     rate=1
+    if(relief&&ship.relief_overview())return zoomBy(-e.deltaY*.55)
     ship.gesture(0,0,clamp(-e.deltaY*.001,-.28,.28))
     disturb()
   }
@@ -376,6 +406,7 @@ function startFlight(detail,native) {
       return
     }
     if(modal)return
+    if(e.target===$('zoom')&&e.code.startsWith('Arrow'))return
     if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()
     if(e.repeat)return
     const one={Space:toggleDrive,KeyB:brake,KeyP:pinShip,KeyM:()=>openPanel('planner'),

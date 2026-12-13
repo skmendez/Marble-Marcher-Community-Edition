@@ -3,7 +3,8 @@
 const {chromium}=require('playwright-core')
 const fs=require('node:fs'),path=require('node:path')
 const site=path.resolve(process.argv[2]),dir=path.resolve(process.argv[3])
-const width=Number(process.argv[4]||960), height=Math.round(width*9/16)
+const relief=process.argv.includes('--relief')
+const width=Number(process.argv[4]||960), height=relief?width:Math.round(width*9/16)
 async function main(){
   fs.mkdirSync(dir,{recursive:true})
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM,
@@ -19,21 +20,32 @@ async function main(){
       return fs.existsSync(file)?route.fulfill({path:file}):route.abort()
     })
     await page.goto('https://latch.tail68850f.ts.net:8446/')
-    await page.evaluate(async()=>{
+    await page.evaluate(async relief=>{
       const m=await import('./sunfold.js')
       await m.default()
       const explorer=new m.Explorer()
-      explorer.use_planetoids()
+      if(relief)explorer.use_relief()
+      else explorer.use_planetoids()
       window.ship=new m.Flight()
-      ship.use_planetoids()
+      if(relief)ship.use_relief()
+      else ship.use_planetoids()
       window.out=document.querySelector('canvas').getContext('2d')
       window.gpu=await m.create_renderer(document.createElement('canvas'),explorer,out,false,true)
       gpu.resize(innerWidth,innerHeight)
-    })
-    for(const land of [false,true])for(let i=0;i<4;i++){
-      const tag=(land?'ground':'orbit')+i
-      const result=await page.evaluate(async([i,land,bench])=>{
-        ship.visit(i,land)
+    },relief)
+    const views=relief?[0,.23,.53,1,'ground','depth1','depth2','depth3']:[0,'ground']
+    for(const view of views)for(let i=0;i<4;i++){
+      const land=view==='ground'
+      const depth=typeof view==='string'&&!land
+      if(depth&&i!==2)continue
+      const tag=depth?view:(land?'ground':view?'z'+view+'-':'orbit')+i
+      const result=await page.evaluate(async([i,land,view,bench])=>{
+        ship.visit(i,false)
+        if(land)ship.visit(i,true)
+        else if(typeof view==='string'){
+          ship.relief_levels(Number(view.slice(5)))
+          ship.zoom_relief(.23)
+        }else if(view)ship.zoom_relief(view)
         const state=[ship.name(i),ship.mode(),ship.clearance(),ship.distance(i)]
         gpu.fly(ship,innerWidth/innerHeight,innerHeight,!land,0)
         while(gpu.busy())await new Promise(r=>setTimeout(r,5))
@@ -49,7 +61,7 @@ async function main(){
           probe.free()
         }
         return {state,ms,png:out.canvas.toDataURL().split(',')[1]}
-      },[i,land,process.argv.includes('--bench')])
+      },[i,land,view,process.argv.includes('--bench')&&(land||!view||view===1)])
       console.log(tag,result.state,result.ms.map(x=>+x.toFixed(2)))
       fs.writeFileSync(path.join(dir,tag+'.png'),Buffer.from(result.png,'base64'))
     }

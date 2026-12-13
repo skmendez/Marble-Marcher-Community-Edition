@@ -10,6 +10,11 @@ use crate::{Axis, IntValue, Mat2Value, Params, ScalarValue, Vec3Value};
 /// enum instead of a virtual class hierarchy (see DESIGN.md §10.4).
 #[derive(Clone, Debug)]
 pub enum Fold {
+    /// Fold a spherical chart into a radius for a relief::RADIUS sphere.
+    Relief {
+        profile: crate::relief::Relief,
+        levels: IntValue,
+    },
     /// Collapse the longitude around Y and lay the meridian into XZ.
     /// Iteration wraps successively smaller rings around the previous tube.
     Meridian { major: ScalarValue },
@@ -179,6 +184,9 @@ impl Fold {
     /// invert it. Mirrors the C++ `FoldableBase::Fold(Vector4f&)` overload.
     pub fn fold(&self, p: &mut Vec4, params: &Params) {
         match self {
+            Fold::Relief { profile, levels } => {
+                *p = Vec4::new(0., 0., profile.radius(p.truncate(), levels.get(params)), p.w);
+            }
             Fold::Meridian { major } => {
                 let rho = Vec2::new(p.x, p.z).length();
                 *p = Vec4::new(rho - major.get(params), 0., p.y, p.w);
@@ -278,7 +286,8 @@ impl Fold {
     /// `Repeat` recurse.
     pub fn fold_with_history(&self, p: &mut Vec4, hist: &mut Vec<Vec4>, params: &Params) {
         match self {
-            Fold::Meridian { .. }
+            Fold::Relief { .. }
+            | Fold::Meridian { .. }
             | Fold::KelvinCap { .. }
             | Fold::RadialPleat { .. }
             | Fold::GyroidPhase
@@ -315,6 +324,22 @@ impl Fold {
     /// pops a fixed number of entries — see DESIGN.md §4).
     pub fn unfold(&self, hist: &mut Vec<Vec4>, n: &mut Vec3, params: &Params) {
         match self {
+            Fold::Relief { profile, levels } => {
+                // Approximate level-set projection for the workshop only.
+                // Sunfold uses de() directly, including for swept contact.
+                let target = n.z;
+                *n = hist.pop().expect("fold history underflow").truncate();
+                let f = |q| profile.radius(q, levels.get(params));
+                for _ in 0..8 {
+                    let diff = f(*n) - target;
+                    if diff.abs() < 1e-5 {
+                        break;
+                    }
+                    let d = |a: Vec3| (f(*n + a * 0.0001) - f(*n - a * 0.0001)) * 5000.;
+                    let g = Vec3::new(d(Vec3::X), d(Vec3::Y), d(Vec3::Z));
+                    *n -= (g * (diff / g.length_squared().max(1e-6))).clamp_length_max(0.3);
+                }
+            }
             Fold::Meridian { major } => {
                 let p = hist.pop().expect("fold history underflow");
                 let dir = Vec2::new(p.x, p.z).try_normalize().unwrap_or(Vec2::X);
@@ -487,6 +512,7 @@ impl Fold {
             Fold::Meridian { major: a } | Fold::RadialPleat { span: a } => {
                 Some((Vec3::ZERO, c.length() + r + a.get(params).abs()))
             }
+            Fold::Relief { .. } => Some((Vec3::ZERO, c.length() + r + 0.53)),
             Fold::KelvinCap { .. } | Fold::GyroidPhase => None,
             // Abs/Menger are compositions of reflections/permutations through
             // origin-containing planes, so `length(x)` is exactly preserved
@@ -589,6 +615,10 @@ impl Fold {
                 radius.encode(out);
             }
             Fold::GyroidPhase => out.push(19),
+            Fold::Relief { profile, levels } => {
+                out.extend([20, *profile as u8]);
+                levels.encode(out);
+            }
             Fold::Abs => out.push(0),
             Fold::Menger => out.push(1),
             Fold::SmoothAbs { local, world } | Fold::SmoothMenger { local, world } => {
@@ -673,6 +703,7 @@ impl Fold {
             | Fold::RadialPleat { span: a }
             | Fold::KelvinCap { radius: a } => a.handle_valid_for(slot_count),
             Fold::GyroidPhase => true,
+            Fold::Relief { levels, .. } => levels.handle_valid_for(slot_count),
             Fold::Abs | Fold::Menger => true,
             Fold::SmoothAbs { local, world } | Fold::SmoothMenger { local, world } => {
                 local.handle_valid_for(slot_count) && world.handle_valid_for(slot_count)
@@ -804,6 +835,13 @@ impl Fold {
                 (fold, pos)
             }
             19 => (Fold::GyroidPhase, pos),
+            20 => {
+                use crate::relief::Relief;
+                let profile = *[Relief::Blister, Relief::Stair, Relief::Stamp, Relief::Curl]
+                    .get(*bytes.get(pos)? as usize)?;
+                let (levels, pos) = IntValue::decode_at(bytes, pos + 1)?;
+                (Fold::Relief { profile, levels }, pos)
+            }
             _ => return None,
         };
         Some(fold)

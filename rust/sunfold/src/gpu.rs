@@ -373,7 +373,7 @@ impl Renderer {
             for (dst, slot) in frame[k + 1..k + BODY].iter_mut().zip(island.params.slots()) {
                 *dst = slot.to_array();
             }
-            if ship.gallery {
+            if ship.gallery != crate::planetoids::Gallery::Off {
                 frame[k + 1 + crate::planetoids::TREE_SLOT][0] = i as f32;
             }
         }

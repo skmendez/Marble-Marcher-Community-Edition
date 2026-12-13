@@ -1,4 +1,4 @@
-//! Four alternative flight bodies. Distances, shadows and rolling
+//! Two galleries of flight bodies. Distances, shadows and rolling
 //! all come from these trees. No texture or mesh proxies.
 use glam::{dvec3, vec3, DVec3, Vec3};
 use marble_csg::{
@@ -6,11 +6,56 @@ use marble_csg::{
 };
 use std::f32::consts::FRAC_PI_2;
 
-// Slot 13 is the disabled atlas excavation radius in flight. These
-// constant trees need no parameter handles, so it can select the tree.
+// Slot 13 is the disabled atlas excavation radius in flight. The
+// surface trees leave this slot free, so it can select the tree.
 #[cfg(any(test, target_arch = "wasm32"))]
 pub const TREE_SLOT: usize = 13;
 pub const NAMES: [&str; 4] = ["Tide Lock", "Rose Engine", "Echo Peel", "Lava Organ"];
+
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum Gallery {
+    #[default]
+    Off,
+    Planetoids,
+    Relief,
+}
+
+impl Gallery {
+    pub fn name(self, i: usize) -> &'static str {
+        if self == Self::Relief {
+            ["Cloud Pearls", "Salt Steps", "Crown Coral", "Silk Tide"][i]
+        } else {
+            NAMES[i]
+        }
+    }
+
+    pub fn body(self, i: usize, levels: IntValue) -> Object {
+        if self != Self::Relief {
+            return body(i);
+        }
+        use marble_csg::relief::{Relief::*, RADIUS};
+        let profile = [Blister, Stair, Stamp, Curl][i];
+        let mut folds = match i {
+            0 | 2 => vec![icosahedral()],
+            _ => vec![Fold::Abs, Fold::Menger, rotate(Axis::Y, FRAC_PI_2)],
+        };
+        folds.push(Fold::Relief { profile, levels });
+        fold(folds, ball(RADIUS))
+    }
+
+    pub fn pose(self, i: usize) -> (DVec3, f64, DVec3, DVec3) {
+        if self != Self::Relief {
+            return pose(i);
+        }
+        let ray = [
+            dvec3(-0.1634403, 0.0403823, 0.9857264),
+            dvec3(-0.715287, 0.47178912, 0.51553809),
+            dvec3(0.907899, 0.3688889, -0.199099),
+            dvec3(-0.8764412, 0.3164281, -0.3629382),
+        ][i];
+        (ray, 7.95, ray, DVec3::Y)
+    }
+}
 
 fn ball(r: f32) -> Object {
     Object::Sphere { radius: Const(r) }
@@ -91,16 +136,20 @@ fn tide_lock() -> Object {
 
 // H3 chamber. Five Coxeter passes sort all 120 spherical triangles.
 // Put the fivefold vertex on +Y so the rosette can use meridians.
+fn icosahedral() -> Fold {
+    repeat(
+        5,
+        vec![
+            mirror(Vec3::X),
+            mirror(Vec3::Y),
+            mirror(vec3(-0.5, -0.809017, 0.309017)),
+        ],
+    )
+}
+
 fn chamber() -> Vec<Fold> {
     vec![
-        repeat(
-            5,
-            vec![
-                mirror(Vec3::X),
-                mirror(Vec3::Y),
-                mirror(vec3(-0.5, -0.809017, 0.309017)),
-            ],
-        ),
+        icosahedral(),
         rotate(Axis::Y, 0.5535744),
         rotate(Axis::X, FRAC_PI_2),
     ]
@@ -317,6 +366,74 @@ mod tests {
         }
     }
 
+    #[test]
+    fn relief_shell_symmetry_and_step_bound() {
+        let params = Params::new();
+        let points = samples();
+        for i in 0..4 {
+            let moon = Gallery::Relief.body(i, IntValue::Const(9));
+            let d = |p: Vec3| moon.de(p.extend(1.), &params);
+            let axes = if i % 2 == 0 {
+                [Vec3::X, Vec3::Y, vec3(-0.5, -0.809017, 0.309017)]
+            } else {
+                [
+                    Vec3::X,
+                    (Vec3::X - Vec3::Y).normalize(),
+                    (Vec3::Y - Vec3::Z).normalize(),
+                ]
+            };
+            for (j, pair) in points.windows(2).enumerate() {
+                let p = pair[0];
+                let q = p + pair[1] * [0.0003, 0.01, 0.1, 1.][j % 4];
+                let v = d(p);
+                assert!((v - (p.length().max(2.92) - 3.45)).abs() < 0.51);
+                assert!((v - d(q)).abs() <= p.distance(q) + 0.00001, "{i} {p} {q}");
+                for axis in axes {
+                    assert!(
+                        (v - d(p - 2. * p.dot(axis) * axis)).abs() < 0.00001,
+                        "{i} {p} {axis}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn relief_changes_geometry_at_every_depth() {
+        let params = Params::new();
+        let rays: Vec<_> = samples()
+            .into_iter()
+            .take(256)
+            .map(Vec3::normalize)
+            .collect();
+        for i in 0..4 {
+            let mut last = vec![3.45_f32; rays.len()];
+            for depth in 1..=9 {
+                let moon = Gallery::Relief.body(i, IntValue::Const(depth));
+                let mut changed = 0;
+                for (prev, &ray) in last.iter_mut().zip(&rays) {
+                    // Find a sign change on the ray. This need not be the
+                    // outermost crossing when a fold creates an overhang.
+                    let (mut a, mut b) = (2.92, 3.98);
+                    for _ in 0..22 {
+                        let mid = (a + b) * 0.5;
+                        if moon.de((ray * mid).extend(1.), &params) > 0. {
+                            b = mid;
+                        } else {
+                            a = mid;
+                        }
+                    }
+                    if (a - *prev).abs() > 0.000002 {
+                        changed += 1;
+                    }
+                    *prev = a;
+                }
+                println!("{i} depth {depth}: {changed}");
+                assert!(changed >= 80, "{i} depth {depth}");
+            }
+        }
+    }
+
     // Repeatable CPU probe. Use --release --ignored --nocapture.
     #[test]
     #[ignore]
@@ -340,6 +457,10 @@ mod tests {
         for (i, name) in NAMES.iter().enumerate() {
             let moon = body(i);
             probe(name, &|p| moon.de(p.extend(1.), &params));
+        }
+        for i in 0..4 {
+            let moon = Gallery::Relief.body(i, IntValue::Const(9));
+            probe(Gallery::Relief.name(i), &|p| moon.de(p.extend(1.), &params));
         }
         for f in [
             Fold::Meridian { major: Const(1.87) },

@@ -129,7 +129,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
     // Only the first folds set the pigment. The full orbit contains
     // subpixel features that otherwise glitter with every camera movement.
     let count=params[9].x;
-    params[9].x=4.;
+    params[9].x=select(4.,min(3.,count),TERRAIN);
     let orbit=col_stone(vec4f(p,1.)).xyz;
     params[9].x=count;
     let pigment=dot(orbit,vec3f(.7,.47,.58));
@@ -181,6 +181,25 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
             base=mix(vec3f(.13,.006,.136),vec3f(1.,.32,.08),shade);
         }
     }
+    if TERRAIN {
+        let r=length(p);
+        let rise=smoothstep(3.21,3.69,r);
+        let face=clamp(dot(n,p/r),0.,1.);
+        let colour=clamp(.68*rise+.22*face+.1*mineral,0.,1.);
+        if k==0u {
+            base=mix(vec3f(.003,.011,.036),vec3f(.02,.33,.31),smoothstep(.31,.60,colour));
+            base=mix(base,vec3f(.84,.72,.44),smoothstep(.72,.93,colour));
+        } else if k==1u {
+            base=mix(vec3f(.065,.009,.021),vec3f(.77,.175,.038),colour);
+            base=mix(base,vec3f(1.,.72,.35),smoothstep(.57,.93,colour));
+        } else if k==2u {
+            base=mix(vec3f(.02,.003,.055),vec3f(.84,.105,.15),colour*colour);
+            base=mix(base,vec3f(.88,.52,.21),smoothstep(.66,.93,colour));
+        } else {
+            base=mix(vec3f(.022,.014,.11),vec3f(.055,.105,.46),colour);
+            base=mix(base,vec3f(.63,.89,1.),smoothstep(.56,.94,colour));
+        }
+    }
     let lamp=f.pearl.xyz-f.worlds[k].sphere.xyz-p;
     let dist=length(lamp);
     let polyp=length(p);
@@ -196,15 +215,17 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
     let albedo=mix(base,interior,inside)*(.83+.34*tooth+.34*grain);
     let line=ribbon*(.1+.85*shell)*(.3+.7*grain);
     let fleck=smoothstep(.15,.43,speck+.26*sand);
-    let nacre=mix(albedo,mix(stone[k],vec3f(.94,.88,.68),.66),.54*line+.115*fleck);
+    var nacre=mix(albedo,mix(stone[k],vec3f(.94,.88,.68),.66),.54*line+.115*fleck);
 
+    if TERRAIN {nacre=base*(.95+.09*grain+.11*tooth);}
     // Occlusion at three physical scales plus the local convergence rate.
     let a=max(.006,4.*h);
     var occ=1.;
     if !TEST_OCCLUSION {
         occ=clamp(.39*map(p+n*a)/a+.33*map(p+n*a*4.)/(4.*a)+.28*map(p+n*a*16.)/(16.*a),0.,1.);
     }
-    let ao=pow(.05+.95*occ,2.4)*exp(-.012*steps);
+    var ao=pow(.05+.95*occ,2.4)*exp(-.012*steps);
+    if TERRAIN {ao=pow(.14+.86*occ,1.7)*exp(-.006*steps);}
     let facing=max(0.,dot(n,sun));
     var shadow=0.;
     if facing>.001 {shadow=visibility(p,n,sun,h);}
@@ -233,6 +254,12 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
                *(.08+daylight*min(1.65,direct)*select(.27,.96,air_radius(k)>0.));
     }
     if GALLERY {hemi+=vec3f(.119,.15,.23);}
+    if TERRAIN {
+        hemi+=vec3f(.12,.12,.17);
+        warm*=.74;
+        let fill=normalize(-rd+vec3f(-.35,.67,.23));
+        hemi+=max(0.,dot(fill,n))*vec3f(.48,.44,.47);
+    }
     // Broad occlusion from the marble is strongest directly under it.
     // The tight umbra is cast along the actual light direction above.
     let inv=1./max(.000001,dist);
@@ -248,7 +275,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
     let point=fire[k]*(.5+.5*dot(n,-p/max(.0001,polyp)))*.21/(.33+polyp*polyp);
     let bounce=vec3f(.22,.48,.5)*min(.35,4.*gap*gap)*max(.08,dot(n,lamp*inv));
     var c=nacre*(diffuse+point+bounce+.044)*contact;
-    if GALLERY && k==3u {
+    if GALLERY && !TERRAIN && k==3u {
         let ember=1.-smoothstep(.42,1.43,length(vec2f(length(p.xz)-2.47,p.y)));
         c+=ember*ember*vec3f(1.1,.145,.012)*contact;
     }
@@ -342,7 +369,7 @@ fn direction(uv:vec2f)->vec3f{
 fn primary(rd:vec3f)->Hit{
     let ro=f.eye.xyz;
     let flight=FLIGHT;
-    let angle=f.up.w*.56;
+    let angle=f.up.w*select(.56,.28,TERRAIN);
     let limit=select(MAX_DIST,4096.,flight);
     var nearest=limit;
     var selected=N+1u;
@@ -364,7 +391,24 @@ fn primary(rd:vec3f)->Hit{
             continue;
         }
         params=f.worlds[i].slots;
-        let hit=march_scene(ro-body.xyz,rd,range.x,angle,end,156);
+        var hit=march_scene(ro-body.xyz,rd,range.x,angle,end,156);
+        if TERRAIN && !hit.hit && hit.iters==155 {
+            // Grazing several compressed layers can exhaust the march.
+            // If we have a sign bracket, refine a real crossing instead
+            // of allowing stars to shine through the planet's solid core.
+            let origin=ro-body.xyz;
+            var lo=hit.t;
+            var hi=min(end,-dot(origin,rd));
+            if hi>lo && map(origin+hi*rd)<0. {
+                for(var j=0;j<20;j++){
+                    let mid=(lo+hi)*.5;
+                    if map(origin+mid*rd)>0. {lo=mid;} else {hi=mid;}
+                    if hi-lo<max(.00001,angle*hi) {break;}
+                }
+                hit=MarchResult(lo,true,155);
+                lastStone=0.;
+            }
+        }
         if hit.hit && hit.t<nearest {
             nearest=hit.t;
             selected=i;

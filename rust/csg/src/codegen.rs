@@ -121,6 +121,7 @@ impl CodeWriter {
     /// Emit one [`Fold`] step. See the emission table in DESIGN.md §5.
     fn emit_fold(&mut self, fold: &Fold) {
         match fold {
+            Fold::Relief { profile, levels } => self.raw(&profile.wgsl(levels.wgsl(), self.color_pass)),
             Fold::Meridian { major } => self.writeln(&format!(
                 "p = vec4f(length(p.xz) - {}, 0., p.y, p.w);", major.wgsl()
             )),

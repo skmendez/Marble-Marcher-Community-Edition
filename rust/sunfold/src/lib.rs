@@ -24,7 +24,7 @@ const LIMIT: f32 = 21.;
 #[wasm_bindgen]
 pub struct Explorer {
     islands: [Island; COUNT],
-    planetoids: bool,
+    gallery: planetoids::Gallery,
     pos: Vec3,
     velocity: Vec3,
     pivot: Vec3,
@@ -40,14 +40,17 @@ pub struct Explorer {
 impl Explorer {
     /// Select the gallery pipeline before creating the renderer.
     pub fn use_planetoids(&mut self) {
-        self.planetoids = true;
+        self.gallery = planetoids::Gallery::Planetoids;
+    }
+    pub fn use_relief(&mut self) {
+        self.gallery = planetoids::Gallery::Relief;
     }
 
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         let mut me = Self {
             islands: std::array::from_fn(Island::new),
-            planetoids: false,
+            gallery: planetoids::Gallery::Off,
             pos: Vec3::ZERO,
             velocity: Vec3::ZERO,
             pivot: Vec3::ZERO,

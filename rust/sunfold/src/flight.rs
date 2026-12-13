@@ -1,6 +1,7 @@
 //! Ship dynamics in the inertial solar frame. Controls produce acceleration.
 //! The camera is a viewer, never part of a collision or a source of velocity.
 use crate::{
+    planetoids::Gallery,
     space::{Island, COUNT},
     system::*,
 };
@@ -30,7 +31,8 @@ enum Mode {
 #[wasm_bindgen]
 pub struct Flight {
     pub(crate) islands: [Island; COUNT],
-    pub(crate) gallery: bool,
+    pub(crate) gallery: Gallery,
+    zoom: f64,
     pub(crate) overview: bool,
     star: Object,
     pub(crate) bodies: System,
@@ -83,7 +85,8 @@ impl Flight {
     pub fn new() -> Self {
         let mut f = Self {
             islands: std::array::from_fn(Island::new),
-            gallery: false,
+            gallery: Gallery::Off,
+            zoom: 0.,
             overview: false,
             star: star(),
             bodies: system(0.),
@@ -113,48 +116,75 @@ impl Flight {
         f
     }
     pub fn use_planetoids(&mut self) {
-        self.gallery = true;
+        self.set_gallery(Gallery::Planetoids);
+    }
+    pub fn use_relief(&mut self) {
+        self.set_gallery(Gallery::Relief);
+    }
+    fn set_gallery(&mut self, gallery: Gallery) {
+        self.gallery = gallery;
         for (i, island) in self.islands.iter_mut().enumerate() {
-            island.stone = crate::planetoids::body(i);
+            let handle = island.fold.iters;
+            island.stone = self.gallery.body(i, marble_csg::IntValue::Param(handle));
+            if gallery == Gallery::Relief {
+                island.params.set_int(handle, 9);
+            }
         }
         self.home();
     }
+    pub fn relief_overview(&self) -> bool {
+        self.gallery == Gallery::Relief && self.overview
+    }
+    pub fn relief_levels(&mut self, n: i32) {
+        if !self.relief_overview() {
+            return;
+        }
+        for island in &mut self.islands {
+            island.params.set_int(island.fold.iters, n.clamp(1, 9));
+        }
+        self.zoom_relief(self.zoom);
+    }
+
     /// A chapter always opens at the same solar time for repeatable light.
     pub fn visit(&mut self, i: usize, land: bool) {
-        if !self.gallery || i >= COUNT {
+        if self.gallery == Gallery::Off || i >= COUNT {
             return;
         }
         self.time = 0.;
         self.bodies = system(0.);
-        let (ray, distance, approach, way) = crate::planetoids::pose(i);
+        let (ray, distance, mut approach, mut way) = self.gallery.pose(i);
+        if land && self.relief_overview() && self.nearest() == i {
+            // Keep the patch under the centre of the zoomed view.
+            approach = (self.attitude * Vec3::Z).as_dvec3();
+            way = (self.attitude * Vec3::Y).as_dvec3();
+        }
         let mut q = ray.normalize() * distance;
         self.attitude = camera_rotation(-ray.as_vec3(), Vec3::Y);
         let mut parked = false;
         if land {
             let up = approach.normalize();
-            let mut r = RADIUS[i];
-            for _ in 0..192 {
-                let d = self.field(i, up * r) - HULL;
-                if d < SKIN * 1.6 {
-                    q = up * r;
-                    let n = self.outward(i, q);
-                    let forward = tangent(n, way) - n * if i == 2 { 0.4 } else { 0.19 };
-                    self.attitude = camera_rotation(forward.as_vec3(), n.as_vec3());
-                    parked = true;
-                    break;
-                }
-                r -= d;
-                if r < 0. {
-                    break;
-                }
+            if let Some(r) = self.landing_radius(i, up) {
+                q = up * r;
+                let n = self.outward(i, q);
+                let forward = tangent(n, way) - n * if i == 2 { 0.4 } else { 0.19 };
+                self.attitude = camera_rotation(forward.as_vec3(), n.as_vec3());
+                parked = true;
             }
         }
         self.start_at(i, q, parked);
         self.overview = !self.park;
+        self.zoom = 0.;
     }
     pub fn home(&mut self) {
-        if self.gallery {
-            return self.visit(1, false);
+        if self.gallery != Gallery::Off {
+            return self.visit(
+                if self.gallery == Gallery::Relief {
+                    2
+                } else {
+                    1
+                },
+                false,
+            );
         }
         self.time = 0.;
         self.bodies = system(0.);
@@ -188,8 +218,8 @@ impl Flight {
         self.target
     }
     pub fn name(&self, i: usize) -> String {
-        if self.gallery && i < COUNT {
-            return crate::planetoids::NAMES[i].into();
+        if self.gallery != Gallery::Off && i < COUNT {
+            return self.gallery.name(i).into();
         }
         NAMES[i.min(SUN)].into()
     }
@@ -269,14 +299,30 @@ impl Flight {
             self.attitude = camera_rotation(dir, self.attitude * Vec3::Y);
         }
     }
+    pub fn zoom_relief(&mut self, fraction: f64) {
+        if !self.overview || self.gallery != Gallery::Relief || !fraction.is_finite() {
+            return;
+        }
+        self.zoom = fraction.clamp(0., 1.);
+        self.look(0., 0., 0.);
+    }
     pub fn look(&mut self, dx: f32, dy: f32, twist: f32) {
         let rot = Vec3::new(dy, -dx, -twist);
         if rot.is_finite() {
             if self.overview {
                 let i = self.nearest();
-                let radius = crate::planetoids::pose(i).1;
-                self.attitude = (self.attitude * Quat::from_scaled_axis(rot)).normalize();
-                self.p = self.bodies[i].p + (self.attitude * Vec3::Z).as_dvec3() * radius;
+                let wide = self.gallery.pose(i).1;
+                let scale = 0.005_f64.powf(self.zoom);
+                let turn = rot * Vec3::new(scale as f32, scale as f32, 1.);
+                self.attitude = (self.attitude * Quat::from_scaled_axis(turn)).normalize();
+                let ray = (self.attitude * Vec3::Z).as_dvec3().normalize();
+                let mut radius = wide;
+                if self.zoom > 0. {
+                    if let Some(r) = self.landing_radius(i, ray) {
+                        radius = r + (wide - r) * scale;
+                    }
+                }
+                self.p = self.bodies[i].p + ray * radius;
                 self.hull = self.attitude * Quat::from_rotation_y(-2.51);
                 self.trim = self.hull;
                 return;
@@ -549,6 +595,21 @@ fn engine(p: DVec3, b: &System) -> f64 {
     0.46 + 0.94 * (altitude / 6.).min(1.)
 }
 impl Flight {
+    fn landing_radius(&self, i: usize, ray: DVec3) -> Option<f64> {
+        let mut r = RADIUS[i];
+        for _ in 0..256 {
+            let d = self.field(i, ray * r) - HULL;
+            if d < SKIN * 1.6 {
+                return Some(r);
+            }
+            r -= d;
+            if r < 0. {
+                break;
+            }
+        }
+        None
+    }
+
     fn start_at(&mut self, i: usize, q: DVec3, parked: bool) {
         self.p = self.bodies[i].p + q;
         self.v = self.bodies[i].v;
@@ -590,7 +651,7 @@ impl Flight {
         if i == SUN {
             self.star
                 .de(q.as_vec3().extend(1.), &self.islands[0].params) as f64
-        } else if self.gallery {
+        } else if self.gallery != Gallery::Off {
             let island = &self.islands[i];
             island.stone.de(q.as_vec3().extend(1.), &island.params) as f64
         } else {
@@ -952,6 +1013,37 @@ mod tests {
         }
     }
     #[test]
+    fn relief_roll() {
+        let mut f = Flight::new();
+        f.use_relief();
+        for i in 0..4 {
+            f.visit(i, false);
+            f.zoom_relief(1.);
+            assert!(f.clearance() > 0.);
+            let dir = (f.p - f.bodies[i].p).normalize();
+            f.visit(i, true);
+            assert!(f.parked());
+            let start = f.p - f.bodies[i].p;
+            let eye = f.eye(false).distance(f.p) / HULL;
+            assert!(eye > 10.);
+            assert!(dir.dot(start.normalize()) > 0.999999);
+            let mut tick = 0;
+            for _ in 0..120 {
+                f.advance(STEP, 0., 0., 1., false);
+                if f.contact {
+                    tick += 1;
+                }
+                assert!(f.gap(f.p, &f.bodies) >= -SKIN);
+            }
+            let travel = (f.p - f.bodies[i].p - start).length() / HULL;
+            assert!(
+                tick > 40 && travel > 3.,
+                "world {i}, {tick} contact ticks, travel {travel}"
+            );
+        }
+    }
+
+    #[test]
     fn planetoids_visit_roll_and_lift() {
         let mut f = Flight::new();
         f.use_planetoids();
@@ -1011,9 +1103,15 @@ mod tests {
     }
     #[test]
     fn planetoids_transfers() {
+        for gallery in [Gallery::Planetoids, Gallery::Relief] {
+            check_transfers(gallery);
+        }
+    }
+
+    fn check_transfers(gallery: Gallery) {
         for (start, end) in [(0, 1), (1, 2), (2, 3), (3, 0)] {
             let mut f = Flight::new();
-            f.use_planetoids();
+            f.set_gallery(gallery);
             f.visit(start, true);
             f.select(end);
             f.transfer();

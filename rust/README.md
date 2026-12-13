@@ -4,6 +4,8 @@
 
 [Explore four new planetoids](https://latch.tail68850f.ts.net:8446/) · [Screenshots, folds and timings](PLANETOIDS.md). Add `?planetoids` to any build of this branch.
 
+[Zoom into four fractal surfaces](https://latch.tail68850f.ts.net:8446/?relief) · [Screenshots, distance bounds and timings](RELIEF.md). Add `?relief` to any build of this branch.
+
 ![Leaving Bloom Sea](sunfold/media/flight.png)
 
 Start parked on Bloom Sea. Drag to look up, then spread two fingers to

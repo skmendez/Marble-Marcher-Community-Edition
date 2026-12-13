@@ -25,9 +25,10 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
         .join("\n");
     let island = &explorer.islands[0];
     let slots = island.params.slots().len();
-    let gallery = flight && explorer.planetoids;
+    let gallery = flight && explorer.gallery != crate::planetoids::Gallery::Off;
+    let relief = gallery && explorer.gallery == crate::planetoids::Gallery::Relief;
     let stone = if gallery {
-        gallery_functions()
+        gallery_functions(explorer)
     } else {
         generate_named_scene_functions(&island.stone, "stone")
     };
@@ -45,6 +46,7 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     format!(
         "const FLIGHT:bool={flight};
 const GALLERY:bool={gallery};
+const TERRAIN:bool={relief};
 {switches}
 const N:u32={COUNT}u;
 const RELIEF:f32={RELIEF};
@@ -142,13 +144,16 @@ fn flight_cuts_match_the_collision_field() {
 
 // Reuse one spare flight slot as the dispatch key. All the existing
 // primary, secondary and eclipse paths already select the body's slots.
-fn gallery_functions() -> String {
+fn gallery_functions(explorer: &Explorer) -> String {
     use crate::planetoids::TREE_SLOT;
     use std::fmt::Write;
     let mut src = String::new();
     for i in 0..COUNT {
         src.push_str(&generate_named_scene_functions(
-            &crate::planetoids::body(i),
+            &explorer.gallery.body(
+                i,
+                marble_csg::IntValue::Param(explorer.islands[i].fold.iters),
+            ),
             &format!("moon{i}"),
         ));
     }
@@ -175,6 +180,9 @@ fn gallery_functions() -> String {
 fn validate_gallery() {
     let mut me = Explorer::new();
     me.use_planetoids();
+    validate_module(&source(&me, true, None));
+    validate_module(&samples(&me));
+    me.use_relief();
     validate_module(&source(&me, true, None));
     validate_module(&samples(&me));
 }

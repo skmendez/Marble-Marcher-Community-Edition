@@ -35,6 +35,7 @@ pub mod expr;
 pub mod fold;
 pub mod object;
 pub mod physics;
+pub mod relief;
 pub mod scene;
 pub mod noise3;
 pub mod scene_sync;
