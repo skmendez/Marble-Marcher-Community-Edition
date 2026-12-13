@@ -278,6 +278,53 @@ shows why the scene matters. The primary ray pass took longer over Bloom
 Sea, while removing soft shadows saved more over Amber Vault. Collect
 the phone measurements before prioritizing any change to the shader.
 
+### Stable high resolution in motion
+
+The two phone profiles on `27ce044a5af6` agree. At 330k pixels Bloom Sea
+took 16.09 ms for the full image and 3.87 ms through primary hits.
+Skipping soft shadows saved 2.53 ms on Bloom and 3.07 ms on Amber.
+Fullscreen raised open space to 106.7 submissions/s but Bloom took
+15.43 ms in both modes. The second system trace shows a sustained
+1,200 MHz over Bloom in both halves. At 1080 × 1952, a full refresh
+would need over six times as many rays as that test.
+
+* [x] Separate primary hits from lighting. Keep the same field, visibility,
+  materials, air and hull. Time the entire GPU path.
+* [x] Use a stable display-sized canvas. Alternate full-resolution sample
+  positions and carry validated detail from the previous image using
+  camera, planet and ship motion. Reject history on cuts and occlusions.
+* [x] Let measured load change fresh sample count independently of output
+  resolution. Keep native rendering for settled views and offer a direct
+  native reference. Report actual ray counts separately from output size.
+* [x] Check detail against native frames and ordinary scaling at matching
+  ray counts. Verify moving views, touch controls and the phone benchmark.
+* [x] Start every benchmark in fullscreen and return to the dashboard
+  on completion. Add a matched motion test at exactly 1080 × 1920
+  (or landscape), with a native reference and reconstructed flight.
+
+The [motion comparison](README.md#1080p-motion-test) on the phone
+(`44d506d574ee`) kept a 1080 × 1920 canvas. These rates count submissions
+during 4.5 seconds of motion. GPU times include all render passes.
+
+| Flight | Native fps | Rebuilt fps | Native GPU ms | Rebuilt GPU ms |
+|---|---:|---:|---:|---:|
+| Ridge run | 23.3 | 60.0 | 41.96 | 12.33 |
+| Orbital bank | 20.3 | 60.0 | 48.32 | 14.16 |
+| Amber descent | 8.5 | 51.0 | 122.28 | 19.23 |
+
+Amber had 18 of 230 submission gaps longer than 30 ms in rebuilt mode.
+The other two had none. Build `f64135794321` lowers fresh work from
+four phases to six under sustained pressure above 17.2 ms. The fixed
+motion comparison always uses four. Check the effect in live flight.
+
+[Scaled, reconstructed and native orbit images, left to right](sunfold/media/detail.png)
+come from the same pose at 360 × 640. Across four moving captures,
+[compare_detail.cjs](scripts/compare_detail.cjs) measured 19–61% less
+mean absolute RGB error against native than ordinary scaling. Some thin
+edges still break up on fast turns. With the camera and clock frozen,
+eight frames converged to a mean absolute error of 0.0014 on a 0–255
+scale. These image checks use software WebGPU.
+
 ## The first flight
 
 The ship sits on a ridge on Bloom Sea. The windshield and side jets

@@ -47,8 +47,13 @@ input:checked+span {background:#263746;color:var(--paper);box-shadow:0 1px 5px #
 .checks {display:flex;gap:8px;margin-top:9px}
 .checks button {flex:1;border:var(--line);border-radius:14px;color:var(--gold);font-size:14px;font-weight:550}
 .checks svg {width:18px}
-#fullscreen small {font-size:12px;color:var(--dim);font-weight:400}
-#fullscreen:target,#shader:target {border-color:var(--gold);scroll-margin-top:35svh}
+#hd {display:flex;width:100%;margin-top:9px;border-radius:14px;color:var(--mint);background:#8bdbcc0c;border:1px solid #8bdbcc60;font-size:15px;font-weight:600;min-height:48px}
+#hd small {font-size:12px;color:var(--dim);font-weight:400}
+#hd:target,#fullscreen:target,#shader:target {border-color:var(--gold);scroll-margin-top:35svh}
+#stage.hd #screen {object-fit:contain}
+#motionResults td {width:27%}
+#motionResults .routeRate {color:var(--mint)}
+#motionResults .routeRate th {color:var(--gold)}
 #shaderResults td {width:28%;padding-left:9px;vertical-align:middle}
 #shaderResults tbody tr:first-child {color:var(--gold)}
 #shaderResults td.faster {color:var(--mint)}
@@ -57,7 +62,6 @@ input:checked+span {background:#263746;color:var(--paper);box-shadow:0 1px 5px #
 #shaderResults .section th:not(:first-child) {text-align:right}
 #shaderResults summary {margin-top:12px;font-size:13px;color:var(--gold)}
 #shaderResults td i {display:block;margin:4px 0 0 auto;height:3px;background:var(--gold);border-radius:3px}
-@media(max-width:520px){#fullscreen small {display:none}}
 @media(max-width:405px){.checks button {font-size:13px;gap:6px}}
 @media(max-width:365px){.checks svg {display:none}}
 #screenResults td {width:27%;font-variant-numeric:tabular-nums}

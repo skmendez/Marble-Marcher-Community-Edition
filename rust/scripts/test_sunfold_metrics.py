@@ -112,6 +112,21 @@ class Collection(unittest.TestCase):
         self.assertIn("10.00", report)
         self.assertNotIn("fps", report)
 
+    def test_1080_motion(self):
+        data = sample()
+        data.update(page="benchmark", event="ready")
+        base = dict(data["rows"][0], task="adaptive", probes=2, qmax=16)
+        data["rows"] = [dict(base, scene=i, lo=k, hi=k, kpx=k*4)
+                        for i, k in zip([0, 0, 1, 1, 4, 4], [518, 2074, 2074, 518, 518, 2074])]
+        self.assertEqual(self.send(json.dumps(data).encode()), 204)
+        with patch("sys.stdout", new_callable=StringIO) as out:
+            show([dict(data, utc="2026-12-13")])
+        report = out.getvalue()
+        self.assertIn("1080p motion", report)
+        self.assertEqual(report.count("Rebuilt"), 3)
+        self.assertEqual(report.count("Native"), 3)
+        self.assertRegex(report, r"Amber descent\s+Native\s+2074k\s+30\.0\s+16\.00")
+
     def test_shader_pairs(self):
         data = sample()
         data.update(page="benchmark", event="ready")

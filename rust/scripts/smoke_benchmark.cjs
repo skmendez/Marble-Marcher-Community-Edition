@@ -38,8 +38,9 @@ async function main(){
     const windows=()=>page.evaluate(()=>performance.getEntriesByType('measure')
       .filter(e=>e.name.startsWith('Sunfold · ')&&e.duration>0).length)
     const done=async()=>{
-      await page.waitForSelector('#dashboard',{timeout:100000})
+      await page.waitForSelector('#dashboard',{timeout:process.env.HD?240000:100000})
       await page.waitForTimeout(300)
+      assert.equal(await page.evaluate(()=>document.fullscreenElement),null)
       console.log(await page.innerText('#notice'))
     }
     await page.goto(origin+'/perf?perf=test')
@@ -60,6 +61,50 @@ async function main(){
     await picture('mobile')
     assert.equal(await page.locator('article').count(),6)
     assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
+    if(process.env.HD){
+      await tap('hd')
+      await page.waitForFunction(()=>document.fullscreenElement&&document.querySelector('#resolution').textContent.includes('1080'))
+      await picture('1080p-run')
+      await done()
+      await picture('1080p')
+      const read=()=>page.evaluate(()=>JSON.parse(localStorage['sunfold.motion1']))
+      const result=await read()
+      assert.equal(await windows(),6)
+      assert.equal(result.width,1080)
+      assert.equal(result.height,1920)
+      assert.deepEqual(result.results.map(r=>r.kpx),[518,2074,2074,518,518,2074])
+      assert.ok(result.results.every(r=>r.fps>0&&r.p95>0&&r.frames>=2))
+      assert.deepEqual(statuses,[204,204])
+      assert.equal(reports[1].event,'ready')
+      assert.deepEqual(reports[1].rows.map(r=>r.scene),[0,0,1,1,4,4])
+      assert.ok(reports[1].rows.every(r=>r.n===1+r.bins.reduce((a,b)=>a+b)))
+      const flights=await page.evaluate(async()=>{
+        const {Flight}=await import('./sunfold.js')
+        const {movingFlight,passes1080}=await import('./routes.js')
+        return passes1080.map(({scene})=>[7,90].map(hz=>{
+          const pilot=new Flight(),step=movingFlight(pilot,scene)
+          const poses=[]
+          for(let i=0;i<=4*hz;i++){
+            step(i/hz)
+            if(!(i%hz))poses.push(Array.from(pilot.snapshot()))
+          }
+          pilot.free()
+          return poses
+        }))
+      })
+      for(const [a,b] of flights){
+        assert.deepEqual(a,b)
+        assert.notDeepEqual(a[0].slice(5,8),a[4].slice(5,8))
+        assert.notDeepEqual(a[0].slice(11,15),a[4].slice(11,15))
+        assert.notDeepEqual(a[0].slice(15,19),a[4].slice(15,19))
+      }
+      await page.reload()
+      await page.waitForSelector('#motionResults')
+      assert.deepEqual(await read(),result)
+      assert.deepEqual(errors,[])
+      console.log('Fullscreen 1080p motion, matching flight paths, reports and reload passed')
+      return
+    }
     if(process.env.SHADER){
       const read=()=>page.evaluate(()=>JSON.parse(localStorage['sunfold.shader1']))
       await tap('shader')

@@ -57,3 +57,32 @@ export function replay(ship,route){
     }
   }
 }
+
+// Both 1080p runs consume exactly the same controls on the 120 Hz
+// simulation clock. Slow displays see fewer samples of the same flight.
+export const passes1080=[
+  {scene:0,name:'Ridge run'},
+  {scene:1,name:'Orbital bank'},
+  {scene:4,name:'Amber descent'}
+]
+export function movingFlight(ship,scene){
+  ship.home()
+  ship.restore_voices(0)
+  if(scene!==0)routes[scene].prepare(ship)
+  let tick=0
+  return seconds=>{
+    while(tick<Math.floor(seconds*120)){
+      const t=++tick/120
+      if(scene===0){
+        // Lift off, arc across the reef, skim the next ridge.
+        ship.advance(1/120,.6*Math.cos(1.48*t),t<.75?.92:.14*Math.sin(2*t),.55,false)
+        ship.look(.83*Math.cos(1.44*t)/120,.24*Math.cos(2.1*t)/120,.17*Math.sin(2.4*t)/120)
+      }else{
+        ship.advance(1/120,0,0,0,false)
+        // Keep the autopilot trajectory while tracking across the limb.
+        const s=scene===1?.83:.48
+        ship.look(s*Math.cos(t*1.63)/120,.32*Math.cos(t*1.18)/120,.44*Math.sin(t*1.55)/120)
+      }
+    }
+  }
+}

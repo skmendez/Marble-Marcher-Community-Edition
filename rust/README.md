@@ -42,6 +42,42 @@ the bottom of the map holds local pins and their share links.
 
 ## Flight benchmark
 
+Every test requests fullscreen on the starting tap and returns to the
+dashboard on completion. Exiting early cancels the current test.
+**Compare tab** exits halfway through for the second measurement.
+
+### 1080p motion test
+
+Open [1080p motion test](https://latch.tail68850f.ts.net:8445/perf#hd)
+and tap the green button. Allow around 34 seconds plus shader setup.
+The canvas is exactly 1080 × 1920 in portrait or 1920 × 1080 in
+landscape. It fits the screen without stretching. The test replays
+three paths with identical controls on the 120 Hz physics clock. A
+ridge launch includes lateral thrust, an orbit banks past the limb,
+and a guided descent turns across Amber Vault.
+
+* **Native** traces all 2,073,600 pixels each frame.
+* **Rebuilt** traces 518,400 new rays, covering a different pixel
+  of each 2 × 2 block each frame. It reprojects detail from the last
+  image using the camera pose, planet motion and spaceship rotation.
+  Disoccluded pixels fall back to nearby current samples.
+
+FPS counts submissions. GPU time spans the first through last render
+pass where WebGPU timestamps are available. Each path gets a warm-up
+and 4.5 measured seconds per mode. Order alternates by path. With
+sharing on, a completed run sends six summaries. **Save JSON** includes
+the results. The fixed comparison ignores the selected budget.
+
+In [normal flight](https://latch.tail68850f.ts.net:8445/) hardware WebGPU
+uses the display size up to 1080 pixels on the short edge and 2.6 million
+pixels overall. The controller adapts how many rays it traces per frame.
+It can use one ray per 1, 2, 4, 6 or 9 display pixels. Stationary views
+refresh natively. [Force native rendering](https://latch.tail68850f.ts.net:8445/?native=1)
+for a visual reference. The [GPU meter](https://latch.tail68850f.ts.net:8445/?gpu=1)
+shows both output dimensions and fresh ray count during reconstruction.
+
+### Flight suite
+
 Open [the benchmark](https://latch.tail68850f.ts.net:8445/perf) or tap
 **Compass rose → ? → Flight benchmark**. Leave **Adaptive** selected and
 tap **Run all scenarios**. Keep the page visible for about 42 seconds after
@@ -123,13 +159,13 @@ its expected samples, both sides use elapsed time through readback.
 enabled, the two complete tables go to the preview as separate benchmark
 `ready` summaries. The report reader displays the timing source per pair.
 
-### Fullscreen test
+### Compare tab
 
 In flight, tap the compass and then the four corners to enter or exit
 fullscreen. The browser's Back gesture can also exit it.
 
 On [the benchmark](https://latch.tail68850f.ts.net:8445/perf#fullscreen),
-tap **Fullscreen test** once. Keep the phone still for about 26 seconds.
+tap **Compare tab** once. Keep the phone still for about 26 seconds.
 The test enters fullscreen first and exits automatically for the tab
 measurement. Each half measures idle animation callbacks, then renders
 Open space and Bloom Sea continuously for four seconds each following
@@ -244,6 +280,8 @@ python3 -B scripts/sunfold_metrics.py --limit 1 --timeline
 python3 -B scripts/sunfold_metrics.py --benchmark
 ```
 
+For reconstructed frames the kpx columns count freshly traced rays in
+thousands. Budget shifts can occur without resizing the output.
 FPS measures successful motion submissions. It can differ from the display
 rate. The p50 and p95 columns give upper bounds from timing bins in milliseconds.
 `>50` counts the share of intervals over 50 ms. Pauses and full-resolution
@@ -264,6 +302,8 @@ LIVE=1 node scripts/smoke_performance.cjs "${CARGO_TARGET_DIR:-target}/sunfold-s
 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 GPU_CHECK=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 FULLSCREEN=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
+HD=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
+node scripts/compare_detail.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 SHADER=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 SHADER=1 NO_TIMING=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 STEADY=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"

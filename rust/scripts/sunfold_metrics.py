@@ -190,6 +190,21 @@ def show_shader(rows):
 
 def show_gpu(rows, timeline=False):
     """Benchmark ready events use queue probes for optional WebGPU timestamps."""
+    if len(rows) == 6 and all(
+        r["task"] == "adaptive" and r["scene"] == scene and r["lo"] == r["hi"] == rays
+        and sum(r["bins"]) == r["n"]-1
+        for r, scene, rays in zip(rows, [0, 0, 1, 1, 4, 4], [518, 2074, 2074, 518, 518, 2074])
+    ):
+        print("1080p motion · 2,073,600 output pixels")
+        print("Flight          Mode        Rays     FPS    GPU ms   Gap95  Worst   Samples")
+        for r in rows:
+            name = {0: "Ridge run", 1: "Orbital bank", 4: "Amber descent"}[r["scene"]]
+            mode = "Native" if r["lo"] == 2074 else "Rebuilt"
+            gpu = f"{r['queue']/r['probes']:.2f}" if r["probes"] else "-"
+            rate = f"{1000*(r['n']-1)/r['ms']:.1f}" if r["ms"] else "-"
+            print(f"{name:<15} {mode:<9} {r['lo']:4}k {rate:>7} {gpu:>9} "
+                  f"{percentile(r['bins'],.95):>7} {r['worst']:6.1f} {r['probes']:8}")
+        return
     if len(rows) == 18 and all(r["scene"] == rows[0]["scene"] and r["task"] == "330k"
                                and r["kpx"] and not sum(r["bins"]) for r in rows):
         return show_shader(rows)

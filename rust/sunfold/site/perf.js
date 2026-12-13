@@ -1,7 +1,7 @@
 import init,{Explorer,Flight} from './sunfold.js'
-import {makeRenderer,viewportFor,dimensions} from './renderer.js'
-import {routes,replay} from './routes.js'
-import {performanceLog,queueProbe,counters,submission,motionBudget,flightBudget,idleDelay} from './performance.js'
+import {makeRenderer,viewportFor,dimensions,displayView,rayPixels} from './renderer.js'
+import {routes,replay,passes1080,movingFlight} from './routes.js'
+import {performanceLog,queueProbe,counters,submission,idleDelay,sampleBudget} from './performance.js'
 
 const build='__SUNFOLD_BUILD__'
 const $=id=>document.getElementById(id)
@@ -13,6 +13,8 @@ const steadyStore='sunfold.steady1'
 const screenStore='sunfold.screen1'
 const shaderStore='sunfold.shader1'
 let shaderResult
+const motionStore='sunfold.motion1'
+let motionResult
 const phases=['Active','Idle','Resume']
 const seconds=6
 const budget=()=>document.querySelector('[name=budget]:checked').value
@@ -80,6 +82,13 @@ function recall(clearNotice=true){
     if(saved?.build===build)shaderResult=saved
   }catch{}
   showShaderProfile()
+  motionResult=null
+  try{
+    const saved=JSON.parse(localStorage.getItem(motionStore))
+    // Keep the last fixed comparison visible across adaptive tuning.
+    if(saved?.results?.length===6)motionResult=saved
+  }catch{}
+  showMotion()
   entries.forEach((entry,i)=>{entry.classList.remove('open');paint(i)})
   if(clearNotice)message('')
 }
@@ -105,7 +114,7 @@ function details(node,r){
   const dl=document.createElement('dl')
   for(const [name,value] of [
     ['Median',display(r.median)+' ms'],['P95',display(r.p95)+' ms'],['Worst',display(r.worst)+' ms'],
-    ['Over 50 ms',display(r.slow)+'%'],['Mean pixels',r.kpx+'k'],['Resizes',r.resizes],
+    ['Over 50 ms',display(r.slow)+'%'],['Fresh rays',r.kpx+'k'],['Budget shifts',r.resizes],
     ['CPU update',display(r.update)+' ms'],['CPU draw',display(r.draw)+' ms'],
     ['Queue',r.queue===null?'—':display(r.queue)+' ms']
   ]){
@@ -136,7 +145,7 @@ function paint(i){
     note.classList.toggle('slower',delta<0)
     if(open)details(node,r)
   }else name.removeAttribute('aria-expanded')
-  $('download').hidden=!diagnostic&&!steady&&!comparison&&!shaderResult&&!results.some(Boolean)
+  $('download').hidden=!diagnostic&&!steady&&!comparison&&!shaderResult&&!motionResult&&!results.some(Boolean)
   $('compare').textContent=results.some(r=>r?.previous!=null)?
     'Changes compare with the last run at this budget and screen size.':results.some(Boolean)?
     'Tap a result for frame times.':''
@@ -160,7 +169,7 @@ function register(route,i){
 }
 function download(){
   const link=document.createElement('a')
-  const json=JSON.stringify({profile:selection,scenarios:results.filter(Boolean),diagnostic,steady,comparison,shaderResult},null,2)
+  const json=JSON.stringify({profile:selection,scenarios:results.filter(Boolean),diagnostic,steady,comparison,shaderResult,motionResult},null,2)
   link.href=URL.createObjectURL(new Blob([json],{type:'application/json'}))
   link.download='sunfold-'+budget()+'-'+build+'.json'
   link.click()
@@ -187,7 +196,7 @@ function interrupt(reason){
 function check(run){
   if(run.stop)throw Error(run.stop)
   if(document.hidden)throw Error('Tab hidden. Run again to resume testing.')
-  if(run.compare && !!document.fullscreenElement!==run.full){
+  if(!!document.fullscreenElement!==run.full){
     throw Error('Fullscreen changed. Test stopped.')
   }
   if(!run.switching && run.profile!==profile())throw Error('Screen size changed. Run again at this size.')
@@ -221,8 +230,11 @@ async function scenario(run,index,position,ship,advance){
   const {gpu,target}=renderer
   const software=target!==canvas
   const adaptive=run.mode==='adaptive'
-  const motion=motionBudget()
-  let pixels=adaptive?(software?100000:330000):parseInt(run.mode)*1000
+  const motion=sampleBudget()
+  const reconstructed=adaptive&&!software
+  let phases=reconstructed?4:1
+  gpu.forget_view()
+  const pixels=adaptive?(software?100000:330000):parseInt(run.mode)*1000
   $('title').textContent=route.name
   $('counter').textContent='Flight '+(position+1)+' / '+run.total
   $('rate').textContent='Warming up'
@@ -246,11 +258,12 @@ async function scenario(run,index,position,ship,advance){
     const measuring=warm && start-warm>=1000
     if(measuring){
       advance(epoch?Math.min(seconds,(start-epoch)/1000):0)
-      if(adaptive&&!software)pixels=flightBudget(motion,gpu.motion_ms(),ship,canvas,timestamp-lastTime,!previous)
+      if(reconstructed)phases=motion(timestamp-lastTime,!previous,gpu.motion_ms())
     }
     lastTime=timestamp
     const draw=performance.now()
-    const [aspect,height]=viewportFor(canvas,target,gpu,pixels,false,!adaptive)
+    const [aspect,height]=reconstructed?displayView(canvas,target,gpu,phases):
+      viewportFor(canvas,target,gpu,pixels,false,!adaptive)
     if(!gpu.fly(ship,aspect,height,false,measuring&&adaptive&&!software?6:0)){
       if(epoch)skipped++
       continue
@@ -262,7 +275,7 @@ async function scenario(run,index,position,ship,advance){
       continue
     }
     if(!epoch)epoch=start
-    const kpx=Math.round(target.width*target.height/1000)
+    const kpx=Math.round(rayPixels(target,phases)/1000)
     submission(row,start,draw,now,previous,kpx,priorPixels)
     if(previous)times.push(now-previous)
     previous=now
@@ -270,7 +283,7 @@ async function scenario(run,index,position,ship,advance){
     probe(now,row,()=>current===run && !run.stop)
     if(now-lastPaint>=180){
       $('rate').textContent=times.length?display(times.length*1000/row.ms)+' fps':'Measuring'
-      $('resolution').textContent=target.width+' × '+target.height
+      $('resolution').textContent=target.width+' × '+target.height+(phases>1?' · '+kpx+'k rays':'')
       $('fill').style.transform='scaleX('+((position+Math.min(1,(now-epoch)/total))/run.total)+')'
       lastPaint=now
     }
@@ -409,7 +422,7 @@ async function gpuCheck(run){
       $('fill').style.transform='scaleX('+samples.length/total+')'
     }
   }
-  diagnostic={build,size:size(),date:Date.now(),backend:software?'Software':'WebGPU',
+  diagnostic={build,size:run.dashboard,display:size(),date:Date.now(),backend:software?'Software':'WebGPU',
     hz:1000*idle.n/idle.ms,samples}
   try{localStorage.setItem(checkStore,JSON.stringify(diagnostic))}catch{}
   showDiagnostic()
@@ -533,7 +546,7 @@ async function steadyCheck(run){
   const view=viewportFor(canvas,target,gpu,330000,false,true)
   const rows=[]
   const steps=await fixedScene(run,{scene:0,time:3.8,view,label:'Steady view',phases,seconds:6,rows,total:18})
-  steady={build,size:size(),date:Date.now(),backend:target===canvas?'WebGPU':'Software',
+  steady={build,size:run.dashboard,display:size(),date:Date.now(),backend:target===canvas?'WebGPU':'Software',
     width:target.width,height:target.height,steps}
   try{localStorage.setItem(steadyStore,JSON.stringify(steady))}catch{}
   showSteady()
@@ -636,12 +649,13 @@ async function run(indices,kind=''){
   if(current)return
   if(selection!==profile())recall()
   const compare=kind==='fullscreen',fixedView=kind==='steady'
-  const run={profile:selection,total:indices.length,mode:budget(),finished:0,uploads:[],compare}
+  const run={profile:selection,dashboard:size(),total:indices.length,mode:budget(),finished:0,uploads:[],compare}
   current=run
   message('')
   $('dashboard').hidden=true
   $('stage').classList.toggle('steady',fixedView||compare)
   $('stage').classList.toggle('compare',compare)
+  $('stage').classList.toggle('hd',kind==='hd')
   $('stage').hidden=false
   $('title').textContent='Preparing flight'
   $('counter').textContent='Sunfold'
@@ -659,9 +673,16 @@ async function run(indices,kind=''){
   }).catch(()=>{})
   try{
     // Must issue the fullscreen request within the tap, before WebGPU setup.
-    if(compare)await switchScreen(run,true)
+    await switchScreen(run,true)
     await prepare()
     check(run)
+    renderer.gpu.phases(1)
+    if(kind==='hd'||(indices.length&&run.mode==='adaptive'&&renderer.target===canvas)){
+      const e=new Explorer()
+      try{await renderer.gpu.enable_detail(e)}finally{e.free()}
+      check(run)
+    }
+    if(kind==='hd')return await motionCheck(run)
     if(kind==='shader')return await shaderProfile(run)
     if(compare)return await compareScreens(run)
     if(fixedView)return await steadyCheck(run)
@@ -686,7 +707,11 @@ async function run(indices,kind=''){
     message(reason+(run.finished?' Completed results saved.':''),!run.stop)
   }finally{
     canvas.style.visibility=''
-    if(run.ownsScreen && document.fullscreenElement)await document.exitFullscreen().catch(()=>{})
+    run.switching=true
+    if(run.ownsScreen && document.fullscreenElement){
+      await document.exitFullscreen().catch(()=>{})
+      if(!document.hidden)await frame()
+    }
     for(const pilot of flights)pilot.free()
     lock?.release().catch(()=>{})
     current=null
@@ -695,7 +720,9 @@ async function run(indices,kind=''){
     document.body.classList.remove('running')
     if(selection!==profile())recall(false)
     else entries.forEach((entry,i)=>paint(i))
-    if(kind==='shader'&&run.finished){
+    if(kind==='hd'&&run.finished){
+      $('motionResults').scrollIntoView({block:'center'})
+    }else if(kind==='shader'&&run.finished){
       $('shaderResults').scrollIntoView({block:'center'})
     }else if(compare&&run.finished){
       $('screenResults').scrollIntoView({block:'center'})
@@ -729,6 +756,8 @@ $('fullscreen').onclick=()=>run([],'fullscreen')
 $('fullscreen').disabled=false
 $('shader').onclick=()=>run([],'shader')
 $('shader').disabled=false
+$('hd').onclick=()=>run([],'hd')
+$('hd').disabled=false
 for(const input of document.querySelectorAll('input[name=budget]'))input.onchange=()=>recall()
 document.addEventListener('keydown',e=>{if(e.key==='Escape')interrupt('Stopped.')})
 document.addEventListener('visibilitychange',()=>{
@@ -739,6 +768,6 @@ window.addEventListener('resize',()=>{
   else if(!current&&selection!==profile())recall()
 })
 screen.orientation?.addEventListener('change',()=>{
-  if(current?.compare)interrupt('Orientation changed. Test stopped.')
+  if(current)interrupt('Orientation changed. Test stopped.')
 })
 recall()
