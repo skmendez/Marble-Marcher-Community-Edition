@@ -87,6 +87,31 @@ events show the idle cadence and a separate offscreen table. The `pass ms`
 column uses timestamp probes and shows a dash if unavailable. Only
 benchmark `sample` events contribute to the flight FPS table.
 
+### Live GPU timing
+
+[Fly with GPU timing](https://latch.tail68850f.ts.net:8445/?gpu=1) and
+drag to look around or launch into orbit. The readout shows the last
+sampled pass in milliseconds, successful submissions per second and the
+size of the render target. It clears the timing at rest and on resize.
+The same samples guide the adaptive resolution during normal flight.
+At 60 Hz each refresh is 16.7 ms. Compositing and presenting the result
+also take time. A pass duration alone cannot give a GPU load percentage.
+
+Open **Device & method** at the bottom of the benchmark for the local
+browser, phone model code and WebGPU adapter information where available.
+The page only requests the model on opening that panel. These details
+stay out of uploads and saved results.
+
+On Galaxy devices with [GPUWatch](https://developer.samsung.com/galaxy-gamedev/gpuwatch-userguide/gpuwatch_v2.html),
+enable **Settings → Developer options → GPUWatch** and use **Load** and
+**FPS (Surface)** alongside the flight meter. For Chrome on Android, use
+[remote inspection](https://developer.chrome.com/docs/devtools/remote-debugging/)
+to record a benchmark with the DevTools [Performance panel](https://developer.chrome.com/docs/devtools/performance/reference).
+Each route and each offscreen size appears under **Timings** with a
+`Sunfold` label. Compare these intervals with the GPU and Frames tracks.
+[Perfetto](https://perfetto.dev/docs/data-sources/gpu) can also collect
+GPU frequency and counters where the Android driver exposes them.
+
 To check a shader optimization, keep the two builds in separate directories
 and run `node scripts/compare_flight.cjs old-site new-site` with the Chromium
 setup below. It alternates builds at the same ten poses, compares every RGB
@@ -134,6 +159,7 @@ check uses the Chromium setup described under [Build the game](#build-the-game).
 ```sh
 python3 -B scripts/test_sunfold_metrics.py
 node scripts/test_motion.mjs
+node scripts/smoke_timer.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 LIVE=1 node scripts/smoke_performance.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 GPU_CHECK=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"

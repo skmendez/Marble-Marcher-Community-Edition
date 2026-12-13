@@ -30,6 +30,8 @@ async function main(){
       if(process.env.CAPTURE)await page.screenshot({path:path.join(process.env.CAPTURE,'perf-'+name+'.png'),fullPage:true,scale:'css'})
     }
     const tap=id=>page.tap('#'+id,{timeout:5000})
+    const windows=()=>page.evaluate(()=>performance.getEntriesByType('measure')
+      .filter(e=>e.name.startsWith('Sunfold · ')&&e.duration>0).length)
     const done=async()=>{
       await page.waitForSelector('#dashboard',{timeout:100000})
       await page.waitForTimeout(300)
@@ -37,6 +39,19 @@ async function main(){
     }
     await page.goto(origin+'/perf?perf=test')
     await page.waitForSelector('article')
+    assert.equal(await page.getAttribute('footer a','href'),'/?gpu=1')
+    await page.evaluate(()=>{
+      if(navigator.userAgentData){
+        const ua=Object.getPrototypeOf(navigator.userAgentData)
+        ua.getHighEntropyValues=async()=>({model:'Test handset'})
+      }
+    })
+    await page.tap('summary')
+    await page.waitForFunction(()=>document.querySelector('#device').textContent.length>0)
+    if(await page.evaluate(()=>!!navigator.userAgentData))assert.match(await page.innerText('#device'),/Test handset/)
+    assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
+    await page.tap('summary')
+    await page.evaluate(()=>scrollTo(0,0))
     await picture('mobile')
     assert.equal(await page.locator('article').count(),6)
     assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
@@ -49,6 +64,8 @@ async function main(){
       const result=await read()
       console.log('Browser Hz',result.hz,result.backend)
       assert.ok(result.hz>0 && result.samples.length===9)
+      assert.equal(await windows(),9)
+      assert.ok(!JSON.stringify(reports).includes('Test handset'))
       for(const s of result.samples){
         assert.ok(s.passes>0 && s.wallMs>0 && s.rate>0)
         assert.ok(s.gpuMs===null || s.gpuMs>0)
@@ -79,6 +96,8 @@ async function main(){
     await done()
     await picture('all')
     assert.equal(await page.locator('.reading:visible').count(),6)
+    assert.equal(await windows(),6)
+    assert.ok(!JSON.stringify(reports).includes('Test handset'))
     assert.equal(reports.filter(r=>r.event==='sample').length,6)
     assert.ok(reports.every(r=>r.source==='test'&&r.page==='benchmark'))
     assert.ok(statuses.length===reports.length && statuses.every(n=>n===204))

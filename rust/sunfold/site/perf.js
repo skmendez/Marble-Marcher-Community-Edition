@@ -21,6 +21,23 @@ function message(text,error=false){
   $('notice').textContent=text
   $('notice').classList.toggle('error',error)
 }
+// Request optional model information only when the user opens the panel.
+// Never add device details to saved results or performance uploads.
+async function showDevice(){
+  const hints=navigator.userAgentData
+  const brands=hints?.brands||[]
+  const browser=brands.find(b=>b.brand!=='Chromium'&&!/^Not/i.test(b.brand))||
+    brands.find(b=>b.brand==='Chromium')
+  let model,adapter
+  try {model=(await hints?.getHighEntropyValues?.(['model']))?.model} catch {}
+  try {adapter=await navigator.gpu?.requestAdapter()} catch {}
+  const info=adapter?.info
+  const gpu=info?.isFallbackAdapter?'Software WebGPU':
+    [info?.vendor,info?.architecture].filter(Boolean).join(' ')||
+    (adapter?'WebGPU':'WebGPU unavailable')
+  $('device').textContent=[model,hints?.platform,browser&&browser.brand+' '+browser.version,
+    gpu,adapter?.features.has('timestamp-query')&&'GPU timestamps'].filter(Boolean).join(' · ')
+}
 function history(){
   try{return JSON.parse(localStorage.getItem(store)||'{}')||{}}catch{return {}}
 }
@@ -149,6 +166,13 @@ function check(run){
   if(document.hidden)throw Error('Tab hidden. Run again to resume testing.')
   if(run.profile!==profile())throw Error('Screen size changed. Run again at this size.')
 }
+// Label the measured windows on the browser's User Timing track. These
+// spans include the wait between frames and exclude the warm-up.
+function traceWindow(name,start,end){
+  const label='Sunfold · '+name
+  performance.clearMeasures(label)
+  performance.measure(label,{start,end})
+}
 const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve))
 async function prepare(){
   if(renderer)return
@@ -197,7 +221,7 @@ async function scenario(run,index,position){
     const measuring=warm && start-warm>=1000
     if(measuring){
       advance(epoch?Math.min(seconds,(start-epoch)/1000):0)
-      if(adaptive&&!software)pixels=flightBudget(motion,gpu,ship,canvas,timestamp-lastTime,!previous)
+      if(adaptive&&!software)pixels=flightBudget(motion,gpu.motion_ms(),ship,canvas,timestamp-lastTime,!previous)
     }
     lastTime=timestamp
     const draw=performance.now()
@@ -227,6 +251,7 @@ async function scenario(run,index,position){
     }
     if(start-epoch>=total && times.length>=2)break
   }
+  traceWindow(route.name+' · '+run.mode,epoch,lastSubmit)
   const result=summarize(row,times,skipped,software?'Software':'WebGPU')
   const old=results[index]
   if(old?.backend===result.backend)result.previous=old.fps
@@ -302,6 +327,7 @@ async function measure(run,scene,task,pixels){
     let perFrame=performance.now()-start
     check(run)
     $('rate').textContent='Timing offscreen'
+    const measured=performance.now()
     // Aim for ~70 ms batches so Stop stays responsive on faster phones.
     // Only the first draw includes cold compilation or texture setup.
     for(let i=0;i<32 && row.ms<650;i++){
@@ -324,6 +350,7 @@ async function measure(run,scene,task,pixels){
         row.probes++
       }
     }
+    traceWindow('GPU check · '+routes[scene].name+' · '+width+'×'+height,measured,performance.now())
     return row
   }finally{test.free()}
 }
@@ -423,6 +450,7 @@ async function run(indices){
 }
 
 routes.forEach(register)
+$('about').addEventListener('toggle',showDevice,{once:true})
 $('build').textContent='Build '+build
 $('download').onclick=download
 $('stop').onclick=()=>interrupt('Stopped.')

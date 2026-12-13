@@ -136,6 +136,12 @@ main {background:linear-gradient(#717f82,#c9bfad)}
 #bearing i {font:12px system-ui;display:block;margin-top:3px;color:#ffdfa9;font-variant-numeric:tabular-nums}
 #warp {position:absolute;top:max(22px,env(safe-area-inset-top));right:var(--right);background:#09132099;border:1px solid #d6edff44}
 #warp[aria-pressed=true] {color:var(--gold)}
+#gpuMeter {position:absolute;top:max(22px,env(safe-area-inset-top));left:var(--left);pointer-events:none;
+  white-space:pre;font:12px/1.6 system-ui;font-variant-numeric:tabular-nums;color:#c7d7e4;
+  padding:7px 12px;border-radius:12px;background:#07101de6;border:1px solid #d6edff33}
+#gpuMeter::first-line {font-weight:600;color:#99ebd9}
+#bearing:not([hidden])~#gpuMeter {top:calc(max(24px,env(safe-area-inset-top)) + 54px)}
+#cover:not([hidden])~#gpuMeter {display:none}
 #burn #execute:disabled {background:#433332;color:#ffcca7}
 #cover {position:absolute;inset:0;background:#0109126e;display:grid;place-items:center;backdrop-filter:blur(8px);padding:max(12px,env(safe-area-inset-top)) 12px calc(58px + var(--base))}
 #back {right:var(--right)}

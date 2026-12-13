@@ -84,6 +84,8 @@ dd {margin:3px 0 0;color:var(--paper);font-size:14px}
 footer {gap:16px;align-items:flex-start;border-top:var(--line);margin-top:42px;padding-top:12px;font-size:12px;color:var(--dim)}
 footer>div {display:flex;flex-direction:column;flex-shrink:0;align-items:flex-start}
 #build {font:11px/2 ui-monospace,monospace}
+footer a {min-height:44px;color:var(--paper)}
+#device {color:var(--mint);overflow-wrap:anywhere}
 [data-performance][aria-pressed=true] {color:var(--mint)}
 details {max-width:480px}
 summary {text-align:right;padding:13px 0;white-space:nowrap}

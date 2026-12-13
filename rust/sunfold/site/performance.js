@@ -182,12 +182,12 @@ export function performanceLog(build,benchmark=false) {
 
 // Only allow the extra tiers when the ship has room to turn. A timing
 // from empty space can arrive just as the pilot points at a nearby fold.
-export function flightBudget(controller,gpu,ship,canvas,interval,paused){
+export function flightBudget(controller,passMs,ship,canvas,interval,paused){
   const nearest=ship.nearest()
   const distance=ship.distance(nearest)
   const limit=distance<10?810000:distance<13?1080000:distance<16?1440000:2150000
   const display=canvas.clientWidth*canvas.clientHeight*devicePixelRatio**2
-  return controller(interval,paused,gpu.motion_ms(),Math.min(limit,display))
+  return controller(interval,paused,passMs,Math.min(limit,display))
 }
 
 // Motion only. The controller runs locally even when sharing is off.

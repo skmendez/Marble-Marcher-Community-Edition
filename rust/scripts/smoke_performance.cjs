@@ -31,12 +31,13 @@ async function main(){
       if(url.origin!==origin||!fs.existsSync(file))return route.abort()
       return route.fulfill({path:file})
     })
-    const ready=async()=>{
-      await page.goto(origin+'/?perf=test')
+    const ready=async(extra='')=>{
+      await page.goto(origin+'/?perf=test'+extra)
       await page.waitForSelector('body[data-ready=flight]',{state:'attached'})
       await page.waitForFunction(()=>document.querySelector('#world').width>340)
     }
     await ready()
+    assert.equal(await page.locator('#gpuMeter').count(),0)
     await page.tap('#plot')
     // A long deliberate pause should never appear as a slow frame.
     await page.waitForTimeout(1400)
@@ -58,8 +59,21 @@ async function main(){
     const total=reports.length
     await page.tap('#guide [data-performance]')
     assert.equal(await page.locator('#guide [data-performance]').getAttribute('aria-pressed'),'false')
-    await ready()
-    await page.waitForTimeout(500)
+    await ready('&gpu=1')
+    await page.waitForFunction(()=>document.querySelector('#gpuMeter').textContent.includes('Idle'))
+    await page.tap('#plot')
+    assert.equal(await page.isVisible('#gpuMeter'),false)
+    await page.tap('#insert')
+    const supported=await page.evaluate(async()=>(await navigator.gpu.requestAdapter()).features.has('timestamp-query'))
+    await page.waitForFunction(timing=>{
+      const text=document.querySelector('#gpuMeter').textContent
+      return /\d+\.\d fps/.test(text)&&(!timing||/\d+\.\d ms/.test(text))
+    },supported)
+    const reading=await page.innerText('#gpuMeter')
+    assert.match(reading,/\d+ × \d+/)
+    assert.ok(!reading.includes('%'))
+    console.log('Local timing with sharing off',reading)
+    if(process.env.CAPTURE)await page.screenshot({path:path.join(process.env.CAPTURE,'live-gpu.png')})
     assert.equal(reports.length,total,'opt-out did not persist')
     await page.tap('#roseKey')
     await page.tap('#flightHelp')

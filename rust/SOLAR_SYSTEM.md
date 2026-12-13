@@ -129,13 +129,34 @@ resolution limit leaves detail on the table during a transfer.
 | Open space | 0.90 ms | 2.44 ms | 4.48 ms |
 | Amber Vault | 15.77 ms | 33.77 ms | 76.11 ms |
 
-* [ ] Sample the actual flight render pass asynchronously and keep at most
+* [x] Sample the actual flight render pass asynchronously and keep at most
   one outstanding readback. Keep the existing cadence fallback.
-* [ ] Raise the ceiling toward the display resolution when sustained
+* [x] Raise the ceiling toward the display resolution when sustained
   measurements show headroom in open space. React before arrival, protect
   frame pacing near terrain and leave settled and fixed views unchanged.
-* [ ] Replay the measured loads, check the timing path with WebGPU,
+* [x] Replay the measured loads, check the timing path with WebGPU,
   compare fixed-size images and verify the live preview.
+
+The controller reads a timestamp pair roughly every six moving frames.
+Timing is local and works with performance sharing off. In a replay of
+the phone's fixed-view costs it reached the 2.15 million pixel ceiling
+in open space. All ten fixed-size captures matched the previous build.
+Actual adaptive pacing on the phone still needs a new measurement.
+
+### Live GPU diagnostics
+
+* [x] Offer an optional flight view showing the sampled cost of one pass,
+  submission rate and actual dimensions. Clear obsolete timings at rest
+  and after a size change. Keep the normal flight screen quiet.
+* [x] Show the browser's available device information on the benchmark
+  page without adding it to the private timing reports.
+* [x] Check the flight overlay and benchmark in a mobile-sized browser.
+
+The [timing view](README.md#live-gpu-timing) worked with sharing off in
+Chromium on the private preview. The benchmark labels the measured part
+of each route and each offscreen size in User Timing. A DevTools trace
+captured the beginning and end of the Open space interval. For device
+load, compare those intervals with the phone's own GPU counters.
 
 ## The first flight
 

@@ -57,9 +57,9 @@ function simulate(){
       const x=Math.min(pixels/1000,2108)
       const [a,b,c]=times||[0,0,0]
       const ms=x<330?a*x/330:x<809?a+(b-a)*(x-330)/479:b+(c-b)*(x-809)/1299
-      const gpu={motion_ms:()=>age%6===3?ms:0}
+      const sample=age%6===3?ms:0
       const ship={nearest:()=>1,distance:()=>distance}
-      const next=flightBudget(control,gpu,ship,screen,16.64,false)
+      const next=flightBudget(control,sample,ship,screen,16.64,false)
       age=next===pixels?age+1:0
       pixels=next
       sizes.push(pixels)
