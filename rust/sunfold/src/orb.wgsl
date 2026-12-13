@@ -159,8 +159,8 @@ fn hull(d:vec3f,n:vec3f,sun:vec3f,hullLight:f32)->vec3f {
     return c*(1.-.94*contact);
 }
 
-// Integrate a short, tapered exhaust opposite the actual thrust vector.
-// Clip against the first solid, including the near side of the glass.
+// One continuous plume centred on the pole opposite the applied thrust.
+// The first surface (including glass) clips the volume at the hull.
 fn drive(rd:vec3f,limit:f32)->vec3f {
     let power=length(f.engine.xyz);
     if power<.025 {return vec3f(0.);}
@@ -169,7 +169,7 @@ fn drive(rd:vec3f,limit:f32)->vec3f {
     let centre=f.pearl.xyz+axis*radius*1.41;
     let depth=dot(centre,rd);
     let mid=(rd*depth-centre)/radius;
-    let span=1.21-dot(mid,mid);
+    let span=1.-dot(mid,mid);
     if span<=0. {return vec3f(0.);}
     let lo=-sqrt(span);
     let hi=min(-lo,(limit-depth)/radius);
@@ -180,16 +180,19 @@ fn drive(rd:vec3f,limit:f32)->vec3f {
         let p=mid+rd*(lo+step*(f32(i)+.5))+axis*1.41;
         let h=dot(p,axis);
         let r=p-axis*h;
-        let gap=h-sqrt(max(0.,1.-dot(r,r)));
-        if gap<0. || h<.55 {continue;}
-        let turbulence=noise(vec2f(r.y+r.x,r.z-r.y)*6.+vec2f(gap*2.,f.orb.w*2.));
-        let thread=noise(vec2f(r.x+r.z,r.y-r.z)*17.+vec2f(gap+2.*turbulence,f.orb.w*3.));
-        let filament=mix(thread,turbulence,.42);
-        let fall=exp(-gap*(5.8-3.4*filament));
-        let edge=1.-smoothstep(.38,.83,length(r)+.25*gap-.14*filament);
-        total+=mix(vec3f(.05,.23,1.),vec3f(.53,.87,1.),fall)*edge*fall*filament*filament;
+        let gap=max(0.,h-1.);
+        let width=.40-.18*smoothstep(0.,1.3,gap);
+        let radial=dot(r,r)/(width*width);
+        // Keep the centre smooth. Disturb only the faint outer gas so
+        // turbulence can never split the luminous core into separate jets.
+        let flow=noise(vec2f(r.y+r.x,r.z-r.y)*4.+vec2f(gap*2.-f.orb.w*2.,gap));
+        let fringe=smoothstep(.55,2.4,radial)*(flow-.5);
+        let density=exp(-radial-2.65*gap+fringe);
+        let fade=smoothstep(.69,.98,h)*(1.-smoothstep(.88,1.35,gap));
+        let colour=mix(vec3f(.065,.24,1.),vec3f(.64,.89,1.),density);
+        total+=colour*density*fade;
     }
-    return total*(step*power*6.);
+    return total*(step*power*5.);
 }
 
 // A thin bow shock at the leading surface. The two shell intersections
