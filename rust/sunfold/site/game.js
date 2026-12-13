@@ -7,8 +7,11 @@ const $ = id => document.getElementById(id)
 const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']
 const photos = ['choir.jpg', 'bloom.jpg', 'glacier.jpg', 'amber.jpg']
 const search = new URLSearchParams(location.search)
-const relief = search.has('relief')
-const planetoids = relief || search.has('planetoids')
+const world = Number(search.get('voyage'))
+const voyage = search.has('voyage') ? (Number.isInteger(world) && world>=1 && world<=12 ? world : 2) : 0
+const systemIndex = Math.floor((voyage-1)/4)
+const relief = !voyage && search.has('relief')
+const planetoids = voyage>0 || relief || search.has('planetoids')
 const canvas = $('world')
 const choir = new Choir()
 const perf = performanceLog('__SUNFOLD_BUILD__')
@@ -18,7 +21,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
 const down = new Set()
 const fingers = new Map()
 const stick = {x:0, y:0, id:null}
-const savedKey = relief ? 'sunfold.relief1' : planetoids ? 'sunfold.planetoids1' : 'sunfold.atlas1'
+const savedKey = voyage ? 'sunfold.voyage1.'+systemIndex : relief ? 'sunfold.relief1' : planetoids ? 'sunfold.planetoids1' : 'sunfold.atlas1'
 let me, gpu, sun = homeSun, memory = {pins:[], voices:0}
 let panel, quiet = false, seek = null, breath = null, pulse = 0, resonance = 0
 let notice, dirty = true, settled = false, lastChange = 0, lastFrame = 0
@@ -516,8 +519,9 @@ async function start() {
   load()
   const survey = new URLSearchParams(location.search).has('atlas') || location.hash.startsWith('#view=')
   if (planetoids && !survey) {
-    document.title = relief ? 'Fractal surfaces · Sunfold' : 'Planetoids · Sunfold'
-    if(relief)me.use_relief()
+    document.title = voyage ? 'Voyage · Sunfold' : relief ? 'Fractal surfaces · Sunfold' : 'Planetoids · Sunfold'
+    if(voyage)me.use_voyage(systemIndex)
+    else if(relief)me.use_relief()
     else me.use_planetoids()
   }
   const renderer = await makeRenderer(canvas,me,survey,!survey)

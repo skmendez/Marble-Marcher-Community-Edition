@@ -205,3 +205,19 @@ main {background:linear-gradient(#717f82,#c9bfad)}
   #relief {left:calc(var(--left) + 60px);transform:none;bottom:var(--base)}
   #relief label {grid-template-columns:auto min(15vw,150px)}
 }
+
+#destination {position:relative;display:flex;align-items:center;justify-content:center;min-height:40px}
+.voyaging #destination {padding:0 6px}
+.voyaging #destination::after {content:"▾";margin-left:7px;color:var(--gold);font-size:12px}
+#destination:focus-within {outline:1px solid var(--gold);border-radius:18px}
+#voyage {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+@media(max-width:440px){
+  .voyaging #moon {font-size:16px;min-width:0}
+  .voyaging #prevMoon,.voyaging #nextMoon {min-width:34px}
+  .voyaging #arrive,.voyaging #roll {padding:0 10px}
+}
+@media(max-width:385px){
+  .voyaging #moon {max-width:84px;white-space:normal;line-height:1.04;font-size:14px}
+  .voyaging #destination {padding:0 2px}
+  .voyaging #arrive,.voyaging #roll {font-size:12px;padding:0 6px}
+}

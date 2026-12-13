@@ -125,6 +125,19 @@ pub enum BakedField<'a> {
 }
 
 impl Object {
+    /// Keep a copy of the seed before each successive fold and at the end.
+    /// The nested tree shares prefixes, so each step is evaluated once per
+    /// distance query. ScaleTranslate already updates the distance divisor.
+    pub fn accumulate(self, steps: impl IntoIterator<Item = Fold>) -> Self {
+        let steps: Vec<_> = steps.into_iter().collect();
+        steps.into_iter().rev().fold(self.clone(), |base, fold| {
+            Self::Union(Box::new(self.clone()), Box::new(Self::Fractal {
+                fold,
+                base: Box::new(base),
+            }))
+        })
+    }
+
     /// Whether every parameter handle referenced anywhere in this tree
     /// (recursively, including any nested `Fold`) is a valid index into a
     /// `Params` table with `slot_count` slots. A decoded `Scene` (`scene_

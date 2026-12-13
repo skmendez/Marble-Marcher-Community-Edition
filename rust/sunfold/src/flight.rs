@@ -118,6 +118,16 @@ impl Flight {
     pub fn use_planetoids(&mut self) {
         self.set_gallery(Gallery::Planetoids);
     }
+    /// Populate the world picker without building the other two systems.
+    pub fn voyage_name(&self, id: usize) -> String {
+        if id >= 12 {
+            return String::new();
+        }
+        Gallery::Voyage(id / 4).name(id % 4).into()
+    }
+    pub fn use_voyage(&mut self, system: usize) {
+        self.set_gallery(Gallery::Voyage(system.min(2)));
+    }
     pub fn use_relief(&mut self) {
         self.set_gallery(Gallery::Relief);
     }
@@ -1012,6 +1022,45 @@ mod tests {
             s.tick(DVec3::ZERO, false);
         }
     }
+    #[test]
+    fn voyage_land_roll_and_lift() {
+        let mut f = Flight::new();
+        for system in 0..3 {
+            f.use_voyage(system);
+            for i in 0..COUNT {
+                let name = f.name(i);
+                assert_eq!(name, f.voyage_name(4 * system + i));
+                f.visit(i, false);
+                f.look(-0.7, 0.2, 0.);
+                f.visit(i, true);
+                assert!(f.parked() && f.contact && f.nearest() == i, "{name}");
+                assert!(f.eye(false).distance(f.p) > 10. * HULL, "{name}");
+                let start = f.p - f.bodies[i].p;
+                let mut ticks = 0;
+                for _ in 0..120 {
+                    f.advance(STEP, 0., 0., 1., false);
+                    if f.contact {
+                        ticks += 1;
+                    }
+                    assert!(f.gap(f.p, &f.bodies) >= -SKIN, "{name}");
+                }
+                let travel = (f.p - f.bodies[i].p - start).length() / HULL;
+                println!("{name} {ticks} contact ticks {travel:.2} hull radii");
+                assert!(ticks >= 60 && travel > 4., "{name}");
+                f.visit(i, true);
+                f.advance(0.15, 0., 1., 0., true);
+                assert!(!f.parked() && f.clearance() > 0.001, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn voyage_transfers() {
+        for system in 0..3 {
+            check_transfers(Gallery::Voyage(system));
+        }
+    }
+
     #[test]
     fn relief_roll() {
         let mut f = Flight::new();

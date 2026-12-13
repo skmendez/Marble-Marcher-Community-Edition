@@ -121,6 +121,14 @@ impl CodeWriter {
     /// Emit one [`Fold`] step. See the emission table in DESIGN.md §5.
     fn emit_fold(&mut self, fold: &Fold) {
         match fold {
+            Fold::Chart(chart) => self.raw(chart.wgsl()),
+            Fold::Extrude { extent } => self.writeln(&format!(
+                "{{ let e=abs({}); p=vec4f(p.xyz-clamp(p.xyz,-e,e),p.w); }}", extent.wgsl()
+            )),
+            Fold::PowerInversion { radius, exponent } => self.writeln(&format!(
+                "{{ let r=length(p.xyz); let a=max(1e-6,abs({})); if r>a {{ p=vec4f(p.xyz*pow(a/r,clamp({},0.,2.)),p.w); }} }}",
+                radius.wgsl(), exponent.wgsl()
+            )),
             Fold::Relief { profile, levels } => self.raw(&profile.wgsl(levels.wgsl(), self.color_pass)),
             Fold::Meridian { major } => self.writeln(&format!(
                 "p = vec4f(length(p.xz) - {}, 0., p.y, p.w);", major.wgsl()

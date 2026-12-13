@@ -47,14 +47,15 @@ function flightMeter(){
 function startFlight(detail,native) {
   const samples=sampleBudget()
   const ship = new Flight()
-  if(relief)ship.use_relief()
+  if(voyage)ship.use_voyage(systemIndex)
+  else if(relief)ship.use_relief()
   else if(planetoids)ship.use_planetoids()
   ship.restore_voices(memory.voices)
   const speed = $('velocity')
   const control = $('drive')
   const meter = flightMeter()
   const fingers = new Map()
-  const archive = relief ? 'sunfold.relief-pins1' : planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
+  const archive = voyage ? 'sunfold.voyage-pins1.'+systemIndex : relief ? 'sunfold.relief-pins1' : planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
   let pins = []
   try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&p.state.length===19) } catch {}
   let modal = null, first = false, tracking = false, hold, previous, stamp = 0
@@ -64,7 +65,30 @@ function startFlight(detail,native) {
   const bodyName = i=>ship.name(i)
   const tour = $('tour')
   let chapter=1, onGround=false, rolling=false
+  const picker=$('voyage')
+  if(voyage){
+    $('voyageLink').href='?planetoids'
+    $('voyageLink').textContent='First gallery ↗'
+    tour.classList.add('voyaging')
+    for(let i=0;i<12;i++){
+      const label=String(i+1).padStart(2,'0')+'  '+ship.voyage_name(i)
+      picker.add(new Option(label,i))
+    }
+    picker.hidden=false
+    picker.onchange=()=>{
+      visit(Number(picker.value)-4*systemIndex)
+      picker.blur()
+    }
+  }
   function visit(index,land=false) {
+    if(voyage){
+      const id=(4*systemIndex+index+12)%12
+      const url=new URL(location.href)
+      url.searchParams.set('voyage',id+1)
+      url.hash=''
+      if(Math.floor(id/4)!==systemIndex)return location.assign(url)
+      if(!$('flight').hidden||!location.hash.startsWith('#flight='))history.replaceState(null,'',url)
+    }
     clearInput()
     tracking=false
     rate=1
@@ -82,6 +106,10 @@ function startFlight(detail,native) {
     chapter=index
     onGround=land
     $('moon').textContent=bodyName(chapter)
+    if(voyage){
+      picker.value=4*systemIndex+chapter
+      document.title=bodyName(chapter)+' · Sunfold'
+    }
     $('arrive').textContent=land?'Wide view':'Land'
     $('roll').hidden=!land
   }
@@ -121,7 +149,7 @@ function startFlight(detail,native) {
     roll.onkeyup=()=>{rolling=false}
     roll.onblur=()=>{rolling=false}
     const slot=Number(search.get('relief'))-1
-    visit(relief?(Number.isInteger(slot)&&slot>=0&&slot<4?slot:2):1)
+    visit(voyage?(voyage-1)%4:relief?(Number.isInteger(slot)&&slot>=0&&slot<4?slot:2):1)
   }
   // 100 metres per simulation unit. Show altitude only close to the ground.
   function telemetry() {
@@ -216,7 +244,7 @@ function startFlight(detail,native) {
         if(ship.restore(state)){tracking=false;dismiss()}
       }
       const link=iconButton('Copy link','share',async ()=>{
-        const url=location.origin+location.pathname+(relief?'?relief':planetoids?'?planetoids':'')+'#flight='+state.join(',')
+        const url=location.origin+location.pathname+(voyage?'?voyage='+(systemIndex*4+Math.min(state[1],3)+1):relief?'?relief':planetoids?'?planetoids':'')+'#flight='+state.join(',')
         try {await navigator.clipboard.writeText(url); acknowledge(link)}
         catch { prompt('Link',url) }
       })
@@ -405,7 +433,7 @@ function startFlight(detail,native) {
       else setTools(false)
       return
     }
-    if(modal)return
+    if(modal||e.target===picker)return
     if(e.target===$('zoom')&&e.code.startsWith('Arrow'))return
     if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()
     if(e.repeat)return

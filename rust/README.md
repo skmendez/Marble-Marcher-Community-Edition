@@ -2,6 +2,8 @@
 
 [Play on the tailnet](https://latch.tail68850f.ts.net:8445/) · [Flight benchmark](https://latch.tail68850f.ts.net:8445/perf) · [12-second flight](sunfold/media/studies.mp4) · [Phone](sunfold/media/landing.png) · [System](sunfold/media/system.png) · [Burn](sunfold/media/burn.png) · [Design](SOLAR_SYSTEM.md)
 
+[Voyage · twelve playable worlds](https://latch.tail68850f.ts.net:8446/?voyage=2) · [Screenshots, math and performance](VOYAGE.md). Tap the name to choose a world, then land and hold Roll.
+
 [Explore four new planetoids](https://latch.tail68850f.ts.net:8446/) · [Screenshots, folds and timings](PLANETOIDS.md). Add `?planetoids` to any build of this branch.
 
 [Zoom into four fractal surfaces](https://latch.tail68850f.ts.net:8446/?relief) · [Screenshots, distance bounds and timings](RELIEF.md). Add `?relief` to any build of this branch.

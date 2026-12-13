@@ -200,6 +200,75 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
             base=mix(base,vec3f(.63,.89,1.),smoothstep(.56,.94,colour));
         }
     }
+    if VOYAGE!=0u {
+        // Pigments follow physical height, creases, and local orientation.
+        let id=(max(1u,VOYAGE)-1u)*4u+k;
+        let r=length(p);
+        let edge=abs(dot(n,p/max(r,.001)));
+        let facet=dot(abs(n),vec3f(.28,.44,.17));
+        var s=.45+.21*facet+.16*mineral+.06*grain;
+        var dark=vec3f(.008,.04,.055);
+        var light=vec3f(.1,.79,.52);
+        var accent=vec3f(1.,.75,.28);
+        switch id {
+            case 0u: {
+                s+=.18*sin(5.*r+2.*p.y);
+                if abs(length(p.xz)-2.08)<.33 && abs(p.y)<.33 {light=vec3f(.96,.43,.09);}
+            }
+            case 1u: {
+                dark=vec3f(.086,.009,.025); light=vec3f(.95,.29,.03);
+                s=.26+.57*smoothstep(3.30,3.54,r)+.095*grain+.09*edge;
+            }
+            case 2u: {
+                dark=vec3f(.028,.004,.12); light=vec3f(.6,.11,.67); accent=vec3f(1.,.61,.64);
+                s=.17+.59*smoothstep(2.85,4.05,r)+.15*edge;
+            }
+            case 3u: {
+                dark=vec3f(.02,.012,.057);light=vec3f(.16,.47,.74);accent=vec3f(1.,.78,.53);
+                s=.32+.5*abs(n.y)+.11*grain+.065*sin(r*21.);
+            }
+            case 4u: {
+                light=vec3f(.05,.71,.67); accent=vec3f(1.,.58,.22);
+                s+=.25*sin(8.*p.y+3.*r);
+            }
+            case 5u: {
+                dark=vec3f(.017,.014,.042);light=vec3f(.52,.39,.20);accent=vec3f(.55,.94,1.);
+                s=.12+.48*smoothstep(2.2,3.4,r)+.30*facet+.12*grain;
+            }
+            case 6u: {
+                dark=vec3f(.006,.011,.13);light=vec3f(.16,.54,.91);accent=vec3f(.82,1.,1.);
+                s+=.18*cos(6.*r);
+            }
+            case 7u: {
+                dark=vec3f(.09,.002,.025);light=vec3f(.84,.07,.085);
+                s=.16+.58*smoothstep(2.73,3.4,r)+.1*grain+.14*facet;
+                if r<2.6 {s=.97;}
+            }
+            case 8u: {
+                let v=normalize(p.xz);
+                let d=vec2f(length(p.xz)-2.65,p.y);
+                let strand=vec2f(dot(d,vec2f(v.x*v.x-v.y*v.y,-2.*v.x*v.y)),dot(d,vec2f(2.*v.x*v.y,v.x*v.x-v.y*v.y)));
+                light=select(vec3f(.05,.56,.63),vec3f(.93,.12,.19),strand.y>.0);
+                if strand.x>.18 {light=vec3f(1.,.53,.042);}
+                s+=.085*cos(r*10.);
+            }
+            case 9u: {
+                dark=vec3f(.033,.008,.032);light=vec3f(.79,.23,.038);
+                s=.47+.12*grain+.31*edge;
+                if r<2.5 {light=vec3f(.02,.46,.74);}
+            }
+            case 10u: {
+                dark=vec3f(.002,.026,.046);light=vec3f(.045,.6,.47);
+                s=.1+.75*smoothstep(3.075,3.268,r)+.09*edge;
+            }
+            default: {
+                dark=vec3f(.024,.009,.068);light=vec3f(.38,.22,.85);accent=vec3f(.84,.74,1.);
+                s+=.23*sin(4.*r);
+            }
+        }
+        base=mix(dark,light,smoothstep(.19,.89,s));
+        base=mix(base,accent,smoothstep(.77,1.,s));
+    }
     let lamp=f.pearl.xyz-f.worlds[k].sphere.xyz-p;
     let dist=length(lamp);
     let polyp=length(p);
@@ -217,7 +286,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
     let fleck=smoothstep(.15,.43,speck+.26*sand);
     var nacre=mix(albedo,mix(stone[k],vec3f(.94,.88,.68),.66),.54*line+.115*fleck);
 
-    if TERRAIN {nacre=base*(.95+.09*grain+.11*tooth);}
+    if TERRAIN || VOYAGE!=0u {nacre=base*(.95+.09*grain+.11*tooth);}
     // Occlusion at three physical scales plus the local convergence rate.
     let a=max(.006,4.*h);
     var occ=1.;
@@ -225,7 +294,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
         occ=clamp(.39*map(p+n*a)/a+.33*map(p+n*a*4.)/(4.*a)+.28*map(p+n*a*16.)/(16.*a),0.,1.);
     }
     var ao=pow(.05+.95*occ,2.4)*exp(-.012*steps);
-    if TERRAIN {ao=pow(.14+.86*occ,1.7)*exp(-.006*steps);}
+    if TERRAIN || VOYAGE!=0u {ao=pow(.14+.86*occ,1.7)*exp(-.006*steps);}
     let facing=max(0.,dot(n,sun));
     var shadow=0.;
     if facing>.001 {shadow=visibility(p,n,sun,h);}
@@ -254,7 +323,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
                *(.08+daylight*min(1.65,direct)*select(.27,.96,air_radius(k)>0.));
     }
     if GALLERY {hemi+=vec3f(.119,.15,.23);}
-    if TERRAIN {
+    if TERRAIN || VOYAGE!=0u {
         hemi+=vec3f(.12,.12,.17);
         warm*=.74;
         let fill=normalize(-rd+vec3f(-.35,.67,.23));
@@ -275,7 +344,7 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
     let point=fire[k]*(.5+.5*dot(n,-p/max(.0001,polyp)))*.21/(.33+polyp*polyp);
     let bounce=vec3f(.22,.48,.5)*min(.35,4.*gap*gap)*max(.08,dot(n,lamp*inv));
     var c=nacre*(diffuse+point+bounce+.044)*contact;
-    if GALLERY && !TERRAIN && k==3u {
+    if GALLERY && !TERRAIN && VOYAGE==0u && k==3u {
         let ember=1.-smoothstep(.42,1.43,length(vec2f(length(p.xz)-2.47,p.y)));
         c+=ember*ember*vec3f(1.1,.145,.012)*contact;
     }

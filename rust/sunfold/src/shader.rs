@@ -27,6 +27,10 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     let slots = island.params.slots().len();
     let gallery = flight && explorer.gallery != crate::planetoids::Gallery::Off;
     let relief = gallery && explorer.gallery == crate::planetoids::Gallery::Relief;
+    let voyage = match explorer.gallery {
+        crate::planetoids::Gallery::Voyage(system) if flight => system + 1,
+        _ => 0,
+    };
     let stone = if gallery {
         gallery_functions(explorer)
     } else {
@@ -47,6 +51,7 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
         "const FLIGHT:bool={flight};
 const GALLERY:bool={gallery};
 const TERRAIN:bool={relief};
+const VOYAGE:u32={voyage}u;
 {switches}
 const N:u32={COUNT}u;
 const RELIEF:f32={RELIEF};
@@ -182,6 +187,11 @@ fn validate_gallery() {
     me.use_planetoids();
     validate_module(&source(&me, true, None));
     validate_module(&samples(&me));
+    for system in 0..3 {
+        me.use_voyage(system);
+        validate_module(&source(&me, true, None));
+        validate_module(&samples(&me));
+    }
     me.use_relief();
     validate_module(&source(&me, true, None));
     validate_module(&samples(&me));

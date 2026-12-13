@@ -1,7 +1,10 @@
 <div id="flight" hidden>
   <nav id="tour" hidden aria-label="Planetoid gallery">
     <button id="prevMoon" aria-label="Previous planetoid">‹</button>
-    <span id="moon" aria-live="polite"></span>
+    <span id="destination">
+      <span id="moon" aria-live="polite"></span>
+      <select id="voyage" hidden aria-label="Choose one of twelve worlds"></select>
+    </span>
     <button id="nextMoon" aria-label="Next planetoid">›</button>
     <button id="arrive" title="Toggle landing (L)">Land</button>
     <button id="roll" hidden title="Hold to roll forward (W)">Roll</button>
@@ -39,6 +42,7 @@
         <dt>Flight plan</dt><dd class="touch">Orbit icon</dd><dd class="keys">M</dd>
       </dl>
       <div class="actions"><button id="home">Return home</button><button id="survey">Survey atlas</button></div>
+      <a class="benchLink" id="voyageLink" href="?voyage">Voyage · 12 worlds ↗</a>
       <a class="benchLink" id="otherWorlds" href="?relief">Fractal surfaces ↗</a>
       <a class="benchLink" href="perf.html" target="_blank" rel="noopener">Flight benchmark ↗</a>
       <button data-performance hidden></button>

@@ -1,5 +1,6 @@
-//! Two galleries of flight bodies. Distances, shadows and rolling
+//! Galleries of flight bodies. Distances, shadows and rolling
 //! all come from these trees. No texture or mesh proxies.
+mod voyage;
 use glam::{dvec3, vec3, DVec3, Vec3};
 use marble_csg::{
     scenes::rotation_mat2, Axis, Fold, IntValue, Mat2Value, Object, ScalarValue::Const, Vec3Value,
@@ -18,10 +19,14 @@ pub enum Gallery {
     Off,
     Planetoids,
     Relief,
+    Voyage(usize),
 }
 
 impl Gallery {
     pub fn name(self, i: usize) -> &'static str {
+        if let Self::Voyage(system) = self {
+            return voyage::NAMES[4 * system + i];
+        }
         if self == Self::Relief {
             ["Cloud Pearls", "Salt Steps", "Crown Coral", "Silk Tide"][i]
         } else {
@@ -30,6 +35,9 @@ impl Gallery {
     }
 
     pub fn body(self, i: usize, levels: IntValue) -> Object {
+        if let Self::Voyage(system) = self {
+            return voyage::body(4 * system + i);
+        }
         if self != Self::Relief {
             return body(i);
         }
@@ -44,6 +52,9 @@ impl Gallery {
     }
 
     pub fn pose(self, i: usize) -> (DVec3, f64, DVec3, DVec3) {
+        if let Self::Voyage(system) = self {
+            return voyage::pose(4 * system + i);
+        }
         if self != Self::Relief {
             return pose(i);
         }
@@ -461,6 +472,10 @@ mod tests {
         for i in 0..4 {
             let moon = Gallery::Relief.body(i, IntValue::Const(9));
             probe(Gallery::Relief.name(i), &|p| moon.de(p.extend(1.), &params));
+        }
+        for (id, name) in voyage::NAMES.iter().enumerate() {
+            let moon = voyage::body(id);
+            probe(name, &|p| moon.de(p.extend(1.), &params));
         }
         for f in [
             Fold::Meridian { major: Const(1.87) },

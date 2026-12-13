@@ -30,6 +30,7 @@
 //! not here — real-time netcode, not CSG geometry, even though it depends
 //! on this crate's public API.
 
+pub mod charts;
 pub mod codegen;
 pub mod expr;
 pub mod fold;

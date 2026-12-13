@@ -42,6 +42,9 @@ impl Explorer {
     pub fn use_planetoids(&mut self) {
         self.gallery = planetoids::Gallery::Planetoids;
     }
+    pub fn use_voyage(&mut self, system: usize) {
+        self.gallery = planetoids::Gallery::Voyage(system.min(2));
+    }
     pub fn use_relief(&mut self) {
         self.gallery = planetoids::Gallery::Relief;
     }

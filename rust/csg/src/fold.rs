@@ -10,6 +10,12 @@ use crate::{Axis, IntValue, Mat2Value, Params, ScalarValue, Vec3Value};
 /// enum instead of a virtual class hierarchy (see DESIGN.md §10.4).
 #[derive(Clone, Debug)]
 pub enum Fold {
+    /// Collapse each interval [-extent, extent] to zero. A sphere seed
+    /// produces a rounded box or capsule, depending on the active axes.
+    Extrude { extent: Vec3Value },
+    /// Exterior radial power law. Exponent 2 agrees with KelvinCap.
+    PowerInversion { radius: ScalarValue, exponent: ScalarValue },
+    Chart(crate::charts::Chart),
     /// Fold a spherical chart into a radius for a relief::RADIUS sphere.
     Relief {
         profile: crate::relief::Relief,
@@ -184,6 +190,20 @@ impl Fold {
     /// invert it. Mirrors the C++ `FoldableBase::Fold(Vector4f&)` overload.
     pub fn fold(&self, p: &mut Vec4, params: &Params) {
         match self {
+            Fold::Chart(chart) => *p = chart.map(p.truncate()).extend(p.w),
+            Fold::Extrude { extent } => {
+                let e = extent.get(params).abs();
+                let q = p.truncate();
+                *p = (q - q.clamp(-e, e)).extend(p.w);
+            }
+            Fold::PowerInversion { radius, exponent } => {
+                let r = p.truncate().length();
+                let a = radius.get(params).abs().max(1e-6);
+                if r > a {
+                    let k = (a / r).powf(exponent.get(params).clamp(0., 2.));
+                    *p = (p.truncate() * k).extend(p.w);
+                }
+            }
             Fold::Relief { profile, levels } => {
                 *p = Vec4::new(0., 0., profile.radius(p.truncate(), levels.get(params)), p.w);
             }
@@ -286,7 +306,10 @@ impl Fold {
     /// `Repeat` recurse.
     pub fn fold_with_history(&self, p: &mut Vec4, hist: &mut Vec<Vec4>, params: &Params) {
         match self {
-            Fold::Relief { .. }
+            Fold::Extrude { .. }
+            | Fold::PowerInversion { .. }
+            | Fold::Chart(_)
+            | Fold::Relief { .. }
             | Fold::Meridian { .. }
             | Fold::KelvinCap { .. }
             | Fold::RadialPleat { .. }
@@ -324,6 +347,35 @@ impl Fold {
     /// pops a fixed number of entries — see DESIGN.md §4).
     pub fn unfold(&self, hist: &mut Vec<Vec4>, n: &mut Vec3, params: &Params) {
         match self {
+            Fold::Extrude { extent } => {
+                let old = hist.pop().expect("fold history underflow");
+                let e = extent.get(params).abs();
+                for i in 0..3 {
+                    n[i] = if n[i] == 0. {
+                        old[i].clamp(-e[i], e[i])
+                    } else {
+                        n[i] + e[i].copysign(n[i])
+                    };
+                }
+            }
+            Fold::PowerInversion { radius, exponent } => {
+                let old = hist.pop().expect("fold history underflow").truncate();
+                let a = radius.get(params).abs().max(1e-6);
+                let power = 1. - exponent.get(params).clamp(0., 2.);
+                if old.length() > a {
+                    let ratio = n.length() / a;
+                    let r = if power.abs() < 1e-5 {
+                        old.length()
+                    } else {
+                        a * ratio.max(1e-7).powf(power.recip()).clamp(1., 1e7)
+                    };
+                    *n = n.try_normalize().unwrap_or_else(|| old.normalize()) * r;
+                }
+            }
+            Fold::Chart(chart) => {
+                let old = hist.pop().expect("fold history underflow").truncate();
+                *n = chart.project(old, *n);
+            }
             Fold::Relief { profile, levels } => {
                 // Approximate level-set projection for the workshop only.
                 // Sunfold uses de() directly, including for swept contact.
@@ -512,6 +564,8 @@ impl Fold {
             Fold::Meridian { major: a } | Fold::RadialPleat { span: a } => {
                 Some((Vec3::ZERO, c.length() + r + a.get(params).abs()))
             }
+            Fold::PowerInversion { .. } | Fold::Chart(_) => None,
+            Fold::Extrude { extent } => Some((c, r + extent.get(params).length())),
             Fold::Relief { .. } => Some((Vec3::ZERO, c.length() + r + 0.53)),
             Fold::KelvinCap { .. } | Fold::GyroidPhase => None,
             // Abs/Menger are compositions of reflections/permutations through
@@ -615,6 +669,16 @@ impl Fold {
                 radius.encode(out);
             }
             Fold::GyroidPhase => out.push(19),
+            Fold::PowerInversion { radius, exponent } => {
+                out.push(21);
+                radius.encode(out);
+                exponent.encode(out);
+            }
+            Fold::Extrude { extent } => {
+                out.push(22);
+                extent.encode(out);
+            }
+            Fold::Chart(chart) => out.extend([23, *chart as u8]),
             Fold::Relief { profile, levels } => {
                 out.extend([20, *profile as u8]);
                 levels.encode(out);
@@ -702,7 +766,11 @@ impl Fold {
             Fold::Meridian { major: a }
             | Fold::RadialPleat { span: a }
             | Fold::KelvinCap { radius: a } => a.handle_valid_for(slot_count),
-            Fold::GyroidPhase => true,
+            Fold::GyroidPhase | Fold::Chart(_) => true,
+            Fold::Extrude { extent } => extent.handle_valid_for(slot_count),
+            Fold::PowerInversion { radius, exponent } => {
+                radius.handle_valid_for(slot_count) && exponent.handle_valid_for(slot_count)
+            }
             Fold::Relief { levels, .. } => levels.handle_valid_for(slot_count),
             Fold::Abs | Fold::Menger => true,
             Fold::SmoothAbs { local, world } | Fold::SmoothMenger { local, world } => {
@@ -835,6 +903,19 @@ impl Fold {
                 (fold, pos)
             }
             19 => (Fold::GyroidPhase, pos),
+            21 => {
+                let (radius, pos) = ScalarValue::decode_at(bytes, pos)?;
+                let (exponent, pos) = ScalarValue::decode_at(bytes, pos)?;
+                (Fold::PowerInversion { radius, exponent }, pos)
+            }
+            22 => {
+                let (extent, pos) = Vec3Value::decode_at(bytes, pos)?;
+                (Fold::Extrude { extent }, pos)
+            }
+            23 => {
+                let chart = *crate::charts::Chart::ALL.get(*bytes.get(pos)? as usize)?;
+                (Fold::Chart(chart), pos + 1)
+            }
             20 => {
                 use crate::relief::Relief;
                 let profile = *[Relief::Blister, Relief::Stair, Relief::Stamp, Relief::Curl]
