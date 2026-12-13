@@ -10,7 +10,9 @@ async function main(){
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM,
     args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader']})
   try {
-    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+    // Service worker installs bypass page.route in the in-memory test.
+    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,
+      serviceWorkers:process.env.LIVE?'allow':'block'})
     const errors=[]
     await page.addInitScript(countDraws)
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
@@ -36,7 +38,7 @@ async function main(){
     },value)
     const first=async()=>{
       await page.waitForSelector('body[data-ready=flight]',{state:'attached',timeout:15000})
-      await page.waitForFunction(()=>document.querySelector('#world').width>350)
+      await page.waitForFunction(()=>window.draws>=3)
     }
     await page.goto(origin)
     await first()
@@ -125,7 +127,7 @@ async function main(){
     await tap('bookmark')
     const pin=()=>page.evaluate(()=>JSON.parse(localStorage['sunfold.orbits1'])[0].state)
     const saved=await pin()
-    assert.equal(saved.length,19)
+    assert.equal(saved.length,21)
     await tap('visor')
     await page.tap('#world')
     await tap('plot')
@@ -171,7 +173,10 @@ async function main(){
     await page.setViewportSize({width:1040,height:585})
     await page.keyboard.press('r')
     await mode('Parked')
-    await page.waitForFunction(()=>document.querySelector('#world').width>850)
+    await page.waitForFunction(()=>{
+      const {width,height}=document.querySelector('#world')
+      return Math.abs(width/height-1040/585)<.01
+    })
     await picture('flight')
     await page.keyboard.press('w',{delay:280})
     await page.keyboard.press('m')

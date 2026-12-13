@@ -1,7 +1,10 @@
 //! Sunfold. Freely explore one continuous space at many scales.
 mod flight;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod frame;
 #[cfg(target_arch = "wasm32")]
 mod gpu;
+mod orb;
 mod planetoids;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod shader;

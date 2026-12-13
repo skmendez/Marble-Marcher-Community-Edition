@@ -1,6 +1,7 @@
 struct Display {
     grid:vec4f, output:vec4f, right:vec4f, up:vec4f, forward:vec4f,
     unused:array<vec4f,8>, centre:vec4f, previous:vec4f, rotation:vec4f,
+    axle:vec4f, rolling:vec4f,
 }
 @group(0) @binding(0) var<uniform> d:Display;
 @group(0) @binding(1) var fresh:texture_2d<f32>;
@@ -45,8 +46,10 @@ fn store(c:vec3f,z:f32)->Image{
         if det>0. && (m.z<0. || m.z>along-sqrt(det)) {
             let t=along-sqrt(det);
             let q=rd*t-centre;
-            let v=d.rotation.xyz;
-            let old=d.previous.xyz+q+2.*cross(v,cross(v,q)+d.rotation.w*q);
+            let cap=abs(dot(q,d.axle.xyz))>=d.axle.w*radius;
+            let turn=select(d.rotation,d.rolling,cap);
+            let v=turn.xyz;
+            let old=d.previous.xyz+q+2.*cross(v,cross(v,q)+turn.w*q);
             let prior=old.xy*(focal/max(-old.z,.00001));
             m=vec4f((prior-plane)*vec2f(.5/d.right.w,-.5),-t,-length(old));
         }else if det<=0. && m.z<0. && d.output.z>0. {

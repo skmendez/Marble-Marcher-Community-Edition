@@ -1,12 +1,11 @@
 //! One exact ray per block per refresh. Keep display pixels and geometry
 //! samples on independent grids. All history stays on the GPU.
-use super::{PassTimer, Renderer, BODY, COUNT, VECTORS};
-use crate::{shader, Explorer};
+use super::{PassTimer, Renderer, COUNT};
+use crate::{frame::*, shader, Explorer};
 use glam::{Quat, Vec3};
 use wasm_bindgen::prelude::*;
 use wgpu::*;
 
-type Frame = [[f32; 4]; VECTORS];
 const HITS: TextureFormat = TextureFormat::Rg32Uint;
 const RGB: TextureFormat = TextureFormat::Rgba8Unorm;
 const FLOAT: TextureFormat = TextureFormat::Rgba16Float;
@@ -214,7 +213,7 @@ impl Detail {
         });
         let params = device.create_buffer(&BufferDescriptor {
             label: Some("Prior pose"),
-            size: 16 * 16,
+            size: (DISPLAY_VECTORS * 16) as u64,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -311,8 +310,8 @@ impl Detail {
         }
     }
 
-    fn parameters(&mut self, w: u32, h: u32, frame: &Frame) -> [[f32; 4]; 16] {
-        let mut p = [[0.; 4]; 16];
+    fn parameters(&mut self, w: u32, h: u32, frame: &Frame) -> [[f32; 4]; DISPLAY_VECTORS] {
+        let mut p = [[0.; 4]; DISPLAY_VECTORS];
         let old = self.previous.as_ref().unwrap_or(frame);
         let xyz = |v: &[f32; 4]| Vec3::new(v[0], v[1], v[2]);
         let delta = |i: usize| (xyz(&old[i]) - xyz(&frame[i])).extend(0.).to_array();
@@ -320,35 +319,26 @@ impl Detail {
             && xyz(&old[3]).dot(xyz(&frame[3])) > 0.95
             && xyz(&old[2]).dot(xyz(&frame[2])) > 0.95
             && old[4][3] == frame[4][3]
-            && xyz(&delta(VECTORS - 3)).length_squared() < 4.;
+            && xyz(&delta(STAR)).length_squared() < 4.;
         if !valid {
             self.grid.phase = 0
         }
         p[0] = self.grid.next();
         p[1] = [w as f32, h as f32, if valid { 1. } else { 0. }, 0.];
-        // The edges of moving vents have no rigid-body reprojection.
-        // Clip stale colour even when the solar camera is stationary.
-        if frame[VECTORS - 3][3] > 0.
-            && xyz(&frame[VECTORS - 3]).length_squared() < 400.
-            && frame[super::CRACKS..VECTORS - 3] != old[super::CRACKS..VECTORS - 3]
-        {
-            p[1][3] = 1.;
-        }
-        // Sand uses the second island's scale parameter as its wind clock.
-        // Survey and the other galleries never change it in flight.
-        let sand = 7 + BODY;
-        if xyz(&frame[sand]).length_squared() < 144. && frame[sand + 5] != old[sand + 5] {
+        // Invalidate non-rigid terrain history independently of the
+        // rotating caps, ignition and cabin motion.
+        if moving_surface(frame, old) {
             p[1][3] = 1.;
         }
         p[2..5].copy_from_slice(&old[1..4]);
         p[4][3] = old[0][3];
-        let q = |a: &Frame| Quat::from_array(a[VECTORS - 2]);
+        let q = |a: &Frame| Quat::from_array(a[ROTATION]);
         p[5] = (q(old).conjugate() * q(frame)).to_array();
         for i in 0..COUNT {
-            p[6 + i] = delta(7 + i * BODY);
+            p[6 + i] = delta(WORLDS + i * BODY);
         }
         p[6 + COUNT] = old[4];
-        p[6 + COUNT + 2] = delta(VECTORS - 3);
+        p[6 + COUNT + 2] = delta(STAR);
         // Resolve hull coverage and rotation at the exact output pixel,
         // independent of which subpixel ran the material shader.
         let camera = |a: &Frame| {
@@ -361,6 +351,13 @@ impl Detail {
             .to_array();
         p[14] = (prior * xyz(&old[4])).extend(old[4][3]).to_array();
         p[15] = (prior * Quat::from_array(p[5]) * current).to_array();
+        // The spherical caps rotate about the axle independently of the
+        // stabilised cabin. Resolve their seams at the display pixel.
+        let axle = current.conjugate() * q(frame).conjugate() * Vec3::X;
+        let roll = old[ORB][0] - frame[ORB][0];
+        p[16] = axle.extend(1.515 / 3.).to_array();
+        p[17] = (prior * q(old).conjugate() * Quat::from_rotation_x(roll) * q(frame) * current)
+            .to_array();
         self.previous = Some(*frame);
         p
     }

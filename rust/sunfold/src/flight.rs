@@ -2,6 +2,7 @@
 //! The camera is a viewer, never part of a collision or a source of velocity.
 use crate::stellar::{cycle, Star, Weather};
 use crate::{
+    orb::{Orb, TRAVEL},
     planetoids::{Gallery, SAND},
     space::{Island, COUNT},
     system::*,
@@ -141,13 +142,16 @@ pub struct Flight {
     remainder: f64,
     pub(crate) attitude: Quat,
     pub(crate) hull: Quat,
+    pub(crate) orb: Orb,
     trim: Quat,
     bank: Vec3,
     spin: Vec3,
     pub(crate) thrust: Vec3,
+    pub(crate) drive_age: f32,
     mode: Mode,
     target: usize,
     normal: DVec3,
+    ground_up: Vec3,
     contact: bool,
     park: bool,
     burn: DVec3,
@@ -195,13 +199,16 @@ impl Flight {
             v: DVec3::ZERO,
             attitude: Quat::IDENTITY,
             hull: Quat::IDENTITY,
+            orb: Orb::default(),
             trim: Quat::IDENTITY,
             bank: Vec3::ZERO,
             spin: Vec3::ZERO,
             thrust: Vec3::ZERO,
+            drive_age: 0.,
             mode: Mode::Assist,
             target: 1,
             normal: DVec3::Y,
+            ground_up: Vec3::Y,
             contact: false,
             park: false,
             burn: DVec3::ZERO,
@@ -472,6 +479,12 @@ impl Flight {
         self.attitude =
             (self.attitude * Quat::from_scaled_axis(Vec3::new(-0.31, 0.33, 0.))).normalize();
         self.start_at(1, HOME, true);
+        // Frame the swept collar and the seat through the glass at home.
+        let up = HOME.normalize().as_vec3();
+        let across = (self.attitude * Vec3::Z).reject_from_normalized(up);
+        self.hull = camera_rotation(across, up) * Quat::from_rotation_y(0.39);
+        self.orb = Orb::at(-1.01, 0.);
+        self.trim = self.hull;
     }
     pub fn clock(&self) -> f64 {
         self.time
@@ -546,11 +559,6 @@ impl Flight {
     }
     pub fn power(&self) -> f32 {
         self.thrust.length()
-    }
-    pub fn stabilizing(&self) -> bool {
-        !self.park
-            && !self.contact
-            && (self.spin.length_squared() > 0.0001 || self.bank.length_squared() > 0.0001)
     }
     pub fn landing(&mut self) -> f32 {
         std::mem::take(&mut self.impact)
@@ -898,10 +906,11 @@ impl Flight {
         if i == SUN || self.sun_overview() {
             self.star.weather().save(&mut s);
         }
+        s.extend([self.orb.roll as f64, self.orb.stroke as f64]);
         s
     }
     pub fn restore(&mut self, s: &[f64]) -> bool {
-        if !matches!(s.len(), 19 | 23 | 32)
+        if !matches!(s.len(), 19 | 21 | 23 | 32 | 34)
             || s.iter().any(|v| !v.is_finite())
             || !(0.0..1e9).contains(&s[0])
         {
@@ -916,15 +925,24 @@ impl Flight {
         let v = b[i].v + DVec3::from_slice(&s[8..]);
         let camera = Quat::from_slice(&s[11..15].iter().map(|x| *x as f32).collect::<Vec<_>>());
         let hull = Quat::from_slice(&s[15..19].iter().map(|x| *x as f32).collect::<Vec<_>>());
-        if p.length() > 1e6
+        // A 23- or 32-value solar pin has weather at index 19. Only
+        // new pins (21 or 34 values) end in the two Orb B2 coordinates.
+        let (roll, stroke) = if matches!(s.len(), 21 | 34) {
+            (s[s.len() - 2] as f32, s[s.len() - 1] as f32)
+        } else {
+            (0., 0.)
+        };
+        if roll.abs() > std::f32::consts::TAU
+            || stroke.abs() > TRAVEL
+            || p.length() > 1e6
             || v.length() > 1000.
             || !camera.is_normalized()
             || !hull.is_normalized()
         {
             return false;
         }
-        let weather = if s.len() == 32 {
-            let Some(saved) = Weather::load(&s[19..]) else {
+        let weather = if matches!(s.len(), 32 | 34) {
+            let Some(saved) = Weather::load(&s[19..32]) else {
                 return false;
             };
             saved
@@ -949,6 +967,7 @@ impl Flight {
         self.attitude = camera;
         self.hull = hull;
         self.trim = hull;
+        self.orb = Orb::at(roll, stroke);
         self.bank = Vec3::ZERO;
         self.spin = Vec3::ZERO;
         self.manual(s[3] > 0.5);
@@ -956,6 +975,7 @@ impl Flight {
         self.park = s[4] > 0.5 && self.contact;
         self.remainder = 0.;
         self.thrust = Vec3::ZERO;
+        self.drive_age = 0.;
         true
     }
 }
@@ -1005,6 +1025,8 @@ impl Flight {
         self.bank = Vec3::ZERO;
         self.spin = Vec3::ZERO;
         self.thrust = Vec3::ZERO;
+        self.orb = Orb::default();
+        self.drive_age = 0.;
         self.contact = parked;
         self.park = parked;
         self.target = i;
@@ -1013,6 +1035,13 @@ impl Flight {
         self.manual(true);
     }
 
+    #[cfg(test)]
+    fn stabilizing(&self) -> bool {
+        self.orb.moving()
+            || (!self.park
+                && !self.contact
+                && (self.spin.length_squared() > 0.0001 || self.bank.length_squared() > 0.0001))
+    }
     fn engine(&self) -> f64 {
         engine(self.p, &self.bodies)
     }
@@ -1189,11 +1218,51 @@ impl Flight {
         }
         (desired - self.v) * 2.5
     }
+    // A visual entry cue scaled to Sunfold's speeds and air model. Use
+    // motion in the planet's frame so a parked hull never lights up.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn airflow(&self) -> glam::Vec4 {
+        let i = self.nearest();
+        let radius = match i {
+            1 => 4.78,
+            3 => 4.60,
+            _ => return glam::Vec4::ZERO,
+        };
+        let h = self.distance(i) / radius;
+        if h >= 1. {
+            return glam::Vec4::ZERO;
+        }
+        let v = self.v - self.bodies[i].v;
+        let density = ((-13. * (h - 0.68).max(0.)).exp() - 0.0156).max(0.);
+        let heat = ((v.length() / 2.).powi(3) * density.sqrt()).min(1.);
+        v.normalize_or_zero().as_vec3().extend(heat as f32)
+    }
+
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(crate) fn pod_correction(&self) -> f32 {
+        // Counter the temporary bank, allowing the whole assembly to turn.
+        let up = self.hull.conjugate() * (self.trim * Vec3::Y);
+        if self.contact {
+            0.
+        } else {
+            0.91 * up.x.clamp(-0.259, 0.259)
+        }
+    }
     // The flight computer can torque the hull independently of the jets.
     // This runs at the physics rate, including during accelerated time.
     fn rotate_hull(&mut self, grounded: bool, pilot: Vec3, thrust: Vec3) {
         let dt = STEP as f32;
         if self.contact {
+            // The axle follows the tangent. Choose the closer heading so
+            // reversing rolls the shell backwards instead of flipping the pod.
+            let axis = self.spin.normalize_or_zero();
+            if axis.length_squared() > 0.5 {
+                let up = self.ground_up;
+                let side = axis.dot(self.hull * Vec3::X).signum();
+                let frame = camera_rotation(up.cross(axis * side), up);
+                self.hull = self.hull.rotate_towards(frame, 3. * dt);
+            }
+            self.spin = Vec3::ZERO;
             self.bank = Vec3::ZERO;
         } else {
             if grounded {
@@ -1286,6 +1355,7 @@ impl Flight {
         if self.park {
             self.p += next[i].p - current.p;
             self.v = next[i].v;
+            self.orb.tick(dt as f32, Some(0.), 0.);
             self.spin = Vec3::ZERO;
             self.thrust = Vec3::ZERO;
         } else {
@@ -1377,6 +1447,10 @@ impl Flight {
                 self.p = next[i].p + local;
                 self.v = next[i].v + rel;
             }
+            // Save the ground rotation separately from the attitude servo.
+            let roll = self.contact.then(|| self.spin.dot(self.hull * Vec3::X));
+            let dv_up = (self.v - v).as_vec3().dot(self.hull * Vec3::Y);
+            self.orb.tick(dt as f32, roll, dv_up * (3. / HULL as f32));
             // Hovering thrust supports the ship without pitching its nose.
             let support = if matches!(
                 self.mode,
@@ -1398,6 +1472,13 @@ impl Flight {
                 (self.thrust - support.as_vec3()).clamp_length_max(1.),
             );
         }
+        // Advance the ignition front on the flight clock, including short
+        // gesture burns. The full wake forms within the first second.
+        self.drive_age = if self.thrust.length_squared() >= 0.025 * 0.025 {
+            (self.drive_age + dt as f32).min(1.)
+        } else {
+            0.
+        };
         self.bodies = next;
         self.time += dt;
         if self.distance(i) < if i == SUN { 2.35 } else { 0.72 } {
@@ -1447,6 +1528,7 @@ impl Flight {
                         self.manual(false);
                     }
                     self.spin = (n.cross(tangent) / HULL).as_vec3();
+                    self.ground_up = n.as_vec3();
                     if matches!(self.mode, Mode::Match | Mode::Descend)
                         || (vel.length() < 0.00025
                             && self.mode == Mode::Assist
@@ -1689,6 +1771,92 @@ mod tests {
             f.advance(0.15, 0., 1., 0., true);
             assert!(!f.parked() && f.clearance() > 0.001);
         }
+    }
+
+    #[test]
+    fn solar_pins_preserve_the_gate_and_seat_independently() {
+        let mut f = Flight::new();
+        f.seed_sun(8712);
+        f.visit_sun(0);
+        f.orb = Orb::at(1.7, -0.07);
+        let weather = f.star.weather();
+        let pin = f.snapshot();
+        assert_eq!(pin.len(), 34);
+
+        let mut restored = Flight::new();
+        for n in [34, 32, 23, 19] {
+            assert!(restored.restore(&pin[..n]), "{n}-value pin");
+            if n >= 32 {
+                assert_eq!(restored.star.weather(), weather);
+            }
+            let seat = (restored.orb.roll, restored.orb.stroke);
+            assert_eq!(seat, if n == 34 { (1.7, -0.07) } else { (0., 0.) });
+        }
+        let mut invalid = pin;
+        invalid[33] = 0.9;
+        let before = restored.snapshot();
+        assert!(!restored.restore(&invalid));
+        assert_eq!(before, restored.snapshot());
+    }
+
+    #[test]
+    fn orb_pins_restore_the_mount_and_accept_older_views() {
+        let mut f = Flight::new();
+        f.orb = Orb::at(-2.2, TRAVEL);
+        let mut pin = f.snapshot();
+        f.home();
+        assert!(f.restore(&pin));
+        assert_eq!((f.orb.roll, f.orb.stroke), (-2.2, TRAVEL));
+        pin[20] = 0.3;
+        assert!(!f.restore(&pin));
+        assert!(f.restore(&pin[..19]));
+        assert_eq!((f.orb.roll, f.orb.stroke), (0., 0.));
+    }
+
+    #[test]
+    fn the_cabin_does_not_follow_the_rolling_glass() {
+        let mut f = Flight::new();
+        let start = f.hull;
+        let roll = f.orb.roll;
+        f.ground_up = start * Vec3::Y;
+        for _ in 0..120 {
+            f.spin = (start * Vec3::X) * 9.;
+            f.orb.tick(STEP as f32, Some(9.), 0.);
+            f.rotate_hull(true, Vec3::ZERO, Vec3::ZERO);
+        }
+        assert!((f.orb.roll - roll).abs() > 0.5);
+        assert!(f.hull.angle_between(start) < 0.002);
+        f.contact = false;
+        f.hull = f.trim * Quat::from_rotation_z(0.2);
+        assert!((f.pod_correction() - 0.181).abs() < 0.002);
+    }
+
+    #[test]
+    fn drive_ignites_on_the_physics_clock_and_resets_after_coasting() {
+        let mut f = Flight::new();
+        f.manual(false);
+        f.p = DVec3::Y * 25.;
+        f.contact = false;
+        for _ in 0..30 {
+            f.tick(DVec3::X, false);
+        }
+        assert!((f.drive_age - 0.25).abs() < 1e-6);
+        run(&mut f, 60);
+        assert_eq!(f.drive_age, 0.);
+        f.tick(DVec3::Y, false);
+        assert_eq!(f.drive_age, STEP as f32);
+        assert!(f.restore(&f.snapshot()));
+        assert_eq!(f.drive_age, 0.);
+    }
+
+    #[test]
+    fn heating_needs_both_air_and_relative_speed() {
+        let mut f = Flight::new();
+        assert_eq!(f.airflow().w, 0.);
+        f.v += DVec3::Z * 3.;
+        assert!(f.airflow().w > 0.9);
+        f.p = f.bodies[2].p + HOME;
+        assert_eq!(f.airflow().w, 0.);
     }
 
     #[test]

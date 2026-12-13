@@ -52,6 +52,7 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     let segments = crate::stellar::SEGMENTS;
     let desert = include_str!("sand.wgsl");
     let solar = include_str!("solar.wgsl");
+    let orb = include_str!("orb.wgsl");
     let material = include_str!("sun.wgsl");
     format!(
         "const FLIGHT:bool={flight};
@@ -75,7 +76,8 @@ const SEGMENTS:u32={segments}u;
 {MARCH_CORE}
 {material}
 {desert}
-{solar}"
+{solar}
+{orb}"
     )
 }
 

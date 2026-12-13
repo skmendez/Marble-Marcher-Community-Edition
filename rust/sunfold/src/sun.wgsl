@@ -17,6 +17,10 @@ struct Field {
     worlds:array<Body,N>,
     vents:array<Fissure,VENTS>,
     openings:vec4f,  // inner petals in w
+    horizonUp:vec4f, // xyz reflection horizon, w seconds since ignition
+    airflow:vec4f,   // relative velocity direction, entry heat
+    links:array<vec4f,3>, // seat pin and unit axis, shared by both discs
+    orb:vec4f,       // roll, seat displacement, visor correction, clock
     star:vec4f,      // camera relative position and radius, zero in survey
     rotation:vec4f,  // inverse hull orientation
     engine:vec4f,    // thruster vector and ground clearance in hull radii
@@ -447,7 +451,7 @@ fn film(c:vec3f)->vec3f{
 }
 
 // Kind 0..N-1 is a planet, N the ship, N+1 the sky, N+2 the star.
-struct Hit { t:f32, kind:u32, steps:f32, stone:f32 }
+struct Hit { t:f32, kind:u32, steps:f32, stone:f32, glass:bool }
 fn direction(uv:vec2f)->vec3f{
     return normalize(f.forward.xyz*f.eye.w+f.right.xyz*(uv.x*f.right.w)+f.up.xyz*uv.y);
 }
@@ -460,10 +464,15 @@ fn primary(rd:vec3f)->Hit{
     var selected=N+1u;
     var steps=0.;
     var stoneAtHit=0.;
+    var glass=false;
     let marble=ray_sphere_clip(ro,rd,f.pearl.xyz,max(.00001,f.pearl.w));
     if f.pearl.w>0. && marble.x>0. && marble.x<marble.y {
-        nearest=marble.x;
-        selected=N;
+        // Rays through both panes still see the real scene behind the ship.
+        if flight {glass=throughOrb(rd,marble.xy);}
+        if !glass {
+            nearest=marble.x;
+            selected=N;
+        }
     }
     for(var i=0u;i<N;i++){
         let body=f.worlds[i].sphere;
@@ -501,7 +510,7 @@ fn primary(rd:vec3f)->Hit{
             stoneAtHit=lastStone;
         }
     }
-    return Hit(nearest,selected,steps,stoneAtHit);
+    return Hit(nearest,selected,steps,stoneAtHit,glass);
 }
 struct Painted { colour:vec3f, t:f32, kind:u32 }
 fn illuminate(rd:vec3f,uv:vec2f,pixel:vec2f,hullLight:f32,hit:Hit)->Painted {
@@ -545,7 +554,22 @@ fn illuminate(rd:vec3f,uv:vec2f,pixel:vec2f,hullLight:f32,hit:Hit)->Painted {
         result+=vec3f(.93,.85,.67)*(1.-smoothstep(.072,.083,d));
         result+=color*f.light.y*exp(-abs(d-.18-(1.-f.light.y)*.65)*86.);
     }
-    if flight {result=atmosphere(rd,nearest,result*gas.w+gas.xyz+corona(rd,nearest));}
+    if flight {
+        result=atmosphere(rd,nearest,result*gas.w+gas.xyz+corona(rd,nearest));
+        if PAINT_HULL && hit.glass {
+            let t=ray_sphere_clip(ro,rd,f.pearl.xyz,f.pearl.w).x;
+            if t<nearest {
+                let n=normalize(rd*t-f.pearl.xyz);
+                result=glazing(result*.77,rd,n,horizon(reflect(rd,n),f.horizonUp.xyz));
+                nearest=t;
+                selected=N;
+            }
+        }
+        if PAINT_HULL && f.pearl.w>0. {
+            result=drive(rd,nearest,result);
+            if f.airflow.w>.035 {result+=entry(rd,nearest);}
+        }
+    }
     let colour=film(result*(1.-.042*dot(uv,uv)))+(hash(pixel)-.5)*.009;
     return Painted(colour,nearest,selected);
 }

@@ -1,5 +1,5 @@
 //! One fullscreen triangle, a uniform block and the fork's WGSL ray marcher.
-use crate::{flight::HULL, system, Flight};
+use crate::{flight::HULL, frame::*, system, Flight};
 use crate::{
     shader,
     software::Readback,
@@ -32,9 +32,6 @@ pub struct Renderer {
     timer: Option<PassTimer>,
     detail: Option<detail::Detail>,
 }
-const BODY: usize = 15; // bounding sphere + fourteen parameter slots
-const CRACKS: usize = 7 + COUNT * BODY;
-const VECTORS: usize = CRACKS + crate::stellar::VENTS * (2 + 2 * crate::stellar::SEGMENTS) + 4;
 
 #[wasm_bindgen]
 pub async fn create_renderer(
@@ -285,7 +282,7 @@ impl Renderer {
         frame[5] = [sun, pulse, me.phase as u8 as f32, me.awake as f32];
         frame[6] = me.pivot.extend(touch).to_array();
         for (i, island) in me.islands.iter().enumerate() {
-            let k = 7 + BODY * i;
+            let k = WORLDS + BODY * i;
             frame[k] = CENTRES[i].extend(BOUND).to_array();
             for (dst, slot) in frame[k + 1..k + BODY].iter_mut().zip(island.params.slots()) {
                 *dst = slot.to_array();
@@ -369,7 +366,7 @@ impl Renderer {
         frame[6] = ship.contact_normal().extend(ship.clock() as f32).to_array();
         // Subtract in double precision before converting to the GPU frame.
         for (i, island) in ship.islands.iter().enumerate() {
-            let k = 7 + BODY * i;
+            let k = WORLDS + BODY * i;
             frame[k] = (ship.bodies[i].p - eye).as_vec3().extend(BOUND).to_array();
             for (dst, slot) in frame[k + 1..k + BODY].iter_mut().zip(island.params.slots()) {
                 *dst = slot.to_array();
@@ -378,14 +375,31 @@ impl Renderer {
                 frame[k + 1 + crate::planetoids::TREE_SLOT][0] = i as f32;
             }
         }
-        ship.star.uniforms(&mut frame[CRACKS..VECTORS - 4]);
-        frame[VECTORS - 4][3] = ship.star.weather().petals;
-        frame[VECTORS - 3] = (-eye)
+        ship.star.uniforms(&mut frame[CRACKS..OPENINGS]);
+        frame[OPENINGS][3] = ship.star.weather().petals;
+        // Shared reflection horizon. Do this once instead of a four-body
+        // search per metal or glass sample.
+        let mut up = glam::vec3(-0.24, 0.92, 0.3).normalize();
+        for body in &ship.bodies[..COUNT] {
+            let from = (ship.p - body.p).as_vec3();
+            let t = ((10. - from.length()) / 6.).clamp(0., 1.);
+            up = up.lerp(from.normalize_or_zero(), t * t * (3. - 2. * t));
+        }
+        frame[HORIZON] = up.normalize_or_zero().extend(ship.drive_age).to_array();
+        frame[AIRFLOW] = ship.airflow().to_array();
+        frame[LINKS..ORB].copy_from_slice(&ship.orb.links());
+        frame[ORB] = [
+            ship.orb.roll,
+            ship.orb.stroke,
+            ship.pod_correction(),
+            (ship.clock() % 4096.) as f32,
+        ];
+        frame[STAR] = (-eye)
             .as_vec3()
             .extend(system::RADIUS[system::SUN] as f32)
             .to_array();
-        frame[VECTORS - 2] = ship.hull.conjugate().to_array();
-        frame[VECTORS - 1] = ship
+        frame[ROTATION] = ship.hull.conjugate().to_array();
+        frame[ENGINE] = ship
             .thrust
             .extend(ship.clearance_in_radii() as f32)
             .to_array();
