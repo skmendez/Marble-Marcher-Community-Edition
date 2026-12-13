@@ -1,7 +1,7 @@
 import init,{Explorer,Flight} from './sunfold.js'
 import {makeRenderer,viewportFor,dimensions,displayView,rayPixels} from './renderer.js'
 import {routes,replay,passes1080,movingFlight} from './routes.js'
-import {performanceLog,queueProbe,counters,submission,idleDelay,sampleBudget} from './performance.js'
+import {performanceLog,queueProbe,counters,submission,sampleBudget} from './performance.js'
 
 const build='__SUNFOLD_BUILD__'
 const $=id=>document.getElementById(id)
@@ -17,6 +17,7 @@ const motionStore='sunfold.motion1'
 const amberStore='sunfold.amber1'
 let motionResult,amberResult
 const phases=['Active','Idle','Resume']
+const idleDelay=460
 const seconds=6
 const budget=()=>document.querySelector('[name=budget]:checked').value
 const size=()=>[$('extent').clientWidth,$('extent').clientHeight,devicePixelRatio].join('×')

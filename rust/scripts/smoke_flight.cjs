@@ -34,7 +34,7 @@ async function main(){
     const tap=name=>page.tap('#'+name,{timeout:5000})
     const first=async()=>{
       await page.waitForSelector('body[data-ready=flight]',{state:'attached',timeout:15000})
-      await page.waitForFunction(()=>document.querySelector('#world').width>350)
+      await page.waitForFunction(()=>window.draws>=3)
     }
     await page.goto(origin)
     await first()
@@ -124,7 +124,10 @@ async function main(){
     await page.setViewportSize({width:1040,height:585})
     await page.keyboard.press('r')
     await mode('Parked')
-    await page.waitForFunction(()=>document.querySelector('#world').width>850)
+    await page.waitForFunction(()=>{
+      const {width,height}=document.querySelector('#world')
+      return Math.abs(width/height-1040/585)<.01
+    })
     await picture('flight')
     await page.keyboard.press('w',{delay:280})
     await page.keyboard.press('m')

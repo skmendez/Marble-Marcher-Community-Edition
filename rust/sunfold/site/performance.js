@@ -6,9 +6,6 @@ const preference = 'sunfold.performance'
 const ms = n => Math.min(60000, Math.max(0, n))
 const round = n => Math.round(n*10)/10
 
-// The controlled benchmark and the flight loop use the same sleep interval.
-export const idleDelay=460
-
 export function counters(scene,task){
   return {scene,task,n:0,ms:0,worst:0,bins:Array(bounds.length+1).fill(0),
     update:0,draw:0,kpx:0,lo:Infinity,hi:0,resizes:0,queue:0,qmax:0,probes:0}
@@ -171,7 +168,7 @@ export function performanceLog(build,benchmark=false) {
       row=counters(scene,task)
       rows.set(key,row)
     }
-    // Intentional idle refreshes have costs but no motion cadence.
+    // The final high-resolution atlas frame has no motion cadence.
     submission(row,start,draw,now,detail?0:previous,size,pixels)
     previous=detail?0:now
     pixels=size

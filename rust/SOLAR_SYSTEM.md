@@ -163,9 +163,10 @@ load, compare those intervals with the phone's own GPU counters.
 
 ### Isolate changes in GPU load
 
-The phone capture shows an assisted ship at rest. After the last input
-the game switches to a full-size still and waits 460 ms between redraws.
-The latest flight had 19 detail frames across two consecutive reporting
+The phone capture shows an assisted ship at rest. In that build, after the
+last input the game switched to a full-size still and waited 460 ms between
+redraws. Only the Steady view benchmark retains that delay. The recorded
+flight had 19 detail frames across two consecutive reporting
 windows near this transition. Short bursts of expensive work can be hard
 to interpret in a hardware graph that averages over its own intervals.
 

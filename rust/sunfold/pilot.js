@@ -1,5 +1,4 @@
 
-// The diagnostic link reuses motion samples and times each idle redraw.
 // The meter never wakes the renderer or waits for a query.
 function flightMeter(){
   if(new URLSearchParams(location.search).get('gpu')!=='1')return null
@@ -7,16 +6,15 @@ function flightMeter(){
   node.id='gpuMeter'
   $('cover').after(node)
   const label=target===canvas?'GPU pass':'Software pass'
-  let size, idle, start, painted, frames, rate, cost, age
-  return (still,reset,sample,phases)=>{
+  let size, start, painted, frames, rate, cost, age
+  return (reset,sample,phases)=>{
     const now=performance.now()
     const dimensions=target.width+' × '+target.height+(phases>1?' · '+Math.round(rayPixels(target,phases)/1000)+'k rays':' · native')
-    if(still!==idle || reset){
+    if(!start || reset){
       start=now
       frames=0
       rate='—'
       size=null
-      idle=still
     }else{
       frames++
       if(now-start>=500){
@@ -37,8 +35,8 @@ function flightMeter(){
     }
     if(now-painted<250)return
     painted=now
-    const timing=age>(still?3:30)?'unavailable':cost?cost.toFixed(1)+' ms':'—'
-    node.textContent=(still?'Idle':'Active')+'  ·  '+label+'  '+timing+'\n'+rate+' fps  ·  '+size
+    const timing=age>30?'unavailable':cost?cost.toFixed(1)+' ms':'—'
+    node.textContent=label+'  '+timing+'\n'+rate+' fps  ·  '+size
   }
 }
 
@@ -51,13 +49,13 @@ function startFlight(detail,native) {
   const speed = $('velocity')
   const control = $('drive')
   const meter = flightMeter()
+  const interval = target===canvas || meter ? 6 : 0
   const fingers = new Map()
   const archive = 'sunfold.orbits1'
   let pins = []
   try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&[19,21].includes(p.state.length)) } catch {}
   let modal = null, first = false, tracking = false, hold, previous, stamp = 0
-  let rate = 1, lastInput = 0, timer, queued = false, lastMode = '', lastSound = 0
-  let active = true
+  let rate = 1, queued = false, lastMode = '', lastSound = 0
   const chart = flightChart(ship, dismiss, n=>{tracking=n}, logbook)
   const bodyName = i=>ship.name(i)
   // 100 metres per simulation unit. Show altitude only close to the ground.
@@ -92,16 +90,6 @@ function startFlight(detail,native) {
     }
     $('readout').hidden=first
   }
-  function disturb(){
-    lastInput=performance.now()
-    // A sleeping frame may be over a second old. Never apply a new key
-    // press or pinch retroactively across that idle interval.
-    if(timer && !queued)stamp=lastInput
-    active=true
-    clearTimeout(timer)
-    timer=null
-    wakeShip()
-  }
   function setTools(open){
     $('instruments').hidden=!open
     $('roseKey').setAttribute('aria-expanded',String(open))
@@ -121,7 +109,7 @@ function startFlight(detail,native) {
     clearInput()
     stamp=0
     rate=1
-    disturb()
+    wakeShip()
   }
   function openPanel(id){
     perf?.pause()
@@ -178,19 +166,16 @@ function startFlight(detail,native) {
     ship.manual(!ship.assisted())
     tracking=false
     setTools(false)
-    disturb()
   }
   function brake(){
     rate=1
     tracking=false
     ship.brake()
-    disturb()
   }
   function cockpit(){
     gpu.forget_view()
     first=!first
     setTools(false)
-    disturb()
   }
   function listen(){
     try{
@@ -199,12 +184,10 @@ function startFlight(detail,native) {
       pressed('listen',on)
       choir.listen(ship)
     } catch {warn('Sound unavailable')}
-    disturb()
   }
   $('drive').onclick=toggleDrive
   $('warp').onclick=()=>{
     if(!$('warp').hidden)rate=rate===1?4:rate===4?12:1
-    disturb()
   }
   $('plot').onclick=()=>openPanel('planner')
   $('roseKey').onclick=()=>setTools($('instruments').hidden)
@@ -220,7 +203,6 @@ function startFlight(detail,native) {
       button.querySelector('path').setAttribute('d',full?
         'M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5':'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5')
       clearInput()
-      disturb()
     }
     document.addEventListener('fullscreenchange',syncScreen)
     button.hidden=false
@@ -285,7 +267,6 @@ function startFlight(detail,native) {
     else if(!first && Math.hypot(e.clientX-innerWidth*.5,e.clientY-innerHeight*.62)<Math.max(52,innerHeight*.11)){
       hold=setTimeout(brake,320)
     }
-    disturb()
   }
   canvas.onpointermove=e=>{
     const p=fingers.get(e.pointerId)
@@ -293,7 +274,6 @@ function startFlight(detail,native) {
     p.moved+=Math.hypot(e.clientX-p.x,e.clientY-p.y)
     if(p.moved>4)clearTimeout(hold)
     p.x=e.clientX;p.y=e.clientY
-    disturb()
   }
   function end(e){
     const p=fingers.get(e.pointerId)
@@ -305,7 +285,6 @@ function startFlight(detail,native) {
     }
     fingers.delete(e.pointerId)
     previous=snapshot()
-    disturb()
   }
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=end
   canvas.onwheel=e=>{
@@ -313,7 +292,6 @@ function startFlight(detail,native) {
     e.preventDefault()
     rate=1
     ship.gesture(0,0,clamp(-e.deltaY*.001,-.28,.28))
-    disturb()
   }
   document.onkeydown=e=>{
     if(e.metaKey||e.ctrlKey||e.altKey)return
@@ -331,19 +309,17 @@ function startFlight(detail,native) {
       KeyT:$('warp').onclick, KeyO:()=>{ship.orbit();tracking=true}}
     if(one[e.code])one[e.code]()
     else down.add(e.code)
-    disturb()
   }
   document.onkeyup=e=>down.delete(e.code)
   window.onblur=clearInput
   window.onhashchange=link
   window.onresize=()=>{
     if(modal==='planner')chart.draw()
-    disturb()
   }
   document.onvisibilitychange=()=>{
     clearInput();stamp=0;gpu.forget_view()
     choir.focus(!document.hidden)
-    if(!document.hidden)disturb()
+    wakeShip()
   }
 
   function wakeShip(){
@@ -354,11 +330,10 @@ function startFlight(detail,native) {
   }
   function update(now){
     queued=false
-    timer=null
     if(modal||document.hidden)return
     const started=perf?.time()
     const elapsed=stamp?(now-stamp):0
-    const dt=Math.max(0,Math.min(elapsed/1000,ship.parked()?2:.4))
+    const dt=Math.max(0,Math.min(elapsed/1000,.4))
     stamp=now
     gestures()
     const dx=axis('ArrowRight','ArrowLeft'),dy=axis('ArrowUp','ArrowDown'),roll=axis('KeyX','KeyZ')
@@ -368,7 +343,7 @@ function startFlight(detail,native) {
     }
     const x=axis('KeyD','KeyA'),y=axis('KeyE','KeyQ'),z=axis('KeyW','KeyS')
     if(x||y||z)rate=1
-    ship.advance(Math.min(dt*rate,rate===1?2:1),x,y,z,down.has('ShiftLeft')||down.has('ShiftRight'))
+    ship.advance(Math.min(dt*rate,1),x,y,z,down.has('ShiftLeft')||down.has('ShiftRight'))
     if(tracking)ship.aim()
     if(memory.voices!==ship.voices()){
       memory.voices=ship.voices()
@@ -380,31 +355,21 @@ function startFlight(detail,native) {
       choir.engines(ship.power(),ship.landing())
       lastSound=now
     }
-    // Assist can hold zero speed with a live plume. Only sleep after touchdown and engine cutoff.
-    const resting=ship.parked() && ship.power()===0 && !ship.stabilizing()
-    const refine=resting && !down.size && !fingers.size && now-lastInput>=220
     telemetry()
     const draw=perf?.time()
     let submitted=false,phases=1
     if(!gpu.busy()){
       try{
-        const adaptive=target===canvas && !refine
-        const interval=refine?(meter?1:0):(adaptive||meter?6:0)
         const passMs=interval?gpu.motion_ms():0
-        if(detail && !refine)phases=samples(elapsed,settled,settled?0:passMs)
-        else if(adaptive&&!native)budget=flightBudget(motionPixels,settled?0:passMs,ship,canvas,elapsed,settled)
-        const [aspect,height]=detail||native?displayView(canvas,target,gpu,phases):viewport(refine)
+        if(detail)phases=samples(elapsed,!elapsed,passMs)
+        else if(target===canvas&&!native)budget=flightBudget(motionPixels,passMs,ship,canvas,elapsed,!elapsed)
+        const [aspect,height]=detail||native?displayView(canvas,target,gpu,phases):viewport()
         submitted=gpu.fly(ship,aspect,height,first,interval)
-        if(meter&&submitted)meter(refine,!elapsed,passMs,phases)
-        active=!submitted
-        settled=refine&&!active
+        if(meter&&submitted)meter(!elapsed,passMs,phases)
       }catch(e){$('flight').hidden=true;return gallery(e)}
     }
-    perf?.frame(started,draw,target,ship,refine,submitted,rayPixels(target,phases))
-    // A parked ship moves with its world. Refresh slow planetary light
-    // without continuously submitting expensive full-resolution frames.
-    if(refine && settled && !active) timer=setTimeout(wakeShip,target===canvas?idleDelay:1400)
-    else wakeShip()
+    perf?.frame(started,draw,target,ship,false,submitted,rayPixels(target,phases))
+    wakeShip()
   }
   $('loading').hidden=true
   $('flight').hidden=false

@@ -100,9 +100,8 @@ tests keep separate results and use the same sharing settings.
 In [normal flight](https://latch.tail68850f.ts.net:8445/) hardware WebGPU
 uses the display size up to 1080 pixels on the short edge and 2.6 million
 pixels overall. The controller adapts how many rays it traces per frame.
-It can use one ray per 1, 2, 4, 6 or 9 display pixels. Assisted hover
-keeps rendering continuously so the exhaust stays animated. Once parked
-with the engine off, the view refreshes natively at a reduced cadence.
+It can use one ray per 1, 2, 4, 6 or 9 display pixels. The flight view
+renders continuously, including during assisted hover and while parked.
 [Force native rendering](https://latch.tail68850f.ts.net:8445/?native=1)
 for a visual reference. The [GPU meter](https://latch.tail68850f.ts.net:8445/?gpu=1)
 shows both output dimensions and fresh ray count during reconstruction.
@@ -240,10 +239,8 @@ windows. **Save JSON** includes the results. GPUWatch data stays on the phone.
 [Fly with GPU timing](https://latch.tail68850f.ts.net:8445/?gpu=1) and
 drag to look around or launch into orbit. The readout shows the last
 sampled pass in milliseconds, successful submissions per second and the
-size of the render target. It clears stale readings when switching modes
-or resizing. During motion the controller samples roughly one in six
-frames. In the timing view it also measures each idle redraw when the
-query buffer is free. The game skips those extra probes in normal play.
+size of the render target. It clears stale readings on resume or resize.
+The controller samples roughly one in six frames throughout flight.
 At 60 Hz each refresh is 16.7 ms. Compositing and presenting the result
 also take time. A pass duration alone cannot give a GPU load percentage.
 
@@ -316,9 +313,9 @@ python3 -B scripts/sunfold_metrics.py --benchmark
 
 For reconstructed frames the kpx columns count freshly traced rays in
 thousands. Budget shifts can occur without resizing the output.
-FPS measures successful motion submissions. It can differ from the display
+FPS measures successful frame submissions. It can differ from the display
 rate. The p50 and p95 columns give upper bounds from timing bins in milliseconds.
-`>50` counts the share of intervals over 50 ms. Pauses and full-resolution
+`>50` counts the share of intervals over 50 ms. Pauses and the atlas's final
 detail frames are excluded from cadence. Update and draw show mean CPU time
 before and during frame submission. Where available, queue measures the
 delay until outstanding GPU work finishes and the browser runs the callback.

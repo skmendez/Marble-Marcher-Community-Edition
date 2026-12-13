@@ -209,12 +209,6 @@ impl Flight {
     pub fn power(&self) -> f32 {
         self.thrust.length()
     }
-    pub fn stabilizing(&self) -> bool {
-        self.orb.moving()
-            || (!self.park
-                && !self.contact
-                && (self.spin.length_squared() > 0.0001 || self.bank.length_squared() > 0.0001))
-    }
     pub fn landing(&mut self) -> f32 {
         std::mem::take(&mut self.impact)
     }
@@ -521,6 +515,13 @@ fn engine(p: DVec3, b: &System) -> f64 {
     0.46 + 0.94 * (altitude / 6.).min(1.)
 }
 impl Flight {
+    #[cfg(test)]
+    fn stabilizing(&self) -> bool {
+        self.orb.moving()
+            || (!self.park
+                && !self.contact
+                && (self.spin.length_squared() > 0.0001 || self.bank.length_squared() > 0.0001))
+    }
     fn engine(&self) -> f64 {
         engine(self.p, &self.bodies)
     }

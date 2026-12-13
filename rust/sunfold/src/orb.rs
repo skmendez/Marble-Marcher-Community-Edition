@@ -40,6 +40,7 @@ impl Orb {
         }
     }
 
+    #[cfg(test)]
     pub fn moving(&self) -> bool {
         self.rate.abs() > 0.01 || self.stroke.abs() > 0.002 || self.velocity.abs() > 0.01
     }
