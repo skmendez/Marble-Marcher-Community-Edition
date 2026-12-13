@@ -8,6 +8,9 @@ use glam::{dvec3, DVec3, Mat3, Quat, Vec3};
 use marble_csg::Object;
 use wasm_bindgen::prelude::*;
 
+mod altitude;
+use altitude::BurnPair;
+
 pub const HULL: f64 = 0.01877108;
 const STEP: f64 = 1. / 120.;
 const SKIN: f64 = 0.000025;
@@ -25,6 +28,7 @@ enum Mode {
     Descend,
     Waiting,
     Burn,
+    Altitude(BurnPair),
     Match,
 }
 #[wasm_bindgen]
@@ -184,6 +188,7 @@ impl Flight {
             Mode::Align | Mode::Descend if self.target == SUN => "Ingress",
             Mode::Align | Mode::Descend => "Landing",
             Mode::Burn => "Burn",
+            Mode::Altitude(pair) => pair.phase(self.time),
             Mode::Waiting => "Coast to burn",
             Mode::Match => "Braking",
         }
@@ -218,7 +223,12 @@ impl Flight {
         if i <= SUN && self.target != i {
             if matches!(
                 self.mode,
-                Mode::Insert | Mode::Transfer | Mode::Match | Mode::Align | Mode::Descend
+                Mode::Insert
+                    | Mode::Transfer
+                    | Mode::Match
+                    | Mode::Align
+                    | Mode::Descend
+                    | Mode::Altitude(_)
             ) {
                 self.manual(false);
             }
@@ -335,10 +345,10 @@ impl Flight {
         }
     }
     pub fn countdown(&self) -> f64 {
-        if self.mode == Mode::Waiting {
-            (self.ignition - self.time).max(0.)
-        } else {
-            0.
+        match self.mode {
+            Mode::Waiting => (self.ignition - self.time).max(0.),
+            Mode::Altitude(pair) => pair.countdown(self.time),
+            _ => 0.,
         }
     }
     pub fn execute(&mut self, reference: usize, pro: f64, out: f64, normal: f64, delay: f64) {
@@ -732,6 +742,13 @@ impl Flight {
                 self.mode = Mode::Burn;
             }
             let mut force = match self.mode {
+                Mode::Altitude(ref mut pair) => {
+                    let dv = pair.step(self.time, dt, power);
+                    if pair.finished(self.time) {
+                        self.mode = Mode::Coast;
+                    }
+                    dv / dt
+                }
                 Mode::Burn => {
                     let dv = self.burn.clamp_length_max(power * dt);
                     self.burn -= dv;
@@ -824,6 +841,9 @@ impl Flight {
             remaining -= step;
             let gap = self.field(i, at) - HULL;
             if gap < 2. * SKIN {
+                if matches!(self.mode, Mode::Altitude(_)) {
+                    self.manual(false);
+                }
                 let n = self.outward(i, at);
                 if n.length_squared() < 0.5 {
                     return (q, DVec3::ZERO);

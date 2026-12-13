@@ -89,6 +89,9 @@ fn ease(t: f64) -> f64 {
     let t = t.clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
+pub fn envelope(r: f64) -> f64 {
+    1. - ease((r - 6.0) / 4.0)
+}
 pub fn gravity(p: DVec3, b: &System) -> DVec3 {
     // Linear inside the stellar envelope. In particular crossing the
     // centre is safe, with a continuous acceleration on both sides.
@@ -110,7 +113,7 @@ pub fn gravity(p: DVec3, b: &System) -> DVec3 {
             3 => -DVec3::Y * (0.175 * q.y / (q.y * q.y + 0.12).sqrt()),
             _ => radial,
         };
-        g += local.lerp(radial, ease((r - 3.1) / 1.8)) * (1. - ease((r - 6.0) / 4.0));
+        g += local.lerp(radial, ease((r - 3.1) / 1.8)) * envelope(r);
     }
     g
 }

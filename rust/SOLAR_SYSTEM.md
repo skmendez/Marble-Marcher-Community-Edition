@@ -428,6 +428,19 @@ These controllers can get stuck under overhangs. Manual input takes over.
 
 ### Planning a burn
 
+#### Orbit altitude transfers
+
+* [ ] Add an altitude tab alongside manual thrust. Measure metres from
+  the body's reference sphere so the target stays fixed over folded terrain.
+  Keep the current orbital plane and allow a delayed start.
+* [ ] Seed a two-burn transfer with the half-ellipse solution. Correct it
+  for finite thrust and all moving sources of gravity. Show departure,
+  arrival, both velocity changes and the new orbit on the local chart.
+* [x] Coast between burns, circularize automatically, then release the
+  controls. Preserve time acceleration, pilot override and manual burns.
+* [ ] Check raising and lowering, moving reference frames, collision
+  margins, cancellation, phone controls and the installed preview.
+
 [The chart](sunfold/chart.js) pauses time. The local view projects onto
 the current orbital plane. The system view projects onto the solar plane.
 The white mark is the ship. A dotted baseline and solid prediction compare
