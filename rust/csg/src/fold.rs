@@ -16,6 +16,10 @@ pub enum Fold {
     /// Exterior radial power law. Exponent 2 agrees with KelvinCap.
     PowerInversion { radius: ScalarValue, exponent: ScalarValue },
     Chart(crate::charts::Chart),
+    /// A periodic wind phase in turns drives crossing dunes.
+    Dunes {
+        phase: ScalarValue,
+    },
     /// Fold a spherical chart into a radius for a relief::RADIUS sphere.
     Relief {
         profile: crate::relief::Relief,
@@ -207,6 +211,14 @@ impl Fold {
             Fold::Relief { profile, levels } => {
                 *p = Vec4::new(0., 0., profile.radius(p.truncate(), levels.get(params)), p.w);
             }
+            Fold::Dunes { phase } => {
+                *p = Vec4::new(
+                    crate::dunes::radius(p.truncate(), phase.get(params)),
+                    0.,
+                    0.,
+                    p.w,
+                );
+            }
             Fold::Meridian { major } => {
                 let rho = Vec2::new(p.x, p.z).length();
                 *p = Vec4::new(rho - major.get(params), 0., p.y, p.w);
@@ -309,6 +321,7 @@ impl Fold {
             Fold::Extrude { .. }
             | Fold::PowerInversion { .. }
             | Fold::Chart(_)
+            | Fold::Dunes { .. }
             | Fold::Relief { .. }
             | Fold::Meridian { .. }
             | Fold::KelvinCap { .. }
@@ -391,6 +404,16 @@ impl Fold {
                     let g = Vec3::new(d(Vec3::X), d(Vec3::Y), d(Vec3::Z));
                     *n -= (g * (diff / g.length_squared().max(1e-6))).clamp_length_max(0.3);
                 }
+            }
+            Fold::Dunes { phase } => {
+                let p = hist.pop().expect("fold history underflow").truncate();
+                let ray = p.try_normalize().unwrap_or(Vec3::Y);
+                *n = if n.x <= 3.63 / crate::dunes::LIP {
+                    p.clamp_length_max(3.63 + crate::dunes::height(ray * 4., phase.get(params)))
+                } else {
+                    ray * (n.x * crate::dunes::LIP
+                        + crate::dunes::height(ray * 4., phase.get(params)))
+                };
             }
             Fold::Meridian { major } => {
                 let p = hist.pop().expect("fold history underflow");
@@ -564,6 +587,7 @@ impl Fold {
             Fold::Meridian { major: a } | Fold::RadialPleat { span: a } => {
                 Some((Vec3::ZERO, c.length() + r + a.get(params).abs()))
             }
+            Fold::Dunes { .. } => Some((Vec3::ZERO, (c.length() + r) * crate::dunes::LIP + 0.42)),
             Fold::PowerInversion { .. } | Fold::Chart(_) => None,
             Fold::Extrude { extent } => Some((c, r + extent.get(params).length())),
             Fold::Relief { .. } => Some((Vec3::ZERO, c.length() + r + 0.53)),
@@ -656,6 +680,10 @@ impl Fold {
     /// scene sync.
     pub fn encode(&self, out: &mut Vec<u8>) {
         match self {
+            Fold::Dunes { phase } => {
+                out.push(24);
+                phase.encode(out);
+            }
             Fold::Meridian { major } => {
                 out.push(16);
                 major.encode(out);
@@ -763,7 +791,8 @@ impl Fold {
     /// exists at all.
     pub(crate) fn handles_valid_for(&self, slot_count: usize) -> bool {
         match self {
-            Fold::Meridian { major: a }
+            Fold::Dunes { phase: a }
+            | Fold::Meridian { major: a }
             | Fold::RadialPleat { span: a }
             | Fold::KelvinCap { radius: a } => a.handle_valid_for(slot_count),
             Fold::GyroidPhase | Fold::Chart(_) => true,
@@ -912,6 +941,10 @@ impl Fold {
                 let (extent, pos) = Vec3Value::decode_at(bytes, pos)?;
                 (Fold::Extrude { extent }, pos)
             }
+            24 => {
+                let (phase, pos) = ScalarValue::decode_at(bytes, pos)?;
+                (Fold::Dunes { phase }, pos)
+            }
             23 => {
                 let chart = *crate::charts::Chart::ALL.get(*bytes.get(pos)? as usize)?;
                 (Fold::Chart(chart), pos + 1)
@@ -943,6 +976,9 @@ mod tests {
     fn curved_folds_transport_points_and_preserve_the_scale_budget() {
         let params = Params::new();
         let folds = [
+            Fold::Dunes {
+                phase: ScalarValue::Const(0.23),
+            },
             Fold::Meridian {
                 major: ScalarValue::Const(1.87),
             },

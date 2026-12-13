@@ -22,7 +22,7 @@ FILES = {"index.html", "sun.svg", "style.css", "game.js", "sound.js", "performan
          "sunfold.js", "sunfold_bg.wasm", "choir.jpg", "bloom.jpg",
          "glacier.jpg", "amber.jpg", "studies.mp4"}
 if GALLERY:
-    FILES.update(("solar-routes.jpg", "solar-transit.mp4"))
+    FILES.update(("solar-routes.jpg", "solar-transit.mp4", "sirocco.jpg", "sirocco.mp4"))
 FILES.update("perf-" + name + ".webp" for name in
              ("cover", "ridge", "orbit", "cruise", "choir", "amber", "sun"))
 
@@ -84,7 +84,7 @@ class Preview(SimpleHTTPRequestHandler):
             self.send_error(404)
             return
         # Phone video players probe a small byte range before playback.
-        if path in ("/studies.mp4", "/solar-transit.mp4"):
+        if path in ("/studies.mp4", "/solar-transit.mp4", "/sirocco.mp4"):
             self.video(path[1:])
             return
         return super().send_head()

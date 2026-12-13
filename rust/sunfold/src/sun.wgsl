@@ -341,6 +341,9 @@ fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec
         let ratio=min(1.,r/penumbra);
         shadow*=1.-cover*ratio*ratio;
     }
+    if SAND && k==1u {
+        return sand_surface(p,n,rd,footprint,warm*facing*shadow,ao);
+    }
     if GALLERY {hemi+=vec3f(.119,.15,.23);}
     if TERRAIN || VOYAGE!=0u {
         hemi+=vec3f(.12,.12,.17);

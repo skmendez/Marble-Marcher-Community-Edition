@@ -48,7 +48,8 @@ function startFlight(detail,native) {
   const samples=sampleBudget()
   const ship = new Flight()
   ship.seed_sun(crypto.getRandomValues(new Uint32Array(1))[0])
-  if(voyage)ship.use_voyage(systemIndex)
+  if(sandTour)ship.use_sand()
+  else if(voyage)ship.use_voyage(systemIndex)
   else if(relief)ship.use_relief()
   else if(planetoids)ship.use_planetoids()
   ship.restore_voices(memory.voices)
@@ -56,7 +57,7 @@ function startFlight(detail,native) {
   const control = $('drive')
   const meter = flightMeter()
   const fingers = new Map()
-  const archive = voyage ? 'sunfold.voyage-pins1.'+systemIndex : relief ? 'sunfold.relief-pins1' : planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
+  const archive = sandTour ? 'sunfold.sand-pins1' : voyage ? 'sunfold.voyage-pins1.'+systemIndex : relief ? 'sunfold.relief-pins1' : planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
   let pins = []
   try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&[19,23,32].includes(p.state.length)) } catch {}
   let modal = null, first = false, tracking = false, hold, previous, stamp = 0
@@ -67,7 +68,25 @@ function startFlight(detail,native) {
   const tour = $('tour')
   let chapter=1, onGround=false, rolling=false
   const picker=$('voyage')
-  const zoomable=()=>ship.relief_overview()||ship.sun_overview()
+  const zoomable=()=>ship.relief_overview()||ship.sun_overview()||ship.sand_overview()
+  const routeCount=sandTour?5:solarTour?8:12
+  const routeName=i=>sandTour?ship.sand_name(i):solarTour?ship.sun_name(i):ship.voyage_name(i)
+  const tourKey=sandTour?'sand':solarTour?'sun':'relief'
+  let windRate=1
+  if(sandTour){
+    tour.setAttribute('aria-label','Sirocco')
+    picker.setAttribute('aria-label','Choose a dune route')
+    $('prevMoon').setAttribute('aria-label','Previous route')
+    $('nextMoon').setAttribute('aria-label','Next route')
+    $('arrive').title='Land or return to orbit (L)'
+    $('depth').title='Watch the dunes in real time or time-lapse'
+    $('depth').onclick=()=>{
+      windRate=windRate===1?4:windRate===4?12:1
+      $('depth').textContent='Wind '+windRate+'×'
+      disturb()
+    }
+    $('zoom').oninput=()=>zoomBy(0)
+  }
   if(solarTour){
     tour.setAttribute('aria-label','Solar tour')
     picker.setAttribute('aria-label','Choose a solar route')
@@ -87,15 +106,15 @@ function startFlight(detail,native) {
     $('voyageLink').href='?planetoids'
     $('voyageLink').textContent='First gallery ↗'
   }
-  if(voyage||solarTour){
+  if(voyage||localTour){
     tour.classList.add('voyaging')
-    for(let i=0;i<(solarTour?8:12);i++){
-      const label=String(i+1).padStart(2,'0')+'  '+(solarTour?ship.sun_name(i):ship.voyage_name(i))
+    for(let i=0;i<routeCount;i++){
+      const label=String(i+1).padStart(2,'0')+'  '+routeName(i)
       picker.add(new Option(label,i))
     }
     picker.hidden=false
     picker.onchange=()=>{
-      visit(Number(picker.value)-(solarTour?0:4*systemIndex))
+      visit(Number(picker.value)-(localTour?0:4*systemIndex))
       picker.blur()
     }
   }
@@ -113,18 +132,22 @@ function startFlight(detail,native) {
     rate=1
     first=false
     setTools(false)
-    if(solarTour){
-      chapter=(index+8)%8
-      ship.visit_sun(chapter)
+    if(localTour){
+      chapter=(index+routeCount)%routeCount
+      if(sandTour){
+        windRate=1
+        $('depth').textContent='Wind 1×'
+        ship.visit_sand(chapter)
+      }else ship.visit_sun(chapter)
       const url=new URL(location.href)
-      url.searchParams.set('sun',chapter+1)
+      url.searchParams.set(tourKey,chapter+1)
       url.hash=''
       if(!$('flight').hidden||!location.hash.startsWith('#flight='))history.replaceState(null,'',url)
     }else{
       chapter=(index+4)%4
       ship.visit(chapter,land)
     }
-    if(relief||solarTour)$('zoom').value=0
+    if(relief||localTour)$('zoom').value=0
     showChapter(chapter,ship.parked())
     gpu.forget_view()
     stamp=0
@@ -133,10 +156,10 @@ function startFlight(detail,native) {
   function showChapter(index,land) {
     chapter=index
     onGround=land
-    if(solarTour){
+    if(localTour){
       picker.value=chapter
-      $('moon').textContent=ship.sun_name(chapter)
-      document.title=ship.sun_name(chapter)+' · Sunfold'
+      $('moon').textContent=routeName(chapter)
+      document.title=routeName(chapter)+' · Sunfold'
       $('roll').title='Hold to move forward (W)'
       return
     }
@@ -169,10 +192,26 @@ function startFlight(detail,native) {
       disturb()
     }
   }
-  if(planetoids||solarTour){
+  if(planetoids||localTour){
     $('prevMoon').onclick=()=>visit(chapter-1)
     $('nextMoon').onclick=()=>visit(chapter+1)
-    $('arrive').onclick=()=>solarTour?visit(ship.sun_overview()?7:0):visit(chapter,!onGround)
+    $('arrive').onclick=()=>{
+      if(sandTour){
+        if(ship.sand_overview())ship.land_sand()
+        else{
+          ship.orbit_sand()
+          $('zoom').value=0
+          showChapter(0,false)
+          const url=new URL(location.href)
+          url.searchParams.set('sand',1)
+          url.hash=''
+          history.replaceState(null,'',url)
+        }
+        gpu.forget_view()
+        disturb()
+      }else if(solarTour)visit(ship.sun_overview()?7:0)
+      else visit(chapter,!onGround)
+    }
     const roll=$('roll')
     roll.onpointerdown=e=>{
       roll.setPointerCapture(e.pointerId)
@@ -184,8 +223,8 @@ function startFlight(detail,native) {
     roll.onkeydown=e=>{if(e.key==='Enter'){rolling=true;disturb()}}
     roll.onkeyup=()=>{rolling=false}
     roll.onblur=()=>{rolling=false}
-    const slot=Number(search.get(solarTour?'sun':'relief'))-1
-    if(solarTour)visit(Number.isInteger(slot)&&slot>=0&&slot<8?slot:0)
+    const slot=Number(search.get(tourKey))-1
+    if(localTour)visit(Number.isInteger(slot)&&slot>=0&&slot<routeCount?slot:0)
     else visit(voyage?(voyage-1)%4:relief?(Number.isInteger(slot)&&slot>=0&&slot<4?slot:2):1)
   }
   // 100 metres per simulation unit. Show altitude only close to the ground.
@@ -219,12 +258,15 @@ function startFlight(detail,native) {
         distanceText(ship.distance(relative))+' to centre'
     }
     $('readout').hidden=first
-    if(solarTour){
+    if(localTour){
       tour.hidden=first||!cue.hidden||!$('warp').hidden
-      $('relief').hidden=tour.hidden||!ship.sun_overview()||!$('instruments').hidden
-      const wide=ship.sun_overview()
-      if(chapter===0 && !wide && $('moon').textContent!=='Free flight')$('moon').textContent='Free flight'
-      const action=wide?'Dive':'Sun'
+      $('relief').hidden=tour.hidden||!zoomable()||!$('instruments').hidden
+      const wide=zoomable()
+      if(chapter===0 && !wide){
+        const name=sandTour&&ship.parked()?'Sirocco':'Free flight'
+        if($('moon').textContent!==name)$('moon').textContent=name
+      }
+      const action=sandTour?(wide?'Land':'Orbit'):(wide?'Dive':'Sun')
       const drive=ship.parked()||mode==='Rolling'?'Roll':'Fly'
       if($('arrive').textContent!==action)$('arrive').textContent=action
       $('roll').hidden=wide
@@ -248,7 +290,7 @@ function startFlight(detail,native) {
   }
   function setTools(open){
     $('instruments').hidden=!open
-    if(relief||solarTour)$('relief').hidden=open||tour.hidden||!zoomable()
+    if(relief||localTour)$('relief').hidden=open||tour.hidden||!zoomable()
     $('roseKey').setAttribute('aria-expanded',String(open))
     $('roseKey').querySelector('use').setAttribute('href',open?'#close':'#rose')
   }
@@ -291,7 +333,7 @@ function startFlight(detail,native) {
         if(ship.restore(state)){tracking=false;dismiss()}
       }
       const link=iconButton('Copy link','share',async ()=>{
-        const url=location.origin+location.pathname+(voyage?'?voyage='+(systemIndex*4+Math.min(state[1],3)+1):relief?'?relief':planetoids?'?planetoids':'')+'#flight='+state.join(',')
+        const url=location.origin+location.pathname+(sandTour?'?sand':voyage?'?voyage='+(systemIndex*4+Math.min(state[1],3)+1):relief?'?relief':planetoids?'?planetoids':'')+'#flight='+state.join(',')
         try {await navigator.clipboard.writeText(url); acknowledge(link)}
         catch { prompt('Link',url) }
       })
@@ -381,7 +423,7 @@ function startFlight(detail,native) {
   $('bookmark').onclick=pinShip
   $('survey').onclick=()=>location.assign('?atlas')
   function home(){
-    if(solarTour)return visit(0)
+    if(localTour)return visit(0)
     if(planetoids)return visit(relief?2:1)
     ship.home()
     tracking=false
@@ -488,8 +530,8 @@ function startFlight(detail,native) {
     const one={Space:toggleDrive,KeyB:brake,KeyP:pinShip,KeyM:()=>openPanel('planner'),
       KeyH:cockpit,KeyF:listen,Slash:()=>openPanel('guide'),KeyR:home,
       KeyT:$('warp').onclick, KeyO:()=>{ship.orbit();tracking=true}}
-    if(solarTour && /^Digit[1-8]$/.test(e.code))visit(Number(e.code.slice(-1))-1)
-    else if(solarTour && e.code==='KeyL')$('arrive').click()
+    if(localTour && /^Digit[1-8]$/.test(e.code) && Number(e.code.slice(-1))<=routeCount)visit(Number(e.code.slice(-1))-1)
+    else if(localTour && e.code==='KeyL')$('arrive').click()
     else if(planetoids && /^Digit[1-4]$/.test(e.code))visit(Number(e.code.slice(-1))-1)
     else if(planetoids && e.code==='KeyL')visit(chapter,!onGround)
     else if(one[e.code])one[e.code]()
@@ -535,7 +577,8 @@ function startFlight(detail,native) {
     }
     const x=axis('KeyD','KeyA'),y=axis('KeyE','KeyQ'),z=rolling?1:axis('KeyW','KeyS')
     if(x||y||z)rate=1
-    ship.advance(Math.min(dt*rate,rate===1?2:1),x,y,z,down.has('ShiftLeft')||down.has('ShiftRight'))
+    const speedup=sandTour&&ship.sand_overview()&&!(x||y||z)?windRate:rate
+    ship.advance(Math.min(dt*speedup,rate===1?2:1),x,y,z,down.has('ShiftLeft')||down.has('ShiftRight'))
     if(tracking)ship.aim()
     if(memory.voices!==ship.voices()){
       memory.voices=ship.voices()
@@ -548,8 +591,8 @@ function startFlight(detail,native) {
       lastSound=now
     }
     const resting=ship.parked() || (ship.assisted() && !ship.stabilizing() && ship.speed(ship.nearest())<.003)
-    const liveSun=ship.sun_overview()||ship.distance(4)<8
-    const refine=!liveSun && resting && !rolling && !down.size && !fingers.size && now-lastInput>=220
+    const liveSurface=ship.sun_overview()||ship.distance(4)<8||(sandTour&&ship.distance(1)<12)
+    const refine=!liveSurface && resting && !rolling && !down.size && !fingers.size && now-lastInput>=220
     telemetry()
     const draw=perf?.time()
     let submitted=false,phases=1
@@ -571,7 +614,7 @@ function startFlight(detail,native) {
     // A parked ship moves with its world. Refresh slow planetary light
     // without continuously submitting expensive full-resolution frames.
     if(refine && settled && !active) timer=setTimeout(wakeShip,target===canvas?idleDelay:1400)
-    else if(liveSun && resting && !fingers.size && !down.size && !rolling && !active){
+    else if(liveSurface && resting && !fingers.size && !down.size && !rolling && !active){
       restDelay=Math.max(0,33-(performance.now()-now))
       timer=setTimeout(wakeShip,restDelay)
     }

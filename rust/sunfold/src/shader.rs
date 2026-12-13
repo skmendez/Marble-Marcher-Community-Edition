@@ -26,6 +26,7 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     let island = &explorer.islands[0];
     let slots = island.params.slots().len();
     let gallery = flight && explorer.gallery != crate::planetoids::Gallery::Off;
+    let sand = gallery && explorer.gallery == crate::planetoids::Gallery::Sand;
     let relief = gallery && explorer.gallery == crate::planetoids::Gallery::Relief;
     let voyage = match explorer.gallery {
         crate::planetoids::Gallery::Voyage(system) if flight => system + 1,
@@ -49,11 +50,13 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     let inside = generate_named_scene_functions(&sun.inside, "inside");
     let vents = crate::stellar::VENTS;
     let segments = crate::stellar::SEGMENTS;
+    let desert = include_str!("sand.wgsl");
     let solar = include_str!("solar.wgsl");
     let material = include_str!("sun.wgsl");
     format!(
         "const FLIGHT:bool={flight};
 const GALLERY:bool={gallery};
+const SAND:bool={sand};
 const TERRAIN:bool={relief};
 const VOYAGE:u32={voyage}u;
 {switches}
@@ -71,6 +74,7 @@ const VENTS:u32={vents}u;
 const SEGMENTS:u32={segments}u;
 {MARCH_CORE}
 {material}
+{desert}
 {solar}"
     )
 }
@@ -162,10 +166,7 @@ fn gallery_functions(explorer: &Explorer) -> String {
     let mut src = String::new();
     for i in 0..COUNT {
         src.push_str(&generate_named_scene_functions(
-            &explorer.gallery.body(
-                i,
-                marble_csg::IntValue::Param(explorer.islands[i].fold.iters),
-            ),
+            &explorer.gallery.flight_body(i, &explorer.islands[i].fold),
             &format!("moon{i}"),
         ));
     }
@@ -199,6 +200,9 @@ fn validate_gallery() {
         validate_module(&source(&me, true, None));
         validate_module(&samples(&me));
     }
+    me.use_sand();
+    validate_module(&source(&me, true, None));
+    validate_module(&samples(&me));
     me.use_relief();
     validate_module(&source(&me, true, None));
     validate_module(&samples(&me));

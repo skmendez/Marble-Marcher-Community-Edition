@@ -2,7 +2,7 @@
 //! The camera is a viewer, never part of a collision or a source of velocity.
 use crate::stellar::{cycle, Star, Weather};
 use crate::{
-    planetoids::Gallery,
+    planetoids::{Gallery, SAND},
     space::{Island, COUNT},
     system::*,
 };
@@ -12,6 +12,51 @@ use wasm_bindgen::prelude::*;
 pub const HULL: f64 = 0.01877108;
 const STEP: f64 = 1. / 120.;
 const SKIN: f64 = 0.000025;
+fn sand_phase(t: f64) -> f32 {
+    (t.rem_euclid(320.) / 320.) as f32
+}
+fn sand_gap(q: DVec3, phase: f32) -> f64 {
+    use marble_csg::dunes::{radius, SEED};
+    let at = |p: Vec3| (radius(p, phase) - SEED) as f64;
+    let centre = q.as_vec3();
+    let far = at(centre) - HULL;
+    if far > HULL {
+        return far;
+    }
+    // The global slope bound is deliberately conservative. Close to the
+    // surface, test the actual shell of the marble instead. Use a fixed
+    // set of directions so changing terrain normals never rotate the probes.
+    static TIPS: std::sync::OnceLock<Vec<Vec3>> = std::sync::OnceLock::new();
+    let tips = TIPS.get_or_init(|| {
+        let mut tips = Vec::with_capacity(98);
+        for x in -2..=2 {
+            for y in -2..=2 {
+                for z in -2..=2 {
+                    let p = Vec3::new(x as f32, y as f32, z as f32);
+                    if p.abs().max_element() == 2. {
+                        tips.push(p.normalize() * (HULL as f32 * 1.022));
+                    }
+                }
+            }
+        }
+        tips
+    });
+    let near = tips
+        .iter()
+        .map(|offset| at(centre + *offset))
+        .fold(f64::INFINITY, f64::min);
+    near.min(2. * HULL - far)
+}
+fn sand_radius(ray: DVec3, phase: f32) -> f64 {
+    use marble_csg::dunes::{height, BASE, LIP};
+    let mut r = BASE as f64 + height(ray.as_vec3() * 4., phase) as f64 + HULL;
+    // A height sample is radial. Even at the edge of the hull a radial
+    // increment changes its direction by less than .006 times that step.
+    for _ in 0..2 {
+        r += (1.5 * SKIN - sand_gap(ray * r, phase)) * LIP as f64;
+    }
+    r
+}
 const HOME: DVec3 = dvec3(-0.9437606, 2.4698691, 2.0948374);
 // Ground roll is unconstrained. Airborne angular rates are in radians/s.
 const SLEW: f32 = 1.45;
@@ -184,6 +229,83 @@ impl Flight {
     pub fn use_voyage(&mut self, system: usize) {
         self.set_gallery(Gallery::Voyage(system.min(2)));
     }
+    pub fn use_sand(&mut self) {
+        self.set_gallery(Gallery::Sand);
+    }
+    pub fn sand_overview(&self) -> bool {
+        self.gallery == Gallery::Sand && self.overview
+    }
+    pub fn sand_name(&self, index: usize) -> String {
+        [
+            "Sirocco",
+            "High Drift",
+            "Slip Face",
+            "Red Basin",
+            "Last Light",
+        ]
+        .get(index)
+        .unwrap_or(&"Sirocco")
+        .to_string()
+    }
+    pub fn visit_sand(&mut self, index: usize) {
+        if self.gallery != Gallery::Sand || index > 4 {
+            return;
+        }
+        self.time = 0.;
+        self.bodies = system(0.);
+        self.star.reset(self.star.weather().seed, 0);
+        self.wind(0.);
+        self.zoom = 0.;
+        let (ray, way) = match index {
+            1 => (dvec3(-0.49, 0.22, 0.85), dvec3(-0.35, 1., 0.)),
+            2 => (
+                dvec3(-0.321032, 0.001772, 0.947067),
+                dvec3(-0.386709, 0.593948, -0.705466),
+            ),
+            3 => (
+                dvec3(-0.90836, 0.351655, 0.226321),
+                dvec3(0.509952, -0.523565, 0.682517),
+            ),
+            4 => (dvec3(-0.24, 0.17, 0.96), dvec3(-1., 0.35, 0.)),
+            _ => (
+                self.gallery.pose(SAND).0,
+                dvec3(-0.279739, 0.725337, -0.628994),
+            ),
+        };
+        let ray = ray.normalize();
+        if index == 0 {
+            self.attitude = camera_rotation(-ray.as_vec3(), way.as_vec3());
+            self.start_at(SAND, ray * self.gallery.pose(SAND).1, false);
+            self.overview = true;
+        } else if index == 1 {
+            let view = tangent(ray, way) - ray * 0.57;
+            self.attitude = camera_rotation(view.as_vec3(), ray.as_vec3());
+            self.start_at(SAND, ray * 4.68, false);
+        } else {
+            self.dune_landing(ray, way);
+        }
+    }
+    pub fn land_sand(&mut self) {
+        if !self.sand_overview() {
+            return;
+        }
+        let ray = (self.p - self.bodies[SAND].p).normalize();
+        self.dune_landing(ray, (self.attitude * Vec3::Y).as_dvec3());
+    }
+    pub fn orbit_sand(&mut self) {
+        if self.gallery != Gallery::Sand {
+            return;
+        }
+        let ray = (self.p - self.bodies[SAND].p).normalize_or_zero();
+        if ray == DVec3::ZERO {
+            return;
+        }
+        let up = tangent(ray, (self.attitude * Vec3::NEG_Z).as_dvec3());
+        self.attitude = camera_rotation(-ray.as_vec3(), up.as_vec3());
+        self.zoom = 0.;
+        self.start_at(SAND, ray * self.gallery.pose(SAND).1, false);
+        self.overview = true;
+    }
     pub fn use_relief(&mut self) {
         self.set_gallery(Gallery::Relief);
     }
@@ -191,7 +313,7 @@ impl Flight {
         self.gallery = gallery;
         for (i, island) in self.islands.iter_mut().enumerate() {
             let handle = island.fold.iters;
-            island.stone = self.gallery.body(i, marble_csg::IntValue::Param(handle));
+            island.stone = self.gallery.flight_body(i, &island.fold);
             if gallery == Gallery::Relief {
                 island.params.set_int(handle, 9);
             }
@@ -219,6 +341,7 @@ impl Flight {
         self.time = 0.;
         self.star.reset(self.star.weather().seed, 0);
         self.bodies = system(0.);
+        self.wind(0.);
         let (ray, distance, mut approach, mut way) = self.gallery.pose(i);
         if land && self.relief_overview() && self.nearest() == i {
             // Keep the patch under the centre of the zoomed view.
@@ -325,6 +448,9 @@ impl Flight {
         }
     }
     pub fn home(&mut self) {
+        if self.gallery == Gallery::Sand {
+            return self.visit_sand(0);
+        }
         if self.gallery != Gallery::Off {
             return self.visit(
                 if self.gallery == Gallery::Relief {
@@ -457,7 +583,7 @@ impl Flight {
         }
     }
     pub fn zoom_relief(&mut self, fraction: f64) {
-        if !self.overview || self.gallery != Gallery::Relief || !fraction.is_finite() {
+        if !(self.sand_overview() || self.relief_overview()) || !fraction.is_finite() {
             return;
         }
         self.zoom = fraction.clamp(0., 1.);
@@ -470,7 +596,13 @@ impl Flight {
                 let (i, wide, scale) = if self.sun_overview() {
                     (SUN, 13.5, 0.10_f64.powf(self.zoom))
                 } else {
-                    let i = self.nearest();
+                    // A passing moon can be closer than the planet we are
+                    // framing. Keep the animated overview anchored to Sirocco.
+                    let i = if self.sand_overview() {
+                        SAND
+                    } else {
+                        self.nearest()
+                    };
                     (i, self.gallery.pose(i).1, 0.005_f64.powf(self.zoom))
                 };
                 let turn = rot * Vec3::new(scale as f32, scale as f32, 1.);
@@ -480,6 +612,9 @@ impl Flight {
                 if i == SUN {
                     // Hold a constant altitude even across an open well.
                     radius = 6.04 + (wide - 6.04) * (scale - 0.1) / 0.9;
+                } else if self.sand_overview() && self.zoom > 0. {
+                    let r = sand_radius(ray, sand_phase(self.time));
+                    radius = r + (wide - r) * scale;
                 } else if self.zoom > 0. {
                     if let Some(r) = self.landing_radius(i, ray) {
                         radius = r + (wide - r) * scale;
@@ -571,7 +706,7 @@ impl Flight {
                     if h < 0.5 {
                         break;
                     }
-                    let gap = self.field(i, dir * h) - HULL;
+                    let gap = self.hull_gap(i, dir * h);
                     if gap < 0.0002 {
                         if self.outward(i, dir * h).dot(dir) > 0.38 {
                             course = Some(dir);
@@ -621,13 +756,17 @@ impl Flight {
         if input.length_squared() > 0. {
             self.take_control();
         }
-        // The gallery cameras are fixed until takeoff. Only the solar
-        // globe needs to keep the clock running for its changing passages.
+        // Animated worlds keep their clock running under the orbit viewer.
         if self.overview {
-            if self.sun_overview() {
+            if self.sun_overview() || self.sand_overview() {
                 self.time += seconds.clamp(0., 2.);
                 self.bodies = system(self.time);
                 self.star.set(self.star.at(self.time));
+                if self.sand_overview() {
+                    self.wind(self.time);
+                    self.v = self.bodies[SAND].v;
+                    self.look(0., 0., 0.);
+                }
             }
             return;
         }
@@ -717,10 +856,12 @@ impl Flight {
                     }
                     let pos = start + travel * (d / len);
                     let gap = if let Some(sun) = &forecast {
-                        sun.de(pos.as_vec3()) as f64
+                        sun.de(pos.as_vec3()) as f64 - HULL
+                    } else if self.gallery == Gallery::Sand && i == SAND {
+                        sand_gap(pos, sand_phase(self.time + (j + 1) as f64 * dt))
                     } else {
-                        self.field(i, pos)
-                    } - HULL;
+                        self.field(i, pos) - HULL
+                    };
                     if gap < -SKIN {
                         return track;
                     }
@@ -789,8 +930,10 @@ impl Flight {
         };
         let old = self.star.weather();
         self.star.set(weather);
+        self.wind(s[0]);
         if self.gap(p, &b) < -0.0001 {
             self.star.set(old);
+            self.wind(self.time);
             return false;
         }
         self.bodies = b;
@@ -818,10 +961,25 @@ fn engine(p: DVec3, b: &System) -> f64 {
     0.46 + 0.94 * (altitude / 6.).min(1.)
 }
 impl Flight {
+    fn wind(&mut self, time: f64) {
+        if self.gallery == Gallery::Sand {
+            let terrain = &mut self.islands[SAND];
+            terrain
+                .params
+                .set_scalar(terrain.fold.scale, sand_phase(time));
+        }
+    }
+    fn dune_landing(&mut self, ray: DVec3, way: DVec3) {
+        let q = ray * sand_radius(ray, sand_phase(self.time));
+        let normal = self.outward(SAND, q);
+        let view = tangent(normal, way) - normal * 0.32;
+        self.attitude = camera_rotation(view.as_vec3(), normal.as_vec3());
+        self.start_at(SAND, q, true);
+    }
     fn landing_radius(&self, i: usize, ray: DVec3) -> Option<f64> {
         let mut r = RADIUS[i];
         for _ in 0..256 {
-            let d = self.field(i, ray * r) - HULL;
+            let d = self.hull_gap(i, ray * r);
             if d < SKIN * 1.6 {
                 return Some(r);
             }
@@ -883,13 +1041,20 @@ impl Flight {
             self.islands[i].local_de(q.as_vec3()) as f64
         }
     }
+    fn hull_gap(&self, i: usize, q: DVec3) -> f64 {
+        if self.gallery == Gallery::Sand && i == SAND {
+            let terrain = &self.islands[SAND];
+            return sand_gap(q, terrain.params.scalar(terrain.fold.scale));
+        }
+        self.field(i, q) - HULL
+    }
     fn gap(&self, p: DVec3, b: &System) -> f64 {
         let i = nearest(p, b);
         let q = p - b[i].p;
         if q.length() > RADIUS[i] + 0.6 {
             q.length() - RADIUS[i] - HULL
         } else {
-            self.field(i, q) - HULL
+            self.hull_gap(i, q)
         }
     }
     fn outward(&self, i: usize, q: DVec3) -> DVec3 {
@@ -950,7 +1115,7 @@ impl Flight {
                 return solar_steer(r, rel, self.normal, 1.3 - r.dot(self.normal));
             }
             let sideways = r - self.normal * r.dot(self.normal);
-            let h = (self.field(to, r) - HULL).max(0.);
+            let h = (self.hull_gap(to, r)).max(0.);
             let down = (h * 1.7 + 0.038).min((h * 0.43).sqrt() + 0.038).min(0.43);
             return (-self.normal * down - sideways * 1.4 - rel) * 4.;
         }
@@ -1094,6 +1259,25 @@ impl Flight {
         } else {
             self.star.set(self.star.at(self.time + dt));
         }
+        if self.gallery == Gallery::Sand {
+            self.wind(self.time + dt);
+            if i == SAND
+                && self.distance(i) < 4.4
+                && (self.contact || self.park || self.field(i, self.p - current.p) < HULL)
+            {
+                // Transport contacts with the height field before the
+                // ordinary relative sweep. Do not drag a hovering ship.
+                let q = self.p - current.p;
+                let ray = q.normalize_or_zero();
+                let phase = self.islands[SAND]
+                    .params
+                    .scalar(self.islands[SAND].fold.scale);
+                let ground = sand_radius(ray, phase);
+                if self.park || self.contact || q.length() < ground {
+                    self.p = current.p + ray * ground;
+                }
+            }
+        }
         if self.park {
             self.p += next[i].p - current.p;
             self.v = next[i].v;
@@ -1214,11 +1398,11 @@ impl Flight {
         // Conservative travel in the moving body's frame. At a contact,
         // project the remaining segment onto its tangent and keep rolling.
         for _ in 0..48 {
-            let d = self.field(i, q) - HULL;
+            let d = self.hull_gap(i, q);
             let step = remaining.clamp_length_max(d.max(HULL * 0.10));
             let mut at = q + step;
             remaining -= step;
-            let gap = self.field(i, at) - HULL;
+            let gap = self.hull_gap(i, at);
             if gap < 2. * SKIN {
                 let n = self.outward(i, at);
                 if n.length_squared() < 0.5 {
@@ -1226,13 +1410,13 @@ impl Flight {
                 }
                 at += n * (SKIN * 1.5 - gap);
                 for _ in 0..5 {
-                    let slack = self.field(i, at) - HULL;
+                    let slack = self.hull_gap(i, at);
                     if slack >= 0. {
                         break;
                     }
                     at += self.outward(i, at) * (SKIN - slack);
                 }
-                if self.field(i, at) < HULL - SKIN {
+                if self.hull_gap(i, at) < -SKIN {
                     return (q, DVec3::ZERO);
                 }
                 let into = vel.dot(n).min(0.);
@@ -1275,6 +1459,67 @@ mod tests {
             s.tick(DVec3::ZERO, false);
         }
     }
+    #[test]
+    fn sand_landing_and_pin_share_the_moving_globe() {
+        let mut f = Flight::new();
+        f.use_sand();
+        for j in 0..32 {
+            f.visit_sand(0);
+            f.look(j as f32 * 0.68, (j as f32 * 0.67).cos(), 0.);
+            f.zoom_relief(j as f64 / 31.);
+            let ray = (f.p - f.bodies[SAND].p).normalize();
+            f.select(0);
+            for _ in 0..23 {
+                f.advance(2., 0., 0., 0., false);
+            }
+            assert!(f.sand_overview() && f.clearance() > 0.);
+            f.land_sand();
+            assert!(f.parked() && f.gap(f.p, &f.bodies).abs() < 2. * SKIN);
+            assert!(ray.dot((f.p - f.bodies[SAND].p).normalize()) > 0.999999);
+            let saved = f.snapshot();
+            f.orbit_sand();
+            assert!(f.sand_overview() && f.clock() == saved[0]);
+            f.land_sand();
+            assert!((f.p - f.bodies[SAND].p).distance(DVec3::from_slice(&saved[5..])) < 0.00001);
+            f.visit_sand(0);
+            assert!(f.restore(&saved) && f.parked());
+            assert!(f.gap(f.p, &f.bodies).abs() < 2. * SKIN);
+        }
+    }
+
+    #[test]
+    fn shifting_dunes_support_rest_roll_and_lift() {
+        let mut f = Flight::new();
+        f.use_sand();
+        for site in 2..5 {
+            f.visit_sand(site);
+            let start = f.p - f.bodies[SAND].p;
+            let mut travel = 0_f64;
+            for _ in 0..1200 {
+                run(&mut f, 1);
+                let q = f.p - f.bodies[SAND].p;
+                assert!(f.parked() && f.gap(f.p, &f.bodies).abs() < 2. * SKIN);
+                assert!(q.normalize().dot(start.normalize()) > 0.999999);
+                travel = travel.max((q.length() - start.length()).abs());
+            }
+            println!("site {site} height change {travel}");
+            assert!(travel > 0.005);
+            f.visit_sand(site);
+            let mut contact = 0;
+            for _ in 0..120 {
+                f.advance(STEP, 0., 0., 1., false);
+                contact += usize::from(f.contact);
+                assert!(f.gap(f.p, &f.bodies) > -SKIN);
+            }
+            let distance = (f.p - f.bodies[SAND].p).distance(start) / HULL;
+            println!("sand {site}: {contact} ticks, {distance:.1} radii");
+            assert!(contact >= 60 && distance > 4.);
+            f.visit_sand(site);
+            f.advance(0.25, 0., 1., 0., true);
+            assert!(!f.parked() && f.clearance() > 0.002);
+        }
+    }
+
     #[test]
     fn solar_routes_are_clear_and_rollable() {
         let mut f = Flight::new();

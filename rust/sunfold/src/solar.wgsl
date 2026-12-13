@@ -100,6 +100,7 @@ fn air(i:u32,d:vec3f,interval:vec2f,background:vec3f)->vec3f{
 }
 fn atmosphere(d:vec3f,t:f32,incoming:vec3f)->vec3f{
     if TEST_AIR {return incoming;}
+    if SAND {return sand_air(d,t,incoming);}
     let first=select(1u,3u,length(f.worlds[1].sphere.xyz)<length(f.worlds[3].sphere.xyz));
     var c=incoming;
     for(var j=0u;j<2u;j++){

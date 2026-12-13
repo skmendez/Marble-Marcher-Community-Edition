@@ -121,6 +121,7 @@ impl CodeWriter {
     /// Emit one [`Fold`] step. See the emission table in DESIGN.md §5.
     fn emit_fold(&mut self, fold: &Fold) {
         match fold {
+            Fold::Dunes { phase } => self.raw(&crate::dunes::wgsl(phase.wgsl())),
             Fold::Chart(chart) => self.raw(chart.wgsl()),
             Fold::Extrude { extent } => self.writeln(&format!(
                 "{{ let e=abs({}); p=vec4f(p.xyz-clamp(p.xyz,-e,e),p.w); }}", extent.wgsl()

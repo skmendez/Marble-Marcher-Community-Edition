@@ -6,11 +6,12 @@ const site=path.resolve(process.argv[2]),dir=path.resolve(process.argv[3])
 const relief=process.argv.includes('--relief')
 const voyage=process.argv.includes('--voyage')
 const lighting=process.argv.includes('--check-light')
-const sun=process.argv.includes('--sun')
-const width=Number(process.argv[4]||960), height=lighting||relief||voyage||sun?width:Math.round(width*9/16)
+const sand=process.argv.includes('--sand')
+const sun=process.argv.includes('--sun')&&!sand
+const width=Number(process.argv[4]||960), height=lighting||relief||voyage||sun||sand?width:Math.round(width*9/16)
 // Change only light direction and visible hull radius in a frozen GPU
 // frame. Moving the camera to hide the ship would also change the terrain.
-async function checkLighting(sun){
+async function checkLighting({sun,sand}){
   const write=GPUQueue.prototype.writeBuffer
   let frame, light, hidden
   const w=innerWidth
@@ -35,9 +36,10 @@ async function checkLighting(sun){
   }
   try{
     const rows=[]
-    for(const i of sun?[1,3,5]:[0,1,2,3]){
+    for(const i of sand?[2,3,4]:sun?[1,3,5]:[0,1,2,3]){
       light=null
-      if(sun)ship.visit_sun(i)
+      if(sand)ship.visit_sand(i)
+      else if(sun)ship.visit_sun(i)
       else ship.visit(i,true)
       await draw(false)
       const up=frame.slice(24,27),right=frame.slice(4,7)
@@ -87,35 +89,38 @@ async function main(){
     })
     await page.goto('https://latch.tail68850f.ts.net:8446/')
     for(const system of (voyage?[0,1,2]:[null])){
-      await page.evaluate(async ([relief,system,sun])=>{
+      await page.evaluate(async ([relief,system,sun,sand])=>{
         const m=await import('./sunfold.js')
         await m.default()
         const explorer=new m.Explorer()
-        if(system!==null)explorer.use_voyage(system)
+        if(sand)explorer.use_sand()
+        else if(system!==null)explorer.use_voyage(system)
         else if(relief)explorer.use_relief()
         else if(!sun)explorer.use_planetoids()
         window.ship=new m.Flight()
-        if(system!==null)ship.use_voyage(system)
+        if(sand)ship.use_sand()
+        else if(system!==null)ship.use_voyage(system)
         else if(relief)ship.use_relief()
         else if(!sun)ship.use_planetoids()
         window.out=document.querySelector('canvas').getContext('2d')
         window.gpu=await m.create_renderer(document.createElement('canvas'),explorer,out,false,true)
         gpu.resize(innerWidth,innerHeight)
         explorer.free()
-      },[relief,system,sun])
+      },[relief,system,sun,sand])
       if(lighting){
-        console.table(await page.evaluate(checkLighting,sun))
+        console.table(await page.evaluate(checkLighting,{sun,sand}))
         await page.evaluate(()=>{gpu.free();ship.free()})
         continue
       }
-      const views=sun?[0]:relief?[0,.23,.53,1,'ground','depth1','depth2','depth3']:[0,'ground']
-      for(const view of views)for(let i=0;i<(sun?8:4);i++){
+      const views=sun||sand?[0]:relief?[0,.23,.53,1,'ground','depth1','depth2','depth3']:[0,'ground']
+      for(const view of views)for(let i=0;i<(sand?5:sun?8:4);i++){
         const land=view==='ground'
         const depth=typeof view==='string'&&!land
         if(depth&&i!==2)continue
-        const tag=sun?'sun'+i:depth?view:(land?'ground':view?'z'+view+'-':'orbit')+(voyage?4*system+i:i)
-        const result=await page.evaluate(async([i,land,view,bench,sun])=>{
-          if(sun){
+        const tag=sand?'sand'+i:sun?'sun'+i:depth?view:(land?'ground':view?'z'+view+'-':'orbit')+(voyage?4*system+i:i)
+        const result=await page.evaluate(async([i,land,view,bench,sun,sand])=>{
+          if(sand)ship.visit_sand(i)
+          else if(sun){
             ship.visit_sun(i)
             if(i===2)for(let step=0;step<3;step++)ship.advance(1,0,0,0,false)
             if(i===7)for(let frame=0;frame<252;frame++)ship.advance(.05,0,0,0,false)
@@ -125,8 +130,8 @@ async function main(){
             ship.relief_levels(Number(view.slice(5)))
             ship.zoom_relief(.23)
           }else if(view)ship.zoom_relief(view)
-          const state=[sun?ship.sun_name(i):ship.name(i),ship.mode(),ship.clearance(),ship.distance(sun?4:i)]
-          gpu.fly(ship,innerWidth/innerHeight,innerHeight,!land&&!sun,0)
+          const state=[sand?ship.sand_name(i):sun?ship.sun_name(i):ship.name(i),ship.mode(),ship.clearance(),ship.distance(sand?1:sun?4:i)]
+          gpu.fly(ship,innerWidth/innerHeight,innerHeight,!land&&!sun&&!sand,0)
           while(gpu.busy())await new Promise(r=>setTimeout(r,5))
           const ms=[]
           if(bench){
@@ -140,7 +145,7 @@ async function main(){
             probe.free()
           }
           return {state,ms,png:out.canvas.toDataURL().split(',')[1]}
-        },[i,land,view,process.argv.includes('--bench')&&(land||!view||view===1),sun])
+        },[i,land,view,process.argv.includes('--bench')&&(land||!view||view===1),sun,sand])
         console.log(tag,JSON.stringify(result.state),JSON.stringify(result.ms.map(x=>+x.toFixed(2))))
         if(land&&result.state[1]!=='Parked')throw Error('Failed to land on '+result.state[0])
         fs.writeFileSync(path.join(dir,tag+'.png'),Buffer.from(result.png,'base64'))

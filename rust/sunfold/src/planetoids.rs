@@ -11,6 +11,7 @@ use std::f32::consts::FRAC_PI_2;
 // surface trees leave this slot free, so it can select the tree.
 #[cfg(any(test, target_arch = "wasm32"))]
 pub const TREE_SLOT: usize = 13;
+pub const SAND: usize = 1;
 pub const NAMES: [&str; 4] = ["Tide Lock", "Rose Engine", "Echo Peel", "Lava Organ"];
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -20,10 +21,26 @@ pub enum Gallery {
     Planetoids,
     Relief,
     Voyage(usize),
+    Sand,
 }
 
 impl Gallery {
+    pub fn flight_body(self, i: usize, handles: &marble_csg::scenes::ClassicHandles) -> Object {
+        if self == Self::Sand && i == SAND {
+            // The dunes use the classic scale slot for wind phase.
+            return fold(
+                vec![Fold::Dunes {
+                    phase: marble_csg::ScalarValue::Param(handles.scale),
+                }],
+                ball(marble_csg::dunes::SEED),
+            );
+        }
+        self.body(i, IntValue::Param(handles.iters))
+    }
     pub fn name(self, i: usize) -> &'static str {
+        if self == Self::Sand && i == SAND {
+            return "Sirocco";
+        }
         if let Self::Voyage(system) = self {
             return voyage::NAMES[4 * system + i];
         }
@@ -52,6 +69,10 @@ impl Gallery {
     }
 
     pub fn pose(self, i: usize) -> (DVec3, f64, DVec3, DVec3) {
+        if self == Self::Sand && i == SAND {
+            let ray = dvec3(-0.423201, 0.494906, 0.758926).normalize();
+            return (ray, 9.25, ray, DVec3::Y);
+        }
         if let Self::Voyage(system) = self {
             return voyage::pose(4 * system + i);
         }
@@ -489,6 +510,13 @@ mod tests {
         };
         let star = crate::stellar::star();
         probe("Sun", &|p| star.de(p));
+        let sand = fold(
+            vec![Fold::Dunes { phase: Const(0.17) }],
+            ball(marble_csg::dunes::SEED),
+        );
+        probe("Sirocco", &|p| {
+            sand.de((p.normalize_or_zero() * 4.).extend(1.), &params)
+        });
         for (i, name) in NAMES.iter().enumerate() {
             let moon = body(i);
             probe(name, &|p| moon.de(p.extend(1.), &params));
