@@ -474,7 +474,7 @@ frame for the cabin. The atlas retains its own marble.
 
 Blue plasma streams opposite the applied thrust. Ignition spreads from
 the powered pole over a thin curved layer, then feeds one narrowing wake.
-The bright core stays on axis while an uneven fold curls around it.
+The bright core stays on axis while faint ripples travel down the outer layer.
 The shader samples the skin and wake separately so the thin layer stays
 visible when looking straight down the plume. Fast motion through air on
 Bloom or Amber produces a separate warm bow shock. Both effects stop at

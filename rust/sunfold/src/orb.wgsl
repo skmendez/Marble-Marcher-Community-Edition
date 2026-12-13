@@ -229,8 +229,8 @@ fn drive(rd:vec3f,limit:f32,background:vec3f)->vec3f {
         light=(blue*.72*glow.x+pale*.84*glow.y)*ds/(1.+.64*ds*glow.x);
     }
 
-    // One column narrows into a waist. Advect an uneven sheath around
-    // the same axis as the continuous core, with no discrete emitters.
+    // Keep the core rotationally symmetric. Texture travels downstream
+    // along the thrust axis and only disturbs the outer sheath.
     let step=(hi-lo)/10.;
     var wake=vec2f(0.);
     for(var i=0;i<10;i++){
@@ -238,21 +238,16 @@ fn drive(rd:vec3f,limit:f32,background:vec3f)->vec3f {
         let u=h+s*slope;
         let z=max(0.,u-2.7);
         let r=side+across*s;
-        let angle=1.27*z-5.2*time;
-        let curl=r*cos(angle)+cross(axis,r)*sin(angle);
-        let grain=dust(curl*1.65+axis*(z*.75-time*3.));
+        let grain=dust(r*1.65+axis*(z*.75-time*3.));
         let width=1.94/(1.+.34*z)+.06*z;
-        // A broad travelling fold wraps around the column. Its amplitude
-        // vanishes on the axis so the centre of thrust never wanders.
-        let fold=dot(curl,vec3f(.76,.52,.39))*inverseSqrt(dot(r,r)+.06);
-        let w=length(r)/(width*(1.+.11*fold)+.22*grain);
+        let w=length(r)/width;
         let transit=(sqrt(25.+54.*z)-5.)/27.;
         let front=smoothstep(.04,.18,age-.54*transit-.04*min(2.,w*w));
         let env=front*smoothstep(1.55,2.74,u)*exp(-.345*z)*(1.-smoothstep(10.,14.,u));
-        let rim=(w-.83+.22*grain)*4.6;
+        let rim=(w-.83+.16*grain)*4.6;
         let sheath=exp(-rim*rim);
         let core=exp(-1.48*w*w);
-        let ribbon=sheath*clamp(.65+.55*fold+1.25*grain,.08,1.7);
+        let ribbon=sheath*(.65+.85*grain);
         wake+=env*vec2f(core+.69*ribbon,
                          1.78*exp(-5.06*w*w-.36*z)+.18*ribbon);
     }
