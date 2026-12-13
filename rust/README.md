@@ -40,6 +40,27 @@ the bottom of the map holds local pins and their share links.
 
 ![One of the open passages in the sun](sunfold/media/stellar.png)
 
+## Install Sunfold on Android
+
+Open [Install Sunfold](https://latch.tail68850f.ts.net:8445/perf#install)
+in a regular Chrome tab while connected to the tailnet. Tap **Install
+Sunfold** or choose **Install** from Chrome’s menu. A browser shortcut
+alone may reopen the tab. Launch Sunfold from the app drawer.
+
+Long-press the Sunfold icon and select **Repeat Amber at 1080p**. You
+can also open **Compass rose → ? → Flight benchmark** in the game.
+Look for **Installed app** under the benchmark title. For a matched
+comparison, run **Repeat Amber at 1080p** once with Samsung game mode
+off and again with it on, starting from similar conditions. The page
+can detect its launch mode. Only the phone can confirm Samsung's game
+classification and settings.
+
+After the initial download, flight and the benchmark can start offline.
+Reconnect to the tailnet before testing to receive updates and share
+measurements. The service worker keeps a local copy of the app shell
+and always tries the network first. Performance reports are never cached
+or queued for later upload.
+
 ## Flight benchmark
 
 Every test requests fullscreen on the starting tap and returns to the
@@ -273,7 +294,7 @@ turn sharing off. This setting stays in the browser. The same switch is in
 the survey controls. The recorder is disabled on other origins.
 
 Each page load gets a fresh random ID. The preview records the build digest,
-server receipt time, startup status, approximate display pixel count, WebGPU
+server receipt time, startup status, standalone or tab launch, approximate display pixel count, WebGPU
 or software rendering, and summaries by scene and activity. It sends a batch
 about every six seconds during play and flushes on hide. The reports exclude
 touch coordinates, poses, pins, URLs, network addresses and device IDs.
@@ -307,6 +328,7 @@ check uses the Chromium setup described under [Build the game](#build-the-game).
 ```sh
 python3 -B scripts/test_sunfold_metrics.py
 node scripts/test_motion.mjs
+node scripts/smoke_install.cjs
 node scripts/smoke_timer.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 LIVE=1 node scripts/smoke_performance.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
@@ -314,6 +336,7 @@ GPU_CHECK=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}
 FULLSCREEN=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 HD=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 AMBER=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
+STANDALONE=1 AMBER=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 node scripts/compare_detail.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 SHADER=1 LIVE=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"
 SHADER=1 NO_TIMING=1 node scripts/smoke_benchmark.cjs "${CARGO_TARGET_DIR:-target}/sunfold-site"

@@ -15,6 +15,6 @@ sed '/<!-- flight instruments -->/r sunfold/cockpit.html' sunfold/site/index.htm
 cat sunfold/site/game.js sunfold/pilot.js sunfold/chart.js > "$dest/game.js"
 cat sunfold/site/perf.js sunfold/shader_profile.js sunfold/motion_check.js > "$dest/perf.js"
 # The digest follows the actual assets, including builds between commits.
-build=$(cat "$dest"/{game.js,performance.js,renderer.js,routes.js,perf.js,sunfold.js,sunfold_bg.wasm,style.css,index.html} | sha256sum)
-sed -i "s/__SUNFOLD_BUILD__/${build:0:12}/g" "$dest/game.js" "$dest/perf.js"
+build=$(cat "$dest"/*.{js,wasm,css,html,webmanifest,png,svg,webp} | sha256sum)
+sed -i "s/__SUNFOLD_BUILD__/${build:0:12}/g" "$dest/game.js" "$dest/perf.js" "$dest/sw.js"
 echo "Built Sunfold in $dest"

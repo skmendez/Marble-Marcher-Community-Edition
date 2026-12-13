@@ -14,6 +14,13 @@ async function main(){
     const disableTiming=!!process.env.NO_TIMING&&!process.env.LIVE
     const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,
       deviceScaleFactor:gpuCheck?2.5:1})
+    // Chromium headless has no Android app window. Emulate its initial
+    // display mode while retaining real fullscreen requests and WebGPU.
+    if(process.env.STANDALONE)await page.addInitScript(()=>{
+      const media=window.matchMedia.bind(window)
+      window.matchMedia=q=>media(q==='(display-mode: standalone)'?
+        (document.fullscreenElement?'not all':'all'):q)
+    })
     const errors=[],reports=[],statuses=[]
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
     page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,200))})
@@ -45,6 +52,7 @@ async function main(){
     }
     await page.goto(origin+'/perf?perf=test')
     await page.waitForSelector('article')
+    assert.equal(await page.innerText('#launchMode'),process.env.STANDALONE?'Installed app':'Fullscreen')
     assert.equal(await page.getAttribute('footer a','href'),'/?gpu=1')
     await page.evaluate(()=>{
       if(navigator.userAgentData){
@@ -75,6 +83,7 @@ async function main(){
       assert.ok(result.results.every(r=>r.mode==='Rebuilt'&&r.kpx===518&&r.route==='Amber descent'&&r.fps>0&&r.p95>0))
       assert.deepEqual(statuses,[204,204])
       assert.equal(reports[1].event,'ready')
+      assert.ok(reports.every(r=>r.standalone===!!process.env.STANDALONE))
       assert.deepEqual(reports[1].rows.map(r=>r.scene),[4,4,4,4,4,4])
       assert.ok(reports[1].rows.every(r=>r.lo===518&&r.hi===518&&r.n===1+r.bins.reduce((a,b)=>a+b)))
       await page.reload()

@@ -71,6 +71,8 @@ export function performanceLog(build,benchmark=false) {
       Math.min(screen.width,screen.height)<=800)
   if(!mobile && !test) return null
   const atlas=params.has('atlas')||location.hash.startsWith('#view=')
+  // Capture the launch context before any test enters fullscreen.
+  const standalone=matchMedia('(display-mode: standalone)').matches
   let enabled=true
   try { enabled=localStorage.getItem(preference)!=='off' } catch {}
   const switches=document.querySelectorAll('[data-performance]')
@@ -106,7 +108,7 @@ export function performanceLog(build,benchmark=false) {
     for(const row of records){
       for(const field of ['ms','worst','update','draw','queue','qmax'])row[field]=round(row[field])
     }
-    const report={v:1,build,id,seq:seq++,source:test?'test':'phone',event,backend,
+    const report={v:1,build,id,seq:seq++,source:test?'test':'phone',event,backend,standalone,
       page:benchmark?'benchmark':atlas?'atlas':'flight',age:Math.round(performance.now()),skipped,
       display:Math.round(innerWidth*innerHeight*devicePixelRatio**2/10000)*10,rows:records}
     skipped=0

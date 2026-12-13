@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="sky" x2=".7" y2="1">
+      <stop stop-color="#203544"/><stop offset="1" stop-color="#08111c"/>
+    </linearGradient>
+    <radialGradient id="planet" cx=".28" cy=".2" r=".8">
+      <stop stop-color="#fff5c3"/><stop offset=".65" stop-color="#fdbc73"/>
+      <stop offset="1" stop-color="#cb6744"/>
+    </radialGradient>
+    <radialGradient id="moon" cx=".26" cy=".23" r=".83">
+      <stop stop-color="white"/><stop offset=".7" stop-color="#dceae8"/>
+      <stop offset="1" stop-color="#7aabb1"/>
+    </radialGradient>
+    <mask id="gap">
+      <path fill="white" d="M0 0H512V512H0Z"/>
+      <path transform="rotate(-34 256 256)" d="M56 256A200 72 0 0 0 456 256"
+        fill="none" stroke="black" stroke-width="36"/>
+    </mask>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H512V512H0Z"/>
+  <g transform="translate(256 256) scale(1.09) translate(-256 -256)">
+    <ellipse cx="256" cy="256" rx="200" ry="72" transform="rotate(-34 256 256)"
+      fill="none" stroke="#fdd896" stroke-width="11"/>
+    <circle cx="256" cy="256" r="127" fill="url(#planet)" mask="url(#gap)"/>
+    <circle cx="405" cy="145" r="32" fill="url(#moon)" stroke="#142330" stroke-width="9"/>
+    <path d="M130 103Q132 130 155 132Q132 134 130 161Q128 134 105 132Q128 130 130 103" fill="#fff5d8"/>
+  </g>
+</svg>

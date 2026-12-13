@@ -71,6 +71,32 @@ class Collection(unittest.TestCase):
         self.assertFalse(valid(data))
         self.assertEqual(list(self.root.iterdir()), [])
 
+    def test_launch_mode(self):
+        data = sample()
+        for flag, label in ((False, "tab"), (True, "standalone")):
+            data["standalone"] = flag
+            self.assertEqual(self.send(json.dumps(data).encode()), 204)
+            with patch("sys.stdout", new_callable=StringIO) as out:
+                show([dict(data, utc="2026-12-13")])
+            self.assertIn(f"webgpu {label} display", out.getvalue())
+        for invalid in ("yes", 1, None):
+            self.assertFalse(valid(dict(data, standalone=invalid)))
+
+    def test_install_assets(self):
+        def request(name, host="latch.tail68850f.ts.net:8445"):
+            client, server = socket.socketpair()
+            with client, server:
+                client.sendall(f"HEAD /{name} HTTP/1.1\r\nHost: {host}\r\n\r\n".encode())
+                site = Path(__file__).resolve().parents[1]/"sunfold"/"site"
+                Preview(server, ("100.0.0.1", 1), SimpleNamespace(), directory=site)
+                return client.recv(4096).decode()
+
+        self.assertIn("content-type: application/manifest+json", request("manifest.webmanifest").lower())
+        for name in ("sunfold-192.png", "sunfold-512.png", "sunfold-maskable.png", "app.js", "sw.js"):
+            self.assertIn("200 OK", request(name))
+        self.assertIn("403", request("sw.js", "invalid.example"))
+        self.assertIn("404", request("other.png"))
+
     def test_intervals(self):
         rows = sample()["rows"]
         self.assertEqual(len(rows[0]["bins"]), len(BOUNDS)+1)

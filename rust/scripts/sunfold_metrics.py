@@ -55,7 +55,10 @@ def valid_row(r, page):
 
 
 def valid(data):
-    if not isinstance(data, dict) or set(data) != HEADER:
+    # Older pages have no launch-mode observation.
+    if not isinstance(data, dict) or set(data) not in (HEADER, HEADER | {"standalone"}):
+        return False
+    if "standalone" in data and type(data["standalone"]) is not bool:
         return False
     for key, width in (("id", 16), ("build", 12)):
         value = data[key]
@@ -247,7 +250,8 @@ def show(session, timeline=False):
     backend = session[-1]["backend"]
     events = [r["event"] for r in session if r["event"] not in ("start", "ready", "sample")]
     timing = "" if first["page"] == "benchmark" else f"first submit {ready if ready is not None else '-'} ms,"
-    print(first["utc"][:19], first["id"], first["build"], first["page"], backend,
+    launch = [] if "standalone" not in first else ["standalone" if first["standalone"] else "tab"]
+    print(first["utc"][:19], first["id"], first["build"], first["page"], backend, *launch,
           f"display {first['display']}kpx,", timing,
           sum(r["skipped"] for r in session), "skipped", *events)
     groups = defaultdict(list)

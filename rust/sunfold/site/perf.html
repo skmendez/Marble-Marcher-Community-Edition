@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#0b1017">
   <base href="/">
   <title>Flight benchmark · Sunfold</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <script defer src="/app.js"></script>
   <link rel="icon" href="sun.svg">
   <link rel="stylesheet" href="perf.css">
   <script type="module" src="perf.js"></script>
@@ -29,12 +31,19 @@
       </a>
       <a class="return" href="/"><svg viewBox="0 0 24 24"><use href="#arrow"/></svg>Back to flight</a>
     </header>
+    <aside id="install" hidden>
+      <img src="/sunfold-192.png" width="48" height="48" alt="">
+      <div>
+        <button id="installButton" hidden>Install Sunfold</button>
+        <span id="installHint" role="status">Open Chrome’s menu and choose Install or Add to Home screen → Install.</span>
+      </div>
+    </aside>
     <div class="columns">
       <section class="intro">
         <div class="cover"></div>
         <div class="setup">
           <h1>Flight benchmark</h1>
-          <div class="info"><span>6 scenarios</span><i></i><span>42 seconds</span><i></i><span>Fullscreen</span></div>
+          <div class="info"><span>6 scenarios</span><i></i><span>42 seconds</span><i></i><span id="launchMode">Fullscreen</span></div>
           <fieldset>
             <legend>Render budget</legend>
             <div class="budgets">

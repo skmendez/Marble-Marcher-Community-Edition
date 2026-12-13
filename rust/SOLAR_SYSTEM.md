@@ -333,7 +333,24 @@ during native Amber. Test order confounds comparisons between scenes.
 * [x] Add [six identical Amber descents](https://latch.tail68850f.ts.net:8445/perf#amber)
   at reconstructed 1080p, without native passes. Verify the fixed ray
   count, fullscreen transitions, six timing records and saved results in Chromium.
-* [ ] Compare time per GPU frame and pacing across repeats on the phone.
+* [x] Compare time per GPU frame and pacing across repeats on the phone.
+
+### Installed game experiment
+
+The second set of identical Amber flights started at 12.10 GPU ms per
+frame and ended at 27.28 ms. Samsung requested a GPU ceiling of 525 MHz
+during the fifth flight. To test whether game mode changes sustained
+performance, preserve the flight code and compare runs in the same
+installed Sunfold app with Samsung game mode off and on.
+
+* [x] Add a standalone web app with a launcher shortcut to Repeat Amber.
+  Keep the benchmark inside Sunfold. Leave the game in control of flight
+  and the browser in control of installation.
+* [x] Keep the existing private preview, allow only the named new assets
+  and distinguish standalone and tab launches before entering fullscreen.
+* [x] Verify manifest, icons, launch paths and offline startup in Chromium.
+  The desktop test emulates the standalone window state.
+* [ ] Check Samsung game recognition and repeat the matched test on device.
 
 [Scaled, reconstructed and native orbit images, left to right](sunfold/media/detail.png)
 come from the same pose at 360 × 640. Across four moving captures,

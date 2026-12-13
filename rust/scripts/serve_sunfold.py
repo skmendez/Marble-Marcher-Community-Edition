@@ -13,6 +13,8 @@ HOSTS = {"latch", "latch.tail68850f.ts.net", BIND[0]}
 ALLOWED = HOSTS | {f"{host}:{BIND[1]}" for host in HOSTS}
 ALLOWED.update({"latch:8445", "latch.tail68850f.ts.net:8445"})
 FILES = {"index.html", "sun.svg", "style.css", "game.js", "sound.js", "performance.js",
+         "manifest.webmanifest", "app.js", "sw.js", "sunfold-192.png",
+         "sunfold-512.png", "sunfold-maskable.png",
          "perf.html", "perf.css", "perf.js", "renderer.js", "routes.js",
          "sunfold.js", "sunfold_bg.wasm", "choir.jpg", "bloom.jpg",
          "glacier.jpg", "amber.jpg", "studies.mp4"}
@@ -30,6 +32,9 @@ class Server(ThreadingHTTPServer):
 
 
 class Preview(SimpleHTTPRequestHandler):
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map,
+                      ".webmanifest": "application/manifest+json"}
+
     def log_message(self, *args):
         # Do not keep peer addresses, page URLs or browser headers.
         pass

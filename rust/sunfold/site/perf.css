@@ -27,6 +27,10 @@ header {margin-bottom:clamp(28px,6vh,72px);min-height:50px}
 .brand svg {color:var(--gold);width:35px;height:35px;stroke-width:1.45}
 .return,#download {font-size:13px;min-height:44px;color:#c5d0d8}
 .return svg,#download svg {width:17px}
+#install {display:flex;align-items:center;gap:14px;padding:12px 14px;border:var(--line);border-radius:18px;background:#162431;margin:0 0 16px}
+#install img {border-radius:12px}
+#installButton {color:var(--mint);font-weight:600;justify-content:start;width:100%}
+#installHint {color:#ced9e1;font-size:14px}
 .columns {display:grid;grid-template-columns:1fr 1.05fr;gap:clamp(32px,6vw,78px);align-items:start}
 .intro {background:#121c26;border-radius:26px;box-shadow:0 12px 40px #02050833;overflow:hidden;position:relative}
 .intro:after {content:"";position:absolute;inset:0;border:var(--line);border-radius:inherit;pointer-events:none}
