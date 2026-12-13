@@ -223,12 +223,7 @@ impl Flight {
         if i <= SUN && self.target != i {
             if matches!(
                 self.mode,
-                Mode::Insert
-                    | Mode::Transfer
-                    | Mode::Match
-                    | Mode::Align
-                    | Mode::Descend
-                    | Mode::Altitude(_)
+                Mode::Insert | Mode::Transfer | Mode::Match | Mode::Align | Mode::Descend
             ) {
                 self.manual(false);
             }

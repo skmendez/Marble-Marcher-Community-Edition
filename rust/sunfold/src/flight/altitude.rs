@@ -11,6 +11,8 @@ const UNBOUND: &str = "Enter orbit first";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct BurnPair {
+    // Selecting a destination to inspect must not retarget a queued burn.
+    reference: usize,
     // Absolute ignition times and remaining inertial changes of velocity.
     at: [f64; 2],
     dv: [DVec3; 2],
@@ -31,7 +33,7 @@ impl BurnPair {
     }
 
     pub(super) fn countdown(self, time: f64) -> f64 {
-        let next = if time < self.at[0] {
+        let next = if time + STEP * 0.5 < self.at[0] {
             self.at[0]
         } else {
             self.at[1]
@@ -104,7 +106,7 @@ impl Flight {
 
     pub fn target_altitude(&self) -> f64 {
         match self.mode {
-            Mode::Altitude(pair) => (pair.radius - RADIUS[self.target]) * METRES,
+            Mode::Altitude(pair) => (pair.radius - RADIUS[pair.reference]) * METRES,
             _ => -1.,
         }
     }
@@ -128,7 +130,7 @@ impl Flight {
         let Mode::Altitude(pair) = self.mode else {
             return None;
         };
-        let path = self.trace_pair(self.target, pair).ok()?;
+        let path = self.trace_pair(pair).ok()?;
         Some(AltitudePlan {
             pair: Some(pair),
             path,
@@ -143,7 +145,7 @@ impl Flight {
             return false;
         };
         self.manual(false);
-        self.target = self.nearest();
+        self.target = pair.reference;
         self.mode = Mode::Altitude(pair);
         true
     }
@@ -238,6 +240,7 @@ impl Flight {
                 self.time + (wait + half) as f64 * DT,
             ];
             let mut pair = BurnPair {
+                reference: i,
                 at,
                 dv: [DVec3::ZERO; 2],
                 radius,
@@ -260,7 +263,7 @@ impl Flight {
                 if error.abs() < 0.00025 {
                     let v = s.v - arc[half][i].v;
                     pair.dv[1] = capture(i, radius, s, q.normalize(), v, at[1]);
-                    match self.trace_pair(i, pair) {
+                    match self.trace_pair(pair) {
                         Ok(path) => return Ok((pair, path)),
                         Err(err) => problem = err,
                     }
@@ -284,7 +287,8 @@ impl Flight {
 
     // Follow both impulses and a full revolution after arrival. This also
     // verifies that delayed and post-capture paths clear the envelope.
-    fn trace_pair(&self, i: usize, mut pair: BurnPair) -> Result<Vec<f64>, &'static str> {
+    fn trace_pair(&self, mut pair: BurnPair) -> Result<Vec<f64>, &'static str> {
+        let i = pair.reference;
         let mut state = State {
             p: self.p,
             v: self.v,
@@ -445,9 +449,9 @@ mod tests {
                 assert!(f.active_altitude_plan().is_some());
                 let remaining = ((pair.at[1] - f.time) / STEP).round() as usize;
                 ticks(&mut f, remaining);
-                let predicted = plan
-                    .path
-                    .chunks_exact(4)
+                let (samples, _) = plan.path.as_chunks::<4>();
+                let predicted = samples
+                    .iter()
                     .find(|s| (s[0] - pair.at[1]).abs() < 1e-5)
                     .unwrap();
                 let actual = f.p - f.bodies[i].p;
@@ -500,6 +504,10 @@ mod tests {
         let mut f = orbit(1, 95.);
         assert!(f.execute_altitude(60., 2.));
         let mode = f.mode;
+        f.select(SUN);
+        assert_eq!(f.mode, mode);
+        assert!((f.target_altitude() - 60.).abs() < 1e-8);
+        assert!(f.active_altitude_plan().is_some());
         for (height, delay) in [
             (0., 0.),
             (200., 0.),

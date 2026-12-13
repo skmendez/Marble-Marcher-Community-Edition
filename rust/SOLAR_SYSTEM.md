@@ -430,16 +430,33 @@ These controllers can get stuck under overhangs. Manual input takes over.
 
 #### Orbit altitude transfers
 
-* [ ] Add an altitude tab alongside manual thrust. Measure metres from
+* [x] Add an altitude tab alongside manual thrust. Measure metres from
   the body's reference sphere so the target stays fixed over folded terrain.
   Keep the current orbital plane and allow a delayed start.
-* [ ] Seed a two-burn transfer with the half-ellipse solution. Correct it
+* [x] Seed a two-burn transfer with the half-ellipse solution. Correct it
   for finite thrust and all moving sources of gravity. Show departure,
   arrival, both velocity changes and the new orbit on the local chart.
 * [x] Coast between burns, circularize automatically, then release the
   controls. Preserve time acceleration, pilot override and manual burns.
-* [ ] Check raising and lowering, moving reference frames, collision
+* [x] Check raising and lowering, moving reference frames, collision
   margins, cancellation, phone controls and the installed preview.
+
+[The altitude solver](sunfold/src/flight/altitude.rs) works in the
+nearest body's frame. It coasts to ignition, adjusts departure speed to
+reach the selected radius and fits the second burn to minimize altitude
+error over the next lap. It tries shorter arcs if tides spoil the
+half-ellipse. The predictor integrates at 30 Hz and the live flight at
+120 Hz. Both use the same thrust limits and moving gravity sources.
+
+Targets are 15–175 m at Bloom Sea and Blue Lace, 40–175 m at The Choir
+and Amber Vault, and 10–250 m at the Sun. These ranges avoid the inner
+non-radial fields and the steep part of the gravity taper. The planner
+rejects predicted hull clearance below 2.5 m from the reference sphere,
+a change of nearest world, or deviations above 55 m on the next lap.
+After the second burn gravity alone shapes the orbit. Tides can still
+change its shape on later laps.
+
+#### Manual burns
 
 [The chart](sunfold/chart.js) pauses time. The local view projects onto
 the current orbital plane. The system view projects onto the solar plane.

@@ -33,7 +33,8 @@
     </section>
     <section id="planner" hidden>
       <header><h2>Flight plan</h2>
-        <div class="tabs"><button id="local">Local</button><button id="global">System</button></div>
+        <div class="tabs" id="frames"><button id="local">Local</button><button id="global">System</button></div>
+        <span id="altChange" hidden></span>
       </header>
       <div id="mapPane">
         <canvas id="orrery" aria-label="Predicted course"></canvas>
@@ -42,14 +43,28 @@
       <div id="destination">
         <select id="body" aria-label="Destination"></select><span id="range"></span><button id="aim">Aim</button>
       </div>
+      <div id="pending" hidden><span></span><button id="abort">Cancel burns</button></div>
       <div id="routes">
         <button id="insert">Orbit</button><button id="plan">Plan burn</button><button id="go">Transfer</button>
       </div>
       <div id="burn" hidden>
+        <div class="tabs" id="burnTabs">
+          <button id="manualTab">Manual</button><button id="orbitTab">Orbit altitude</button>
+        </div>
+        <label id="altitudeRow" hidden>Target<input type="range" min="15" max="175" value="150" id="altitude" aria-label="Target altitude in metres"><output for="altitude"></output></label>
         <label>Ignition<input type="range" min="0" max="60" value="0" id="delay"><output></output></label>
-        <label>Prograde<input type="range" min="-200" max="200" value="0" id="pro"><output></output></label>
-        <label>Radial<input type="range" min="-200" max="200" value="0" id="radial"><output></output></label>
-        <label>Normal<input type="range" min="-200" max="200" value="0" id="normal"><output></output></label>
+        <div id="manualBurn">
+          <label>Prograde<input type="range" min="-200" max="200" value="0" id="pro"><output></output></label>
+          <label>Radial<input type="range" min="-200" max="200" value="0" id="radial"><output></output></label>
+          <label>Normal<input type="range" min="-200" max="200" value="0" id="normal"><output></output></label>
+        </div>
+        <div id="altitudeBurn" hidden>
+          <div id="burnSummary">
+            <b>1</b>Depart<span></span><output></output>
+            <b>2</b>Circularize<span></span><output></output>
+          </div>
+          <div id="altProblem" role="status" hidden></div>
+        </div>
         <div class="actions"><button id="cancel">Cancel</button><button id="execute">Burn</button></div>
       </div>
       <div id="logbook"></div>

@@ -142,8 +142,8 @@ main {background:linear-gradient(#717f82,#c9bfad)}
 #gpuMeter::first-line {font-weight:600;color:#99ebd9}
 #cover:not([hidden])~#gpuMeter,#instruments:not([hidden])~#gpuMeter {display:none}
 #burn #execute:disabled {background:#433332;color:#ffcca7}
-#cover {position:absolute;inset:0;background:#0109126e;display:grid;place-items:center;backdrop-filter:blur(8px);padding:max(12px,env(safe-area-inset-top)) 12px calc(58px + var(--base))}
-#back {right:var(--right)}
+#cover {position:absolute;inset:0;background:#0109126e;display:grid;place-items:center;grid-template-columns:minmax(0,1fr);overflow:auto;backdrop-filter:blur(8px);padding:max(12px,env(safe-area-inset-top)) 12px calc(58px + var(--base))}
+#back {position:fixed;right:var(--right)}
 #cover section {width:min(580px,100%);background:var(--glass);padding:19px;border-radius:25px}
 #cover #guide {width:min(375px,100%)}
 #cover h2 {font:25px Georgia,serif;margin:0}
@@ -153,7 +153,7 @@ main {background:linear-gradient(#717f82,#c9bfad)}
 .tabs button {min-height:31px;font-size:12px;padding:0 13px;color:var(--muted)}
 .tabs button[aria-pressed=true] {background:#243441;color:#fff4db}
 #mapPane {width:100%;height:clamp(195px,42dvh,475px);position:relative;margin:12px 0;background:radial-gradient(ellipse at center,#101f30,#030912);border-radius:15px;overflow:hidden;border:1px solid #e8fafc13}
-#planner:has(#burn:not([hidden])) #mapPane {height:clamp(165px,30dvh,358px)}
+#planner[data-burn] #mapPane {height:clamp(165px,30dvh,358px)}
 #mapPane span {position:absolute;bottom:10px;font-size:11px;color:var(--muted);pointer-events:none;letter-spacing:.045em}
 #frameLabel {left:13px}
 #spanLabel {right:13px}
@@ -167,6 +167,22 @@ main {background:linear-gradient(#717f82,#c9bfad)}
 #burn label {grid-template-columns:66px 1fr 64px;height:36px;font-size:13px}
 #burn input {grid-column:2}
 #burn output {text-align:right;color:var(--gold)}
+#burnTabs {margin:0 0 7px}
+#burnTabs button {flex:1;min-height:36px;font-size:13px}
+#burn input {min-width:0}
+#altChange,#pending,#altitudeBurn {font-variant-numeric:tabular-nums;font-size:13px}
+#altChange {color:var(--gold)}
+#altitudeBurn {margin-top:7px;border-top:1px solid #d6edff22;padding-top:8px}
+#burnSummary {display:grid;grid-template-columns:20px auto 1fr 90px;grid-auto-rows:29px;align-items:center;gap:0 8px}
+#burnSummary b {border-radius:50%;background:var(--gold);color:#091320;font-size:12px;line-height:20px;text-align:center}
+#burnSummary b:nth-of-type(2) {background:#89e9df}
+#burnSummary span {color:var(--muted);text-align:right;font-size:12px}
+#burnSummary output {color:inherit;font-size:13px}
+#burnSummary output::before {content:"Δv ";color:var(--muted);font-size:11px}
+#altProblem {min-height:58px;display:grid;place-items:center;color:var(--gold)}
+#pending {display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;color:#89e9df}
+#pending button {padding:0 12px;min-height:38px;color:var(--gold);border:var(--line)}
+#planner[data-burn=altitude] #mapPane {height:clamp(170px,36dvh,410px)}
 #logbook .saved {margin-top:12px;padding:6px 0 0}
 #guide .actions {margin-top:24px}
 [data-performance] {width:100%;margin-top:10px;font-size:12px}
@@ -176,3 +192,18 @@ main {background:linear-gradient(#717f82,#c9bfad)}
   #cover section {margin:auto}
 }
 @media(max-width:390px){#cover section{padding:13px}#cover h2{font-size:22px}.tabs button{padding:0 10px}}
+@media(max-height:700px){
+  #planner[data-burn=altitude] #mapPane {height:clamp(170px,calc(100dvh - 438px),250px)}
+  #planner[data-burn=manual] #mapPane {height:clamp(145px,calc(100dvh - 496px),210px)}
+}
+@media(min-width:650px) and (max-height:560px){
+  #cover #planner[data-burn] {
+    display:grid;width:min(100%,850px);padding:11px 15px;column-gap:18px;
+    grid-template-columns:1fr minmax(270px,1fr);grid-template-rows:auto auto 1fr
+  }
+  #planner[data-burn] header {grid-column:1;grid-row:1;margin-bottom:8px}
+  #cover #planner[data-burn] #mapPane {grid-column:1;grid-row:2/4;height:auto;min-height:188px;margin:0}
+  #planner[data-burn] #destination {grid-column:2;grid-row:1}
+  #planner #burn {grid-column:2;grid-row:2/4}
+  #planner[data-burn=altitude] #burn {grid-row:1/4}
+}

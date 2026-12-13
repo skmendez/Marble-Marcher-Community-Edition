@@ -12,9 +12,16 @@ forward thrust brings the nose around to your heading.
 
 For a first orbit, open the lower-left orbit icon and choose **Orbit**.
 Wait for **Coast**. The map now shows your unpowered path around the
-planet. **Plan burn** previews how a change of velocity will bend it.
-Move **Ignition** to coast a little before firing. Gold marks the start
-of the burn. The dashed curve shows what happens if you skip it.
+planet. Open **Plan burn → [Orbit altitude](sunfold/media/altitude.png)**
+to raise or lower the orbit. Set the target in metres above the world's
+outer sphere. The gold arc leads to the second burn. The blue-green
+curve shows the next orbit, including the altitude variation from tides.
+Start the transfer to fly both burns automatically. Reopen the map to
+cancel, or take over with thrust.
+
+**Manual** gives you the three thrust sliders. Both tabs let you set
+**Ignition** to coast before firing. The dashed curve shows what happens
+if you skip the burn.
 
 For a longer flight select a world on the **System** map and choose
 **Transfer**. After arrival, reopen the map to **Land** or **Enter sun**.

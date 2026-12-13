@@ -60,11 +60,13 @@ function startFlight(detail,native) {
   let active = true
   const chart = flightChart(ship, dismiss, n=>{tracking=n}, logbook)
   const bodyName = i=>ship.name(i)
-  // 100 metres per simulation unit. Show altitude only close to the ground.
+  // Orbital altitude is relative to the reference sphere. The down arrow
+  // on the speed readout is clearance above the actual folded terrain.
   function telemetry() {
     const mode=ship.mode(), i=ship.nearest()
     const heading=mode==='Transfer'||(tracking&&mode!=='Parked')
-    const relative=heading?ship.target():i
+    const targetHeight=ship.target_altitude()
+    const relative=heading&&targetHeight<0?ship.target():i
     if(mode!==lastMode) {
       control.dataset.mode=mode
       $('mode').textContent=mode
@@ -77,18 +79,24 @@ function startFlight(detail,native) {
     }
     if (speed.textContent !== value) speed.textContent=value
     const cue=$('bearing')
-    const warp=['Coast','Transfer','Coast to burn'].includes(mode)
-    if(!warp || (mode==='Coast to burn'&&ship.countdown()<1))rate=1
+    const waiting=mode==='Coast to burn'||mode==='Transfer arc'
+    const warp=waiting||mode==='Coast'||mode==='Transfer'
+    if(!warp || (waiting&&ship.countdown()<1))rate=1
     $('warp').hidden=first||!warp
     if(!$('warp').hidden){
       $('warp').textContent=rate+'×'
       pressed('warp',rate>1)
     }
-    cue.hidden=first||(!heading && !warp && !['Burn','Orbit burn','Landing','Ingress'].includes(mode))
+    cue.hidden=first||(!heading && !warp && targetHeight<0 && !['Burn','Orbit burn','Landing','Ingress'].includes(mode))
     if(!cue.hidden) {
       cue.firstElementChild.textContent=bodyName(relative)
-      cue.lastElementChild.textContent=mode==='Coast to burn'?'T − '+ship.countdown().toFixed(1)+' s':
-        distanceText(ship.distance(relative))+' to centre'
+      const height=ship.distance(relative)-ship.reference_radius(relative)
+      const clock=waiting?'T − '+ship.countdown().toFixed(1)+' s':''
+      const altitude=distanceText(height)
+      cue.lastElementChild.textContent=targetHeight>=0?
+        altitude+' → '+Math.round(targetHeight)+' m'+(waiting?' · '+clock:''):
+        clock||(mode==='Coast'&&height>=0&&height<=3?altitude+' altitude':
+          distanceText(ship.distance(relative))+' to centre')
     }
     $('readout').hidden=first
   }
