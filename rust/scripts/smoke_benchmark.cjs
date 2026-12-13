@@ -10,7 +10,9 @@ async function main(){
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM,
     args:['--enable-unsafe-webgpu','--enable-unsafe-swiftshader']})
   try{
-    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+    const gpuCheck=!!process.env.GPU_CHECK
+    const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,
+      deviceScaleFactor:gpuCheck?2.5:1})
     const errors=[],reports=[],statuses=[]
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
     page.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,200))})
@@ -25,7 +27,7 @@ async function main(){
       return route.fulfill({path:file})
     })
     async function picture(name){
-      if(process.env.CAPTURE)await page.screenshot({path:path.join(process.env.CAPTURE,'perf-'+name+'.png'),fullPage:true})
+      if(process.env.CAPTURE)await page.screenshot({path:path.join(process.env.CAPTURE,'perf-'+name+'.png'),fullPage:true,scale:'css'})
     }
     const tap=id=>page.tap('#'+id,{timeout:5000})
     const done=async()=>{
@@ -38,6 +40,39 @@ async function main(){
     await picture('mobile')
     assert.equal(await page.locator('article').count(),6)
     assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
+    if(gpuCheck){
+      await tap('gpuCheck')
+      await page.waitForSelector('#probeResults',{timeout:110000})
+      await done()
+      await picture('gpu')
+      const read=()=>page.evaluate(()=>JSON.parse(localStorage['sunfold.gpu1']))
+      const result=await read()
+      console.log('Browser Hz',result.hz,result.backend)
+      assert.ok(result.hz>0 && result.samples.length===9)
+      for(const s of result.samples){
+        assert.ok(s.passes>0 && s.wallMs>0 && s.rate>0)
+        assert.ok(s.gpuMs===null || s.gpuMs>0)
+        console.log(s.route,s.kpx,s.passes,s.wallMs.toFixed(2),s.gpuMs?.toFixed(2))
+      }
+      assert.equal(await page.evaluate(()=>document.body.scrollWidth),390)
+      assert.equal(reports.length,2)
+      assert.equal(reports[1].event,'ready')
+      assert.equal(reports[1].rows.length,10)
+      assert.ok(reports.every(r=>r.page==='benchmark'&&r.source==='test'))
+      assert.deepEqual(statuses,[204,204])
+      await page.reload()
+      await page.waitForSelector('#probeResults')
+      await page.tap('[data-performance]')
+      await tap('gpuCheck')
+      await page.waitForTimeout(300)
+      await tap('stop')
+      await done()
+      assert.deepEqual(await read(),result)
+      assert.equal(reports.length,2)
+      assert.deepEqual(errors,[])
+      console.log('Offscreen passes, reporting, saved results, opt-out and cancellation passed')
+      return
+    }
     await tap('run')
     await page.waitForTimeout(4000)
     await picture('running')

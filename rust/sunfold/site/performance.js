@@ -145,6 +145,13 @@ export function performanceLog(build,benchmark=false) {
     rows.set(row.scene,{...row})
     return flush('sample')
   }
+  // A single benchmark ready report holds the browser calibration and
+  // completed offscreen batches. Only sample reports describe flight FPS.
+  function diagnostic(records){
+    if(!enabled || !benchmark)return
+    records.forEach((row,i)=>rows.set(i,{...row}))
+    return flush('ready')
+  }
   function frame(start,draw,canvas,player,detail,submitted){
     if(!enabled || document.hidden)return
     if(!submitted){skipped++;return}
@@ -170,7 +177,7 @@ export function performanceLog(build,benchmark=false) {
       if(!timer)timer=setTimeout(()=>flush('sample'),6000)
     }
   }
-  return {renderer,frame,pause,flush,begin,scenario,skip:()=>{if(enabled)skipped++},time:()=>enabled?performance.now():0}
+  return {renderer,frame,pause,flush,begin,scenario,diagnostic,skip:()=>{if(enabled)skipped++},time:()=>enabled?performance.now():0}
 }
 
 // Motion only. The controller runs locally even when sharing is off.

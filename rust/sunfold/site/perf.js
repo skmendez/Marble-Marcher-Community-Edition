@@ -1,5 +1,5 @@
 import init,{Explorer,Flight} from './sunfold.js'
-import {makeRenderer,viewportFor} from './renderer.js'
+import {makeRenderer,viewportFor,dimensions} from './renderer.js'
 import {routes,replay} from './routes.js'
 import {performanceLog,queueProbe,counters,submission,motionBudget} from './performance.js'
 
@@ -8,12 +8,13 @@ const $=id=>document.getElementById(id)
 const canvas=$('screen')
 const log=performanceLog(build,true)
 const store='sunfold.bench1'
+const checkStore='sunfold.gpu1'
 const seconds=6
 const budget=()=>document.querySelector('[name=budget]:checked').value
 const size=()=>[$('extent').clientWidth,$('extent').clientHeight,devicePixelRatio].join('×')
 const profile=()=>budget()+'-'+size()
 const display=n=>Number(n).toFixed(1)
-let renderer,ship,probe,current,selection,results=[]
+let renderer,ship,probe,current,selection,diagnostic,results=[]
 const entries=[]
 
 function message(text,error=false){
@@ -33,6 +34,12 @@ function recall(clearNotice=true){
   selection=profile()
   const previous=history()[selection]
   results=Array.isArray(previous)?previous:[]
+  diagnostic=null
+  try{
+    const saved=JSON.parse(localStorage.getItem(checkStore))
+    if(saved?.build===build && saved.size===size())diagnostic=saved
+  }catch{}
+  showDiagnostic()
   entries.forEach((entry,i)=>{entry.classList.remove('open');paint(i)})
   if(clearNotice)message('')
 }
@@ -89,7 +96,7 @@ function paint(i){
     note.classList.toggle('slower',delta<0)
     if(open)details(node,r)
   }else name.removeAttribute('aria-expanded')
-  $('download').hidden=!results.some(Boolean)
+  $('download').hidden=!diagnostic&&!results.some(Boolean)
   $('compare').textContent=results.some(r=>r?.previous!=null)?
     'Changes compare with the last run at this budget and screen size.':results.some(Boolean)?
     'Tap a result for frame times.':''
@@ -113,7 +120,7 @@ function register(route,i){
 }
 function download(){
   const link=document.createElement('a')
-  const json=JSON.stringify({profile:selection,scenarios:results.filter(Boolean)},null,2)
+  const json=JSON.stringify({profile:selection,scenarios:results.filter(Boolean),diagnostic},null,2)
   link.href=URL.createObjectURL(new Blob([json],{type:'application/json'}))
   link.download='sunfold-'+budget()+'-'+build+'.json'
   link.click()
@@ -148,7 +155,7 @@ async function prepare(){
   if(!navigator.gpu)throw Error('Open this page over HTTPS in a WebGPU browser.')
   await init()
   const explorer=new Explorer()
-  try { renderer=await makeRenderer(canvas,explorer) }
+  try { renderer=await makeRenderer(canvas,explorer,false,true) }
   finally { explorer.free() }
   ship=new Flight()
   const software=renderer.target!==canvas
@@ -230,6 +237,134 @@ async function scenario(run,index,position){
   run.finished++
 }
 
+function showDiagnostic(){
+  const box=$('probeResults')
+  box.hidden=!diagnostic
+  if(!diagnostic)return
+  const {hz,backend,samples}=diagnostic
+  $('refresh').textContent='Browser '+display(hz)+' Hz · '+display(1000/hz)+' ms per refresh'
+  const table=box.querySelector('table')
+  table.replaceChildren()
+  function cell(parent,name,text){
+    const node=document.createElement(name)
+    node.textContent=text
+    parent.append(node)
+    return node
+  }
+  const header=table.createTHead().insertRow()
+  cell(header,'th','View')
+  for(const s of samples.filter(s=>s.scene===0))cell(header,'th',s.kpx+'k')
+  const body=table.createTBody()
+  for(const i of new Set(samples.map(s=>s.scene))){
+    const tr=body.insertRow()
+    cell(tr,'th',routes[i].name)
+    for(const s of samples.filter(s=>s.scene===i)){
+      const td=cell(tr,'td',display(s.rate)+'/s')
+      td.className=s.rate>=hz?'fits':'over'
+      cell(td,'small',display(s.gpuMs??s.wallMs)+' ms'+(s.gpuMs==null?'*':''))
+    }
+  }
+  $('timingKey').textContent=backend+' · Offscreen frames/s and GPU time per frame.'+
+    (samples.some(s=>s.gpuMs==null)?' *Batch time per frame where GPU timing is unavailable.':'')
+}
+
+async function browserRate(run){
+  $('counter').textContent='GPU check'
+  $('title').textContent='Browser refresh'
+  $('rate').textContent='Measuring idle cadence'
+  const idle=counters(0,'adaptive')
+  await frame()
+  const start=await frame()
+  let previous=start
+  while(previous-start<1000){
+    const now=await frame()
+    check(run)
+    if(now<=previous)continue
+    submission(idle,now,now,now,previous,0,0)
+    previous=now
+  }
+  return idle
+}
+
+// Each submission contains at most eight passes and the next batch
+// waits for readback. The measured loop never waits for a screen refresh.
+async function measure(run,scene,task,pixels){
+  const {gpu,target}=renderer
+  const {aspect,reference,width,height}=dimensions(canvas,target,pixels,false,true)
+  $('resolution').textContent=width+' × '+height
+  $('rate').textContent='Warming up'
+  const row=counters(scene,task)
+  row.lo=row.hi=Math.round(width*height/1000)
+  const test=gpu.offscreen(ship,aspect,reference,width,height)
+  try{
+    const start=performance.now()
+    await test.batch(gpu,1)
+    let perFrame=performance.now()-start
+    check(run)
+    $('rate').textContent='Timing offscreen'
+    // Aim for ~70 ms batches so Stop stays responsive on faster phones.
+    // Only the first draw includes cold compilation or texture setup.
+    for(let i=0;i<32 && row.ms<650;i++){
+      const count=Math.max(1,Math.min(8,Math.floor(70/Math.max(.1,perFrame))))
+      const before=performance.now()
+      const pending=test.batch(gpu,count)
+      const submitted=performance.now()
+      const stamps=await pending
+      const elapsed=performance.now()-before
+      check(run)
+      perFrame=elapsed/count
+      row.n+=count
+      row.ms+=elapsed
+      row.worst=Math.max(row.worst,perFrame)
+      row.draw+=submitted-before
+      row.kpx+=count*row.lo
+      for(const ms of stamps){
+        row.queue+=ms
+        row.qmax=Math.max(row.qmax,ms)
+        row.probes++
+      }
+    }
+    return row
+  }finally{test.free()}
+}
+
+async function gpuCheck(run){
+  const idle=await browserRate(run)
+  const rows=[idle],samples=[]
+  const {gpu,target}=renderer
+  const software=target!==canvas
+  const native=Math.min(2150000,Math.round(canvas.clientWidth*canvas.clientHeight*devicePixelRatio**2))
+  const sizes=[['330k',330000],['810k',810000]]
+  if(native>900000)sizes.push(['adaptive',native])
+  const views=[[0,3.8],[2,2.7],[4,2.7]]
+  for(const [scene,time] of views){
+    const route=routes[scene]
+    $('title').textContent=route.name
+    replay(ship,route)(time)
+    const [aspect,height]=viewportFor(canvas,target,gpu,software?100000:330000)
+    gpu.fly(ship,aspect,height,false)
+    for(const [task,pixels] of sizes){
+      const total=views.length*sizes.length
+      $('counter').textContent='GPU check · '+(samples.length+1)+' / '+total
+      await frame()
+      check(run)
+      const row=await measure(run,scene,task,pixels)
+      rows.push(row)
+      samples.push({scene,route:route.name,kpx:row.lo,passes:row.n,
+        rate:1000*row.n/row.ms,wallMs:row.ms/row.n,drawMs:row.draw/row.n,
+        gpuMs:row.probes?row.queue/row.probes:null,probes:row.probes})
+      $('fill').style.transform='scaleX('+samples.length/total+')'
+    }
+  }
+  diagnostic={build,size:size(),date:Date.now(),backend:software?'Software':'WebGPU',
+    hz:1000*idle.n/idle.ms,samples}
+  try{localStorage.setItem(checkStore,JSON.stringify(diagnostic))}catch{}
+  showDiagnostic()
+  const sent=log?.diagnostic(rows)
+  if(sent)run.uploads.push(sent)
+  run.finished++
+}
+
 async function run(indices){
   if(current)return
   if(selection!==profile())recall()
@@ -254,6 +389,7 @@ async function run(indices){
   try{
     await prepare()
     check(run)
+    if(!indices.length)return await gpuCheck(run)
     for(const [position,i] of indices.entries())await scenario(run,i,position)
     if(indices.length===1)message(routes[indices[0]].name+' complete.')
     else {
@@ -271,7 +407,9 @@ async function run(indices){
     document.body.classList.remove('running')
     if(selection!==profile())recall(false)
     else entries.forEach((entry,i)=>paint(i))
-    if(indices.length===1&&run.finished){
+    if(!indices.length&&run.finished){
+      $('probeResults').scrollIntoView({block:'nearest'})
+    }else if(indices.length===1&&run.finished){
       const i=indices[0]
       entries[i].classList.add('open')
       paint(i)
@@ -290,6 +428,8 @@ $('download').onclick=download
 $('stop').onclick=()=>interrupt('Stopped.')
 $('run').onclick=()=>run(routes.map((_,i)=>i))
 $('run').disabled=false
+$('gpuCheck').onclick=()=>run([])
+$('gpuCheck').disabled=false
 for(const input of document.querySelectorAll('input[name=budget]'))input.onchange=()=>recall()
 document.addEventListener('keydown',e=>{if(e.key==='Escape')interrupt('Stopped.')})
 document.addEventListener('visibilitychange',()=>{

@@ -1,6 +1,7 @@
 """Exercise the preview handler without opening an extra TCP port."""
 
 from datetime import datetime, timedelta, timezone
+from io import StringIO
 import json
 from pathlib import Path
 import socket
@@ -10,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from serve_sunfold import Preview
-from sunfold_metrics import BOUNDS, Reports, summary, valid
+from sunfold_metrics import BOUNDS, Reports, show, summary, valid
 
 
 def sample():
@@ -93,6 +94,23 @@ class Collection(unittest.TestCase):
         self.assertFalse(valid(data))
         row.update(task="adaptive", scene=6)
         self.assertFalse(valid(data))
+
+    def test_idle_and_offscreen_are_separate_from_flight(self):
+        data = sample()
+        data.update(page="benchmark", event="ready")
+        idle = data["rows"][0]
+        idle.update(task="adaptive", kpx=0, lo=0, hi=0, n=6, queue=0, probes=0, qmax=0)
+        work = dict(idle, task="810k", n=4, kpx=3240, lo=810, hi=810,
+                    ms=50, worst=13, queue=40, probes=4, qmax=11)
+        data["rows"].extend([work, dict(work, probes=0, queue=0, qmax=0)])
+        self.assertEqual(self.send(json.dumps(data).encode()), 204)
+        with patch("sys.stdout", new_callable=StringIO) as out:
+            show([dict(data, utc="2026-12-13")])
+        report = out.getvalue()
+        self.assertIn("60.0 Hz", report)
+        self.assertIn("80.0", report)
+        self.assertIn("10.00", report)
+        self.assertNotIn("fps", report)
 
 
 if __name__ == "__main__":

@@ -3486,6 +3486,7 @@ name = "sunfold"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "futures-channel",
  "glam",
  "marble-csg",
  "naga",

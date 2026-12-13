@@ -12,6 +12,8 @@ use wgpu::{
     util::{DeviceExt, TextureDataOrder},
     *,
 };
+mod probe;
+use probe::FlightProbe;
 
 #[wasm_bindgen]
 pub struct Renderer {
@@ -33,6 +35,7 @@ pub async fn create_renderer(
     explorer: &Explorer,
     software: Option<web_sys::CanvasRenderingContext2d>,
     survey: bool,
+    timings: bool,
 ) -> Result<Renderer, JsValue> {
     let instance = Instance::new(&InstanceDescriptor {
         backends: Backends::BROWSER_WEBGPU,
@@ -48,8 +51,12 @@ pub async fn create_renderer(
         })
         .await
         .ok_or("No WebGPU adapter available")?;
+    let mut desc = DeviceDescriptor::default();
+    if timings {
+        desc.required_features = adapter.features() & Features::TIMESTAMP_QUERY;
+    }
     let (device, queue) = adapter
-        .request_device(&DeviceDescriptor::default(), None)
+        .request_device(&desc, None)
         .await
         .map_err(|e| e.to_string())?;
     let mut config = surface
@@ -258,6 +265,36 @@ impl Renderer {
         reference_height: u32,
         quiet: bool,
     ) -> Result<bool, JsValue> {
+        let frame = Self::flight_frame(ship, aspect, reference_height, quiet, self.config.height);
+        self.present(&frame)
+    }
+    /// Freeze one normal flight pose. Only the diagnostic page allocates
+    /// the offscreen target or asks for the timestamp-query feature.
+    pub fn offscreen(
+        &self,
+        ship: &Flight,
+        aspect: f32,
+        reference_height: u32,
+        width: u32,
+        height: u32,
+    ) -> Result<FlightProbe, JsValue> {
+        if width == 0 || height == 0 || width.max(height) > 4096 || width * height > 2_200_000 {
+            return Err("Invalid probe resolution".into());
+        }
+        let frame = Self::flight_frame(ship, aspect, reference_height, false, height);
+        self.queue
+            .write_buffer(&self.frame, 0, bytemuck::cast_slice(&frame));
+        Ok(FlightProbe::new(self, width, height))
+    }
+}
+impl Renderer {
+    fn flight_frame(
+        ship: &Flight,
+        aspect: f32,
+        reference_height: u32,
+        quiet: bool,
+        height: u32,
+    ) -> [[f32; 4]; VECTORS] {
         let mut frame = [[0f32; 4]; VECTORS];
         let eye = ship.eye(quiet);
         let focal = Explorer::focal(aspect);
@@ -268,7 +305,7 @@ impl Renderer {
             .extend(1. / (reference_height.max(1) as f32 * focal))
             .to_array();
         frame[3] = (q * glam::Vec3::NEG_Z)
-            .extend(1. / (self.config.height as f32 * focal))
+            .extend(1. / (height as f32 * focal))
             .to_array();
         let delta = (ship.p - eye).as_vec3();
         frame[4] = delta
@@ -298,10 +335,33 @@ impl Renderer {
             .thrust
             .extend(ship.clearance_in_radii() as f32)
             .to_array();
-        self.present(&frame)
+        frame
     }
-}
-impl Renderer {
+
+    fn render_pass(
+        &self,
+        encoder: &mut CommandEncoder,
+        view: &TextureView,
+        timestamp_writes: Option<RenderPassTimestampWrites<'_>>,
+    ) {
+        let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+            label: Some("Sunfold"),
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                ops: Operations {
+                    load: LoadOp::Clear(Color::BLACK),
+                    store: StoreOp::Store,
+                },
+            })],
+            timestamp_writes,
+            ..Default::default()
+        });
+        pass.set_bind_group(0, &self.group, &[]);
+        pass.set_pipeline(&self.scene);
+        pass.draw(0..3, 0..1);
+    }
+
     fn present(&mut self, frame: &[[f32; 4]; VECTORS]) -> Result<bool, JsValue> {
         let mut target = None;
         let texture = if let Some(output) = &self.readback {
@@ -325,24 +385,7 @@ impl Renderer {
         self.queue
             .write_buffer(&self.frame, 0, bytemuck::cast_slice(frame));
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-                label: Some("Sunfold"),
-                color_attachments: &[Some(RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    ops: Operations {
-                        load: LoadOp::Clear(Color::BLACK),
-                        store: StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                ..Default::default()
-            });
-            pass.set_bind_group(0, &self.group, &[]);
-            pass.set_pipeline(&self.scene);
-            pass.draw(0..3, 0..1);
-        }
+        self.render_pass(&mut encoder, &view, None);
         if let Some(output) = &self.readback {
             output.copy(&mut encoder);
         }

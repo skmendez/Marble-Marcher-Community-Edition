@@ -95,6 +95,20 @@ across five ridge angles fell from 701 to 541 ms on software WebGPU. The
 phone comparison uses the [adaptive benchmark](README.md#flight-benchmark)
 and considers average pixel count as well as cadence.
 
+### GPU headroom
+
+The second complete phone run averaged 54.9 fps at 439k pixels on the
+ridge, up from 44.5 at 406k. Cruise and the solar core both held 60.1 fps
+in both runs. Queue completion can include several frames and the browser
+callback. It cannot tell us how much time a single render pass took.
+
+* [ ] Measure idle browser animation cadence, then render the same views
+  offscreen at 330k and 810k pixels without waiting for repaints.
+* [ ] Use WebGPU timestamps when available and measure completed batches
+  even on devices without the optional feature. Keep the game unchanged.
+* [ ] Validate the new check, sharing preference and ordinary benchmark
+  on the private preview. Keep its results separate from flight FPS.
+
 ## The first flight
 
 The ship sits on a ridge on Bloom Sea. The windshield and side jets

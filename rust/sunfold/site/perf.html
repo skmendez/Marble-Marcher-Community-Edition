@@ -44,7 +44,17 @@
             </div>
           </fieldset>
           <button id="run" disabled><svg viewBox="0 0 24 24"><use href="#play"/></svg>Run all scenarios</button>
+          <button id="gpuCheck" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></svg>
+            GPU check
+          </button>
           <p id="notice" role="status"></p>
+          <div id="probeResults" hidden>
+            <h2>GPU check</h2>
+            <p id="refresh"></p>
+            <table aria-label="Offscreen rendering speed by pixel count"></table>
+            <p id="timingKey"></p>
+          </div>
         </div>
       </section>
       <section class="results">
@@ -76,6 +86,7 @@
         <p>Each flight warms up for one second, then runs for six. Keep this page visible and the phone in the same orientation. Tap a completed scene to inspect its frame times.</p>
         <p>Adaptive uses the game’s resolution control. The fixed settings draw roughly 330,000 or 810,000 pixels per frame. Compare the same budget on the same display.</p>
         <p>FPS counts frames submitted to WebGPU. P95 is the frame interval that 95% of samples met or beat. The graph shows peaks against a 16.7 ms guide for 60 fps. Queue timing includes the browser callback.</p>
+        <p>GPU check measures browser animation callbacks at idle, then draws three fixed views offscreen in short batches. The last column on large displays uses the display pixel count up to 2.15 million. Each rate includes the wait for completed work. WebGPU timestamps measure the render pass where supported.</p>
         <p>Results stay in this browser. With sharing on, timing summaries also go to the private preview for seven days.</p>
       </details>
     </footer>

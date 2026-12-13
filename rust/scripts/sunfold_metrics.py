@@ -143,6 +143,25 @@ def summary(rows):
             f"{total('resizes'):4}")
 
 
+def show_gpu(rows):
+    """Benchmark ready events contain one idle row and fixed-view batches.
+
+    Here ms covers every completed pass in the batch. Queue probes are
+    optional WebGPU pass timestamps. Neither is a presentation interval.
+    """
+    for r in rows:
+        if r["kpx"] == 0 and r["ms"]:
+            print(f"Idle browser {1000*r['n']/r['ms']:.1f} Hz, {r['ms']/r['n']:.2f} ms per refresh")
+    print("Offscreen    kpx passes  per/s  wall ms  pass ms  submit ms")
+    for r in rows:
+        if not r["kpx"] or not r["ms"]:
+            continue
+        n = r["n"]
+        gpu = f"{r['queue']/r['probes']:.2f}" if r["probes"] else "-"
+        print(f"{ROUTES[r['scene']]:<11} {r['kpx']/n:4.0f} {n:6} {1000*n/r['ms']:6.1f}"
+              f" {r['ms']/n:8.2f} {gpu:>8} {r['draw']/n:10.2f}")
+
+
 def show(session, timeline=False):
     first = session[0]
     ready = next((r["age"] for r in session if r["event"] == "ready"), None)
@@ -154,6 +173,9 @@ def show(session, timeline=False):
           sum(r["skipped"] for r in session), "skipped", *events)
     groups = defaultdict(list)
     for r in session:
+        if r["page"] == "benchmark" and r["event"] == "ready":
+            show_gpu(r["rows"])
+            continue
         for row in r["rows"]:
             names = ROUTES if r["page"] == "benchmark" else SCENES
             key = f"{names[row['scene']]} {row['task']}"
