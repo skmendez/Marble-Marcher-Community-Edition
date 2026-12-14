@@ -12,6 +12,7 @@ use wasm_bindgen::prelude::*;
 
 mod altitude;
 mod course;
+mod handling;
 mod local;
 mod roll;
 use crate::sirocco;
@@ -161,6 +162,7 @@ pub struct Flight {
     mode: Mode,
     drive: roll::Drive,
     course: course::Run,
+    handling: handling::Handling,
     target: usize,
     normal: DVec3,
     ground_up: Vec3,
@@ -220,6 +222,7 @@ impl Flight {
             mode: Mode::Assist,
             drive: roll::Drive::default(),
             course: course::Run::default(),
+            handling: handling::Handling::default(),
             target: 1,
             normal: DVec3::Y,
             ground_up: Vec3::Y,
@@ -336,6 +339,7 @@ impl Flight {
     }
     fn set_gallery(&mut self, gallery: Gallery) {
         self.gallery = gallery;
+        self.handling = handling::Handling::default();
         for (i, island) in self.islands.iter_mut().enumerate() {
             let handle = island.fold.iters;
             island.stone = self.gallery.flight_body(i, &island.fold);
@@ -1140,6 +1144,10 @@ impl Flight {
     }
     fn temple(&self, q: DVec3) -> f64 {
         let local = q.as_vec3() - sirocco::CENTRE;
+        if self.gallery == Gallery::Drive {
+            let terrain = &self.islands[SAND];
+            return terrain.stone.de(local.extend(1.), &terrain.params) as f64;
+        }
         // Outside the precinct the enclosing box is a safe lower bound.
         let bound = (local.abs() - glam::vec3(2.3, 1.56, 2.1)).max_element();
         let terrain = &self.islands[SAND];
@@ -1461,6 +1469,11 @@ impl Flight {
                 let phase = sand_phase(self.time + dt);
                 for _ in 0..2 {
                     let d = shell_gap(self.p, |p| sirocco::dunes(p, phase) as f64);
+                    // A sweep can lose support at the edge of a ramp.
+                    // Transport only nearby sand, never pull a jump back to earth.
+                    if self.fast_roll() && self.rolling() && d > 0.00045 {
+                        break;
+                    }
                     // Keep the wheels on receding sand, too. The next
                     // sweep can still take the Orb airborne over a crest.
                     if !self.park && !matches!(self.mode, Mode::Roll | Mode::Coast) && d >= SKIN {
@@ -1661,7 +1674,8 @@ impl Flight {
         // project the remaining segment onto its tangent and keep rolling.
         for _ in 0..48 {
             let d = self.hull_gap(i, q);
-            let step = remaining.clamp_length_max(d.max(HULL * 0.10));
+            let fast = self.fast_roll() && self.rolling();
+            let step = remaining.clamp_length_max(d.max(HULL * if fast { 0.40 } else { 0.10 }));
             let mut at = q + step;
             remaining -= step;
             let gap = self.hull_gap(i, at);
@@ -1690,7 +1704,7 @@ impl Flight {
                 remaining -= n * remaining.dot(n).min(0.);
                 // The course motor models rolling losses once per tick.
                 // A long sweep can touch the surface several times.
-                vel = if self.crossing() {
+                vel = if fast || self.crossing() {
                     tangent
                 } else {
                     tangent * 0.995

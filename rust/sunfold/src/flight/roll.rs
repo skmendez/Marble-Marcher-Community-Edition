@@ -7,6 +7,8 @@ pub(super) struct Drive {
     up: DVec3,
     heading: DVec3,
     yaw_rate: f64,
+    lean: f64,
+    pitch: f64,
     pub(super) arm: f64,
     zoom: f64,
     supported: f64,
@@ -19,6 +21,8 @@ impl Default for Drive {
             up: DVec3::Y,
             heading: -DVec3::Z,
             yaw_rate: 0.,
+            lean: 0.,
+            pitch: 0.31,
             arm: HULL * 11.6,
             zoom: HULL * 11.6,
             supported: 0.,
@@ -67,6 +71,8 @@ impl Flight {
         self.drive.up = up;
         self.drive.heading = tangent(up, heading);
         self.drive.yaw_rate = 0.;
+        self.drive.lean = 0.;
+        self.drive.pitch = 0.31;
         self.drive.arm = HULL * 11.6;
     }
 
@@ -132,7 +138,10 @@ impl Flight {
             .as_dvec3()
             .try_normalize()
             .unwrap_or(self.drive.up);
-        let frame = camera_rotation(tangent(up, self.drive.heading).as_vec3(), up.as_vec3());
+        let mut frame = camera_rotation(tangent(up, self.drive.heading).as_vec3(), up.as_vec3());
+        if self.fast_roll() {
+            frame *= Quat::from_rotation_z(self.drive.lean as f32);
+        }
         self.hull = self.hull.rotate_towards(frame, 3.8 * STEP as f32);
         self.trim = self.hull;
     }
@@ -141,8 +150,12 @@ impl Flight {
         let base = (next.v - self.bodies[i].v) / STEP;
         let gravity = self.acceleration(self.p, &self.bodies) - base;
         let crossing = self.crossing();
+        let practice = self.fast_roll();
+        let tune = self.handling;
         let rel = self.v - self.bodies[i].v;
-        let fast = if crossing {
+        let fast = if practice {
+            (rel.length() / 0.70).clamp(0., 1.)
+        } else if crossing {
             (rel.length() / 0.46).clamp(0., 1.)
         } else {
             0.
@@ -152,8 +165,16 @@ impl Flight {
         // Parallel transport keeps a straight course through a pole. Yaw
         // follows the stick, including when stopped or backing up.
         let carry = DQuat::from_rotation_arc(drive.up, up);
-        drive.yaw_rate +=
-            (steer * (2.1 - 1.17 * fast) - drive.yaw_rate) * (1. - (-14. * STEP).exp());
+        // A small correction stays precise at speed. At full lock the
+        // minimum radius is set by the available lateral acceleration.
+        let (yaw, response) = if practice {
+            let limit = (0.50 * tune.carve / rel.length().max(0.1)).min(2.35);
+            let stick = steer * (1. - 0.42 * fast * (1. - steer.abs()));
+            (stick * limit, 18.)
+        } else {
+            (steer * (2.1 - 1.17 * fast), 14.)
+        };
+        drive.yaw_rate += (yaw - drive.yaw_rate) * (1. - (-response * STEP).exp());
         let turn = DQuat::from_axis_angle(up, -drive.yaw_rate * STEP);
         drive.heading = tangent(up, turn * carry * drive.heading);
         drive.up = up;
@@ -167,7 +188,21 @@ impl Flight {
         } else {
             0.
         };
-        let pitch = if crossing {
+        let pitch = if practice {
+            // The cabin loads the outside wheel. Let the camera follow
+            // the broad grade without chasing every suspension impulse.
+            let load = if self.contact {
+                drive.yaw_rate * rel.dot(drive.heading)
+            } else {
+                0.
+            };
+            drive.lean += (load.clamp(-0.64, 0.64) * 0.20 - drive.lean) * (1. - (-9. * STEP).exp());
+            let slope = slope.clamp(-0.62, 0.62);
+            let target =
+                0.31 + 0.53 * slope + fast * 0.046 + (-rel.dot(up) * 0.58).clamp(-0.05, 0.26);
+            drive.pitch += (target - drive.pitch) * (1. - (-8. * STEP).exp());
+            drive.pitch
+        } else if crossing {
             let fall = (-rel.dot(up) * 0.7).clamp(-0.08, 0.28);
             0.315
                 + 0.43 * slope.clamp(-0.68, 0.68)
@@ -177,7 +212,12 @@ impl Flight {
         } else {
             0.285 + slope.clamp(-0.65, 0.65) * 0.72
         };
-        let look = drive.heading * pitch.cos() - up * pitch.sin();
+        let mut aim = drive.heading;
+        if practice && rel.dot(drive.heading) > 0.1 {
+            // Keep a little of the actual line of travel in frame in a slide.
+            aim = aim.lerp(tangent(up, rel), 0.22 * fast).normalize_or_zero();
+        }
+        let look = aim * pitch.cos() - up * pitch.sin();
         let view = camera_rotation(look.as_vec3(), up.as_vec3());
         self.attitude = self
             .attitude
@@ -199,6 +239,36 @@ impl Flight {
         let forward = tangent(n, drive.heading);
         let side = forward.cross(n);
         let speed = rel.dot(forward);
+        if practice {
+            let flat = rel - n * rel.dot(n);
+            let grade = gravity - n * gravity.dot(n);
+            if gas == 0. && flat.length() < 0.008 && grade.length() < tune.friction * 0.01 {
+                self.park = true;
+                return DVec3::ZERO;
+            }
+            let top = tune.speed * if gas < 0. { 0.005 } else { 0.01 };
+            let brake = gas * speed < 0. && speed.abs() > 0.01;
+            // Brake to walking pace before engaging reverse. The motor falls off
+            // near cruise speed and cannot pump a sideways slide.
+            let effort = if brake {
+                (0.46 * gas.abs()).min(speed.abs() / STEP)
+            } else {
+                let v = flat.length() / top;
+                gas.abs() * tune.accel * 0.01 * (1. - v.powi(3)).max(0.)
+            };
+            // Let the tail step out under power. Lifting tucks the
+            // nose back in, even before the Orb has shed much speed.
+            let load = gas.max(0.) * fast;
+            let grip = (0.72 - 0.18 * load) * tune.carve;
+            let turn = (rel.dot(side) * (14. - 8.8 * load)).clamp(-grip, grip);
+            // At full power the motor compensates rolling drag. This
+            // leaves all combinations of acceleration and friction usable.
+            let drag = tune.friction * 0.01 * (1. - gas.abs())
+                + (flat.length() - top).clamp(0., 0.30) * gas.abs();
+            return forward * (gas.signum() * effort)
+                - side * turn
+                - flat.normalize_or_zero() * drag.min(flat.length() / STEP);
+        }
         if crossing {
             // Neutral lets gravity work. Pull against motion to brake.
             let braking = gas * speed < 0.;
@@ -264,16 +334,24 @@ mod tests {
             let mut f = parked();
             let start = f.p;
             let heading = f.drive.heading;
-            f.advance(1.7, 0., 0., direction, false);
+            // Stay on this face. At full throttle the crest is airborne
+            // by the time the original motor reached cruising speed.
+            f.advance(0.6, 0., 0., direction, false);
             let d = (f.p - start).dot(heading);
-            assert!(d * direction as f64 > 0.06, "travel {d}");
+            assert!(d * direction as f64 > 0.05, "travel {d}");
             assert!(f.orb.roll.abs() > 0.001);
             assert!(f.drive.heading.dot(heading) > 0.99);
             assert_eq!(f.power(), 0.);
             let speed = f.speed(SAND);
             f.advance(0.08, 0., 0., 0., false);
-            assert!(f.speed(SAND) > 0.001 && f.speed(SAND) < speed);
-            f.advance(2., 0., 0., 0., false);
+            assert!(f.speed(SAND) > 0.9 * speed && f.speed(SAND) < speed);
+            for _ in 0..100 {
+                if f.speed(SAND) < 0.01 {
+                    break;
+                }
+                f.advance(STEP, 0., 0., -direction, false);
+            }
+            f.advance(0.5, 0., 0., 0., false);
             assert!(f.parked(), "speed {} in {}", f.speed(SAND), f.mode());
             assert_eq!(f.mode(), "Roll");
         }

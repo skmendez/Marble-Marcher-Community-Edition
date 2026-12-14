@@ -27,7 +27,9 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     let slots = island.params.slots().len();
     let gallery = flight && explorer.gallery != crate::planetoids::Gallery::Off;
     let crossing = gallery && explorer.gallery == crate::planetoids::Gallery::Crossing;
-    let sirocco = crossing || gallery && explorer.gallery == crate::planetoids::Gallery::Sirocco;
+    let practice = gallery && explorer.gallery == crate::planetoids::Gallery::Drive;
+    let sirocco =
+        practice || crossing || gallery && explorer.gallery == crate::planetoids::Gallery::Sirocco;
     let sand = sirocco || gallery && explorer.gallery == crate::planetoids::Gallery::Sand;
     let relief = gallery && explorer.gallery == crate::planetoids::Gallery::Relief;
     let voyage = match explorer.gallery {
@@ -39,7 +41,9 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
         let doors = generate_named_scene_functions(&gate, "gate")
             + &generate_named_scene_functions(&posts, "posts");
         let waves = marble_csg::dunes::height_wgsl("params[4].x");
-        let route = if crossing {
+        let route = if practice {
+            generate_named_scene_functions(&crate::practice::track(), "course")
+        } else if crossing {
             generate_named_scene_functions(crate::crossing::stone(), "bed")
                 + &generate_named_scene_functions(crate::crossing::sill(), "sill")
                 + "fn de_course(p:vec4f)->f32{let bed=de_bed(p); if f.light.z<2.5{return min(bed,de_sill(p));}return bed;}"
@@ -82,6 +86,7 @@ const GALLERY:bool={gallery};
 const SAND:bool={sand};
 const SIROCCO:bool={sirocco};
 const CROSSING:bool={crossing};
+const PRACTICE:bool={practice};
 const TERRAIN:bool={relief};
 const VOYAGE:u32={voyage}u;
 {switches}
@@ -226,6 +231,9 @@ fn validate_gallery() {
         validate_module(&source(&me, true, None));
         validate_module(&samples(&me));
     }
+    me.use_drive();
+    validate_module(&source(&me, true, None));
+    validate_module(&samples(&me));
     me.use_crossing();
     validate_module(&source(&me, true, None));
     validate_module(&samples(&me));

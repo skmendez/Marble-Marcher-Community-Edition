@@ -7,6 +7,7 @@ mod frame;
 mod gpu;
 mod orb;
 mod planetoids;
+mod practice;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod shader;
 mod sirocco;
@@ -47,6 +48,9 @@ impl Explorer {
     /// Select the gallery pipeline before creating the renderer.
     pub fn use_planetoids(&mut self) {
         self.gallery = planetoids::Gallery::Planetoids;
+    }
+    pub fn use_drive(&mut self) {
+        self.gallery = planetoids::Gallery::Drive;
     }
     pub fn use_crossing(&mut self) {
         self.gallery = planetoids::Gallery::Crossing;

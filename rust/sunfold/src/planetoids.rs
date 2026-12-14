@@ -24,10 +24,14 @@ pub enum Gallery {
     Sand,
     Sirocco,
     Crossing,
+    Drive,
 }
 
 impl Gallery {
     pub fn flight_body(self, i: usize, handles: &marble_csg::scenes::ClassicHandles) -> Object {
+        if self == Self::Drive && i == SAND {
+            return crate::practice::track();
+        }
         if matches!(self, Self::Crossing | Self::Sirocco) && i == SAND {
             return crate::sirocco::temple();
         }
@@ -43,7 +47,7 @@ impl Gallery {
         self.body(i, IntValue::Param(handles.iters))
     }
     pub fn name(self, i: usize) -> &'static str {
-        if matches!(self, Self::Crossing | Self::Sirocco) && i == SAND {
+        if matches!(self, Self::Drive | Self::Crossing | Self::Sirocco) && i == SAND {
             return "Sirocco";
         }
         if self == Self::Sand && i == SAND {

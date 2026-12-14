@@ -72,7 +72,10 @@ impl Flight {
 
 impl Flight {
     pub(crate) fn is_sirocco(&self) -> bool {
-        matches!(self.gallery, Gallery::Sirocco | Gallery::Crossing)
+        matches!(
+            self.gallery,
+            Gallery::Sirocco | Gallery::Crossing | Gallery::Drive
+        )
     }
     pub(super) fn ephemeris(&self, t: f64) -> System {
         if !self.is_sirocco() {
@@ -91,14 +94,21 @@ impl Flight {
     }
     pub(super) fn acceleration(&self, p: DVec3, b: &System) -> DVec3 {
         if self.is_sirocco() {
-            -GM * p / p.length().max(R - 1.).powi(3)
+            -self.local_mu() * p / p.length().max(R - 1.).powi(3)
         } else {
             gravity(p, b)
         }
     }
+    fn local_mu(&self) -> f64 {
+        if self.gallery == Gallery::Drive {
+            GM * (self.handling.gravity / 10.)
+        } else {
+            GM
+        }
+    }
     pub(super) fn mass_parameter(&self, i: usize) -> f64 {
         if self.is_sirocco() {
-            GM
+            self.local_mu()
         } else {
             MU[i]
         }

@@ -100,7 +100,16 @@ async function main(){
     assert.ok(travel(forward,before)>.025 && speed(forward)>.035)
     await touch('touchCancel')
     assert.ok(await page.isHidden('#thumbstick'))
-    await page.waitForTimeout(2000)
+    // Releasing now coasts, even after cancelling touch. Start a fresh
+    // reverse run from the same Slip Face so it cannot start mid-jump.
+    await page.waitForTimeout(300)
+    assert.ok(speed(await pin())>.03)
+    await page.selectOption('#voyage','0')
+    await page.selectOption('#voyage','1')
+    await mode('Parked')
+    await tap('drive')
+    await tap('driveRoll')
+    await mode('Roll')
     const stopped=await pin()
     assert.ok(speed(stopped)<.005)
     await touch('touchStart',[92,334])
@@ -108,7 +117,11 @@ async function main(){
     await page.waitForTimeout(1000)
     const reverse=await pin()
     await touch('touchEnd')
-    assert.ok(dot(forward.slice(8,11),reverse.slice(8,11))<0,'reverse did not reverse travel')
+    const headingVector=s=>{
+      const [x,y,z,w]=heading(s)
+      return [-2*(x*z+w*y),-2*(y*z-w*x),2*(x*x+y*y)-1]
+    }
+    assert.ok(dot(headingVector(stopped),reverse.slice(8,11))<0,'reverse did not reverse travel')
     assert.ok(Math.abs(dot(heading(stopped),heading(reverse)))>.91,'reverse flipped the camera')
     await tap('drive')
     await tap('driveCoast')

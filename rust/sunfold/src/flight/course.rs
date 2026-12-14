@@ -67,7 +67,7 @@ impl Flight {
     pub fn returns(&self) -> u32 {
         self.course.returns
     }
-    /// Position in metres and the chase heading, for the court compass.
+    /// Position in metres and chase heading in the tangent frame.
     pub fn crossing_pose(&self) -> Vec<f32> {
         let v = self.attitude * Vec3::NEG_Z;
         vec![

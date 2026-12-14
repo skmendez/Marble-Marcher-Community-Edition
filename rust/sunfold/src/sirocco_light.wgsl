@@ -4,7 +4,7 @@ fn sand_surface(p:vec3f,n:vec3f,rd:vec3f,pixel:f32,sun:vec3f,h:f32)->vec3f {
     let up=normalize(p);
     let q=up*45.;
     let local=p-vec3f(0.,45.,0.);
-    let architecture=precinct(local)<dune_field(p);
+
     let horizon=dot(up,sun);
     let day=smoothstep(-.09,.22,horizon);
     let facing=max(0.,dot(n,sun));
@@ -26,6 +26,38 @@ fn sand_surface(p:vec3f,n:vec3f,rd:vec3f,pixel:f32,sun:vec3f,h:f32)->vec3f {
     let ambient=mix(vec3f(.038,.062,.131)*dusk,vec3f(.17,.21,.33),day)*(.19+.81*occlusion);
     let beam=vec3f(2.40,1.84,1.17)*shadow*facing*day;
     let spec=pow(max(0.,dot(n,normalize(sun-rd))),48.)*shadow*day;
+    if PRACTICE {
+        // Flat test colours. A broad edge band makes the bank and the
+        // inside line legible at speed without any surface textures.
+        let ship=f.pearl.xyz-f.worlds[1].sphere.xyz;
+        let shade=.27+.73*smoothstep(.017,.048,distance(ship,p));
+        let m=local*100.;
+        let r=length(vec2f(m.x,max(abs(m.z)-315.,0.)));
+        var albedo=vec3f(.86,.384,.172);
+        if abs(m.x)<280. && abs(m.z)<600. && de_course(vec4f(local,1.))<dune_field(p) {
+            albedo=vec3f(.47,.59,.63);
+            if r>190. {albedo=vec3f(.08,.34,.43);}
+            if abs(r-190.)<1.6 || abs(r-101.)<2. || r>267. { albedo=vec3f(.94,.83,.62); }
+            if abs(m.x)<65. && r<129. {albedo=vec3f(.84,.72,.52);}
+            if abs(m.x-136.)<14. && abs(m.z)<250. && m.y>48.05 {
+                albedo=vec3f(.15,.43,.48);
+            }
+            // Spaced distance marks keep speed visible along the banks.
+            let around=select(abs(m.z),315.+178.*atan2(abs(m.z)-315.,abs(m.x)),abs(m.z)>315.);
+            let mark=abs(fract(around/26.+.5)-.5);
+            if mark<.063 && (abs(r-186.)<3. || abs(r-153.)<3.) {albedo=vec3f(.97,.90,.72);}
+            let posts=abs(m.z)<280. && abs(abs(abs(m.x)-163.)-51.)<1.8 && abs(fract(m.z/65.+.5)-.5)<.027;
+            let pylons=min(length(m.xz+vec2f(181.,0.)),length(vec2f(m.x+162.,abs(m.z)-210.)))<4.8;
+            let hoop=abs(m.x)<35. && abs(m.z-43.)<2.;
+            if posts || pylons || hoop {
+                albedo=vec3f(1.08,.14,.046);
+                if m.y>62. || hoop {albedo=vec3f(1.,.49,.08);}
+            }
+        }
+        let fill=vec3f(.19,.20,.25)*(.6+.4*n.y);
+        return (albedo*(fill+ambient+beam)+.06*spec)*shade;
+    }
+    let architecture=precinct(local)<dune_field(p);
     if CROSSING && de_course(vec4f(local,1.))<min(precinct(local),dune_field(p)) {
         return crossing_stone(local,n,ambient,beam,spec,pixel);
     }

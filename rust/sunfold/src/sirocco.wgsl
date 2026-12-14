@@ -41,7 +41,12 @@ fn de_stone(v:vec4f)->f32 {
     let r=length(p);
     // Outside the relief layer, march straight to its enclosing sphere.
     let local=p-vec3f(0.,45.,0.);
-    var gate=precinct(local);
+    var gate=0.;
+    if PRACTICE {
+        let b=abs(local-vec3f(0.,.59,0.))-vec3f(2.8,.5,6.);
+        gate=max(b.x,max(b.y,b.z));
+        if gate<.15 {gate=de_course(vec4f(local,1.));}
+    }else{gate=precinct(local);}
     if CROSSING {gate=min(gate,de_course(vec4f(local,1.)));}
     if r>46.5 {return min(gate,r-45.56);}
     return min(dune_field(p),gate);
