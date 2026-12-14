@@ -12,6 +12,21 @@
 * [x] Render sunlight, local air and the sun's folded interior. Verify
   the touch gestures and keep the original atlas available for surveying.
 
+## Roll controls
+
+Make the speed readout open a small choice of Assist, Coast and Roll.
+In Roll the Orb has a heading of its own. The camera follows that
+heading over the terrain, keeping the horizon steady when the shell
+spins or reverses. A pinch changes the chase distance.
+
+* [ ] Drive at the physics tick rate, with steering, traction on contact,
+  momentum over jumps and a gradual stop. Keep the existing collision
+  sphere, shell animation, orbital guidance and flight pins.
+* [ ] Spawn a thumbstick at the first touch. Give a second finger the
+  camera without leaving a stray steering or thrust command behind.
+* [ ] Check driving, reversing, steering, zoom, mode changes and lost
+  touches in a mobile viewport. Fly the existing routes after landing.
+
 ## Spacecraft revision
 
 * [x] Keep ground roll. Arrest inherited spin at liftoff and bank gently
