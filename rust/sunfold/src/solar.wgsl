@@ -30,7 +30,7 @@ fn night(d:vec3f)->vec3f{
 }
 
 fn irradiance(to:vec3f)->f32{
-    return min(7.,1024./max(1.,dot(to,to)));
+    return min(7.,select(1024.,260000.,SIROCCO)/max(1.,dot(to,to)));
 }
 // Only trace an eclipse ray for a rock between the sample and the star.
 // A clear passage in the actual field can let the light through.
@@ -39,7 +39,7 @@ fn eclipse(p:vec3f,k:u32)->f32 {
     let far=length(light);
     let rd=light/max(.0001,far);
     for(var i=0u;i<N;i++){
-        if i==k {continue;}
+        if i==k || (SIROCCO && i!=1u) {continue;}
         let body=f.worlds[i].sphere;
         let range=clip_body(p,rd,body.xyz,body.w);
         if range.x>=min(range.y,far) {continue;}
@@ -136,6 +136,10 @@ fn convection(q:vec3f, pixel:f32)->f32{
 }
 
 fn photosphere(q:vec3f, d:vec3f, pixel:f32,range:f32)->vec3f{
+    if SIROCCO {
+        let view=clamp(-dot(d,normalize(q)),0.,1.);
+        return vec3f(5.8,3.8,1.62)*(.35+.65*sqrt(view));
+    }
     let cell=convection(q,pixel);
     let hot=cell*cell;
     let rim=pow(1.-clamp(-dot(d,normalize(q)),0.,1.),3.);
@@ -274,6 +278,10 @@ fn solar_wall(q:vec3f,d:vec3f,t:f32)->vec3f{
                    +k.xxx*de_star(vec4f(q+k.xxx*e,1.))+1e-8);
     let r=length(q);
     let pixel=t*f.forward.w;
+    if SIROCCO {
+        let view=clamp(-dot(d,normalize(q)),0.,1.);
+        return vec3f(5.8,3.8,1.62)*(.35+.65*sqrt(view));
+    }
     let cell=convection(q,pixel);
     let hot=cell*cell;
     let rim=1.-clamp(-dot(n,d),0.,1.);

@@ -361,13 +361,24 @@ impl Renderer {
                 0.
             })
             .to_array();
-        frame[5][0] = system::possible_eclipses(&ship.bodies) as f32;
+        let local = ship.is_sirocco();
+        if !local {
+            frame[5][0] = system::possible_eclipses(&ship.bodies) as f32;
+        }
         frame[5][3] = ship.awake as f32;
         frame[6] = ship.contact_normal().extend(ship.clock() as f32).to_array();
         // Subtract in double precision before converting to the GPU frame.
         for (i, island) in ship.islands.iter().enumerate() {
             let k = WORLDS + BODY * i;
-            frame[k] = (ship.bodies[i].p - eye).as_vec3().extend(BOUND).to_array();
+            if local && i != crate::planetoids::SAND {
+                continue;
+            }
+            let bound = if local {
+                crate::sirocco::BOUND as f32
+            } else {
+                BOUND
+            };
+            frame[k] = (ship.bodies[i].p - eye).as_vec3().extend(bound).to_array();
             for (dst, slot) in frame[k + 1..k + BODY].iter_mut().zip(island.params.slots()) {
                 *dst = slot.to_array();
             }
@@ -386,6 +397,9 @@ impl Renderer {
             let t = ((10. - from.length()) / 6.).clamp(0., 1.);
             up = up.lerp(from.normalize_or_zero(), t * t * (3. - 2. * t));
         }
+        if local {
+            up = ship.p.as_vec3();
+        }
         frame[HORIZON] = up.normalize_or_zero().extend(ship.drive_age).to_array();
         frame[AIRFLOW] = ship.airflow().to_array();
         frame[LINKS..ORB].copy_from_slice(&ship.orb.links());
@@ -395,9 +409,13 @@ impl Renderer {
             ship.pod_correction(),
             (ship.clock() % 4096.) as f32,
         ];
-        frame[STAR] = (-eye)
+        frame[STAR] = (ship.bodies[system::SUN].p - eye)
             .as_vec3()
-            .extend(system::RADIUS[system::SUN] as f32)
+            .extend(if local {
+                17.
+            } else {
+                system::RADIUS[system::SUN] as f32
+            })
             .to_array();
         frame[ROTATION] = ship.hull.conjugate().to_array();
         frame[ENGINE] = ship

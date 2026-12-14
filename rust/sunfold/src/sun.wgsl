@@ -136,6 +136,10 @@ fn visibility(p:vec3f,n:vec3f,light:vec3f,h:f32)->f32{
 
 fn surface(k:u32,p:vec3f,rd:vec3f,t:f32,sun:vec3f,steps:f32,stoneAtHit:f32)->vec3f{
     let h=max(.000018,t*f.up.w*.77);
+    if SIROCCO {
+        let n=normal(p,max(.00010,h*.85));
+        return sand_surface(p,n,rd,max(h,t*f.forward.w*.6),sun,h);
+    }
     let n=normal(p,h*1.65);
     // Only the first folds set the pigment. The full orbit contains
     // subpixel features that otherwise glitter with every camera movement.
@@ -399,6 +403,7 @@ fn reflection(origin:vec3f, rd:vec3f, sun:vec3f)->vec3f{
     let air=sky(rd,sun);
     for(var i=0u;i<N;i++){
         let body=f.worlds[i].sphere;
+        if SIROCCO && i!=1u {continue;}
         let local=origin-body.xyz;
         let flight=FLIGHT;
         let dist=length(local);
@@ -410,6 +415,7 @@ fn reflection(origin:vec3f, rd:vec3f, sun:vec3f)->vec3f{
         if hit.hit {
             let at=local+rd*hit.t;
             let n=normal(at,max(f.pearl.w*.075,hit.t*.034));
+            if SIROCCO {return vec3f(.49,.215,.084)*(.21+.65*max(0.,dot(n,sun)));}
             let rock=mix(moss[i],stone[i],.45+.35*max(0.,n.y));
             let lit=rock*(.17+.65*max(0.,dot(n,sun)));
             if flight {
@@ -458,7 +464,7 @@ fn direction(uv:vec2f)->vec3f{
 fn primary(rd:vec3f)->Hit{
     let ro=f.eye.xyz;
     let flight=FLIGHT;
-    let angle=f.up.w*select(.56,.28,TERRAIN);
+    let angle=f.up.w*select(.56,.28,TERRAIN || SIROCCO);
     let limit=select(MAX_DIST,4096.,flight);
     var nearest=limit;
     var selected=N+1u;
@@ -476,6 +482,7 @@ fn primary(rd:vec3f)->Hit{
     }
     for(var i=0u;i<N;i++){
         let body=f.worlds[i].sphere;
+        if SIROCCO && i!=1u {continue;}
         let range=clip_body(ro,rd,body.xyz,body.w+.01);
         let end=min(nearest,range.y);
         if range.x>=end {continue;}
@@ -486,7 +493,7 @@ fn primary(rd:vec3f)->Hit{
         }
         params=f.worlds[i].slots;
         var hit=march_scene(ro-body.xyz,rd,range.x,angle,end,156);
-        if TERRAIN && !hit.hit && hit.iters==155 {
+        if (TERRAIN || SIROCCO) && !hit.hit && hit.iters==155 {
             // Grazing several compressed layers can exhaust the march.
             // If we have a sign bracket, refine a real crossing instead
             // of allowing stars to shine through the planet's solid core.
@@ -544,6 +551,7 @@ fn illuminate(rd:vec3f,uv:vec2f,pixel:vec2f,hullLight:f32,hit:Hit)->Painted {
     }
     // Analytic light sources, occluded by the marched surface.
     for(var i=0u;i<N;i++){
+        if SIROCCO {break;}
         let to=f.worlds[i].sphere.xyz-ro;
         let t=dot(rd,to);
         if t<0. || t>nearest+.08 {continue;}

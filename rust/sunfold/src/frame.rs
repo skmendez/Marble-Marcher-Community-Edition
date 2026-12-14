@@ -28,7 +28,7 @@ pub fn moving_surface(frame: &Frame, old: &Frame) -> bool {
     let sand = WORLDS + SAND * BODY;
     let phase = sand + 1 + 4;
     (frame[STAR][3] > 0. && nearby(STAR, 20.) && frame[CRACKS..HORIZON] != old[CRACKS..HORIZON])
-        || (nearby(sand, 12.) && frame[phase] != old[phase])
+        || (nearby(sand, 12.0_f32.max(frame[sand][3] + 4.)) && frame[phase] != old[phase])
 }
 
 #[cfg(test)]

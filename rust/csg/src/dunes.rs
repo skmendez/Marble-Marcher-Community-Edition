@@ -40,13 +40,10 @@ pub fn radius(p: Vec3, phase: f32) -> f32 {
     (r - height(p * (4. / r), phase)).max(3.63) / LIP
 }
 
-pub(crate) fn wgsl(phase: String) -> String {
-    r#"{
-    let r=length(p.xyz);
-    var radial=3.63;
-    if r>=3.56 {
-        let q=p.xyz*(4./r);
-        let u=.8*q.x+.6*q.z;
+/// The crossing ridge profile shared by spherical dune fields. Expects
+/// a local vec3f named q and leaves the displacement in height.
+pub fn height_wgsl(phase: &str) -> String {
+    r#"        let u=.8*q.x+.6*q.z;
         let v=q.y;
         let w=.6*q.x-.8*q.z;
         let phase=PHASE;
@@ -62,12 +59,21 @@ pub(crate) fn wgsl(phase: String) -> String {
         let ridges=wave*vec3f(.31,.22,.03);
         let mixWidth=max(0.,.055-abs(ridges.x-ridges.y));
         let height=max(ridges.x,ridges.y)+mixWidth*mixWidth*(.25/.055)
-                   +ridges.z+.06*sin(.9*v+.61*w+.31*u);
+                   +ridges.z+.06*sin(.9*v+.61*w+.31*u);"#.replace("PHASE", phase)
+}
+
+pub(crate) fn wgsl(phase: String) -> String {
+    r#"{
+    let r=length(p.xyz);
+    var radial=3.63;
+    if r>=3.56 {
+        let q=p.xyz*(4./r);
+WAVES
         radial=max(radial,r-height);
     }
     p=vec4f(radial/1.65,0.,0.,p.w);
 }"#
-    .replace("PHASE", &phase)
+    .replace("WAVES", &height_wgsl(&phase))
 }
 
 #[cfg(test)]

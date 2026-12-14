@@ -1112,7 +1112,7 @@ impl Flight {
     fn temple(&self, q: DVec3) -> f64 {
         let local = q.as_vec3() - sirocco::CENTRE;
         // Outside the precinct the enclosing box is a safe lower bound.
-        let bound = (local.abs() - glam::vec3(2.2, 1.45, 2.1)).max_element();
+        let bound = (local.abs() - glam::vec3(2.3, 1.56, 2.1)).max_element();
         if bound > 0.20 {
             return bound as f64;
         }

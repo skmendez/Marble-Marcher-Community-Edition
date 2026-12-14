@@ -38,7 +38,7 @@ impl Flight {
                 let up = dvec3(-0.42, 0.87, 0.25).normalize();
                 (up * (R + 0.76), tangent(up, DVec3::X) - up * 0.2, false)
             }
-            _ => (dvec3(0., R + 0.52, 2.95), -DVec3::Z - y * 0.028, false),
+            _ => (dvec3(0., R + 0.60, 2.95), -DVec3::Z - y * 0.079, false),
         };
         self.attitude = camera_rotation(dir.as_vec3(), p.as_vec3().normalize());
         self.start_at(SAND, p, park);
@@ -58,7 +58,7 @@ impl Flight {
             return system(t);
         }
         let mut b = [Body::default(); BODIES];
-        b[SUN].p = dvec3(-225., 186., -430.);
+        b[SUN].p = dvec3(-151., 183., -430.);
         b
     }
     pub(super) fn primary(&self, p: DVec3, b: &System) -> usize {

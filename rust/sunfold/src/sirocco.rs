@@ -17,26 +17,31 @@ pub fn dunes(p: Vec3, phase: f32) -> f32 {
     (r - RADIUS as f32 - height) * 0.63
 }
 
-// The temple is folded about the processional axis. One rounded stone
-// profile repeats at successively smaller scales in the two wings.
-pub fn temple() -> Object {
-    fn union(a: Object, b: Object) -> Object {
-        Object::Union(Box::new(a), Box::new(b))
+fn union(a: Object, b: Object) -> Object {
+    Object::Union(Box::new(a), Box::new(b))
+}
+fn fold(ops: Vec<Fold>, base: Object) -> Object {
+    Object::Fractal {
+        fold: Fold::Series(ops),
+        base: Box::new(base),
     }
-    fn fold(ops: Vec<Fold>, base: Object) -> Object {
-        Object::Fractal {
-            fold: Fold::Series(ops),
-            base: Box::new(base),
-        }
-    }
-    let shift = |p: Vec3| Fold::ScaleTranslate {
+}
+fn shift(p: Vec3) -> Fold {
+    Fold::ScaleTranslate {
         scale: Const(1.),
         shift: Vec3Value::Const(-p),
-    };
-    let mirror = |axis: Vec3| Fold::Plane {
+    }
+}
+fn mirror(axis: Vec3) -> Fold {
+    Fold::Plane {
         normal: Vec3Value::Const(axis),
         offset: Const(0.),
-    };
+    }
+}
+
+// The temple is folded about the processional axis. One rounded stone
+// profile repeats at successively smaller scales in the two wings.
+pub fn pieces() -> (Object, Object) {
     let stone = |p, half: Vec3, bevel: f32| {
         fold(
             vec![shift(p)],
@@ -60,8 +65,8 @@ pub fn temple() -> Object {
             },
         )
     };
-    // A round sun door cut through a massive limestone slab. Nested
-    // meridians turn its lip into a pair of thin raised beads.
+    // A round sun door cut through a massive limestone slab. Raised
+    // beads catch the light along the lip.
     let ring =
         |r: f32, w: f32, z: f32| fold(vec![mirror(Vec3::Z), shift(Vec3::Z * z)], wheel(r, w));
     let face = stone(Vec3::ZERO, vec3(0.635, 0.635, 0.082), 0.032);
@@ -75,10 +80,23 @@ pub fn temple() -> Object {
         },
     );
     let face = Object::Difference(Box::new(face), Box::new(bore));
+    // Fold a single slot around the oculus. Each bisector halves
+    // the previous wedge, leaving 32 open clerestory windows.
+    let mut rose = vec![mirror(Vec3::Y)];
+    for n in 1..=5 {
+        let (sn, cs) = (std::f32::consts::PI / (1 << n) as f32).sin_cos();
+        rose.push(mirror(vec3(sn, -cs, 0.)));
+    }
+    let slot = fold(
+        rose,
+        stone(vec3(0.557, 0., 0.), vec3(0.038, 0.027, 0.12), 0.015),
+    );
+    let face = Object::Difference(Box::new(face), Box::new(slot));
     let portal = union(
         face,
-        union(ring(0.464, 0.022, 0.079), ring(0.532, 0.009, 0.081)),
+        union(ring(0.466, 0.022, 0.087), ring(0.499, 0.008, 0.084)),
     );
+    let portal = union(portal, ring(0.608, 0.009, 0.084));
     let fluting = fold(
         vec![mirror(Vec3::X), shift(Vec3::X * 0.686), mirror(Vec3::Z)],
         union(
@@ -86,7 +104,34 @@ pub fn temple() -> Object {
             stone(vec3(0., -0.21, 0.135), vec3(0.026, 0.85, 0.017), 0.009),
         ),
     );
-    let gate = union(portal, fluting);
+    let crown = fold(
+        vec![mirror(Vec3::X)],
+        union(
+            stone(vec3(0.685, 0.792, 0.), vec3(0.048, 0.045, 0.10), 0.009),
+            stone(vec3(0.685, 0.865, 0.), vec3(0.022, 0.050, 0.057), 0.006),
+        ),
+    );
+    let gate = union(portal, union(fluting, crown));
+    // Four pairs of tapering guide stones create a foreground rhythm.
+    let posts = fold(
+        vec![
+            mirror(Vec3::X),
+            shift(vec3(0.42, 0., 1.22)),
+            mirror(Vec3::Z),
+            shift(Vec3::Z * 0.52),
+            mirror(Vec3::Z),
+            shift(Vec3::Z * 0.26),
+        ],
+        union(
+            stone(vec3(0., -0.04, 0.), vec3(0.048, 0.51, 0.048), 0.009),
+            stone(vec3(0., 0.49, 0.), vec3(0.035, 0.039, 0.035), 0.006),
+        ),
+    );
+    (gate, posts)
+}
+
+pub fn temple() -> Object {
+    let (gate, posts) = pieces();
     let wing = || {
         vec![
             mirror(Vec3::X),
@@ -99,20 +144,5 @@ pub fn temple() -> Object {
     };
     let wings = fold(wing(), union(gate.clone(), fold(wing(), gate.clone())));
     let main = fold(vec![shift(Vec3::Y * 0.595)], union(gate, wings));
-    // Four pairs of tapering guide stones create a foreground rhythm.
-    let posts = fold(
-        vec![
-            mirror(Vec3::X),
-            shift(vec3(0.45, 0., 1.22)),
-            mirror(Vec3::Z),
-            shift(Vec3::Z * 0.52),
-            mirror(Vec3::Z),
-            shift(Vec3::Z * 0.26),
-        ],
-        union(
-            stone(vec3(0., -0.04, 0.), vec3(0.052, 0.47, 0.052), 0.009),
-            stone(vec3(0., 0.435, 0.), vec3(0.039, 0.024, 0.039), 0.006),
-        ),
-    );
     union(main, posts)
 }

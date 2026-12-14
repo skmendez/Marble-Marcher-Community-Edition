@@ -26,13 +26,20 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     let island = &explorer.islands[0];
     let slots = island.params.slots().len();
     let gallery = flight && explorer.gallery != crate::planetoids::Gallery::Off;
-    let sand = gallery && explorer.gallery == crate::planetoids::Gallery::Sand;
+    let sirocco = gallery && explorer.gallery == crate::planetoids::Gallery::Sirocco;
+    let sand = sirocco || gallery && explorer.gallery == crate::planetoids::Gallery::Sand;
     let relief = gallery && explorer.gallery == crate::planetoids::Gallery::Relief;
     let voyage = match explorer.gallery {
         crate::planetoids::Gallery::Voyage(system) if flight => system + 1,
         _ => 0,
     };
-    let stone = if gallery {
+    let stone = if sirocco {
+        let (gate, posts) = crate::sirocco::pieces();
+        let doors = generate_named_scene_functions(&gate, "gate")
+            + &generate_named_scene_functions(&posts, "posts");
+        let waves = marble_csg::dunes::height_wgsl("params[4].x");
+        doors + &include_str!("sirocco.wgsl").replace("DUNE_PROFILE", &waves)
+    } else if gallery {
         gallery_functions(explorer)
     } else {
         generate_named_scene_functions(&island.stone, "stone")
@@ -50,7 +57,11 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     let inside = generate_named_scene_functions(&sun.inside, "inside");
     let vents = crate::stellar::VENTS;
     let segments = crate::stellar::SEGMENTS;
-    let desert = include_str!("sand.wgsl");
+    let desert = if sirocco {
+        include_str!("sirocco_light.wgsl")
+    } else {
+        include_str!("sand.wgsl")
+    };
     let solar = include_str!("solar.wgsl");
     let orb = include_str!("orb.wgsl");
     let material = include_str!("sun.wgsl");
@@ -58,6 +69,7 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
         "const FLIGHT:bool={flight};
 const GALLERY:bool={gallery};
 const SAND:bool={sand};
+const SIROCCO:bool={sirocco};
 const TERRAIN:bool={relief};
 const VOYAGE:u32={voyage}u;
 {switches}
@@ -202,6 +214,9 @@ fn validate_gallery() {
         validate_module(&source(&me, true, None));
         validate_module(&samples(&me));
     }
+    me.use_sirocco();
+    validate_module(&source(&me, true, None));
+    validate_module(&samples(&me));
     me.use_sand();
     validate_module(&source(&me, true, None));
     validate_module(&samples(&me));
