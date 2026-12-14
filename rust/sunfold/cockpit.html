@@ -13,6 +13,35 @@
     <label>Zoom <input id="zoom" type="range" min="0" max="1000" value="0" aria-label="Zoom from orbit to the surface"></label>
     <button id="depth" title="Cycle through 1, 2, 3, 5 and 9 folds">9 folds</button>
   </div>
+  <div id="crossing" hidden>
+    <div id="runTitle"><small>Sirocco</small><span id="runName">The Crossing</span></div>
+    <svg id="court" viewBox="-118 -118 236 236" aria-label="Sun Court" hidden>
+      <rect x="-94" y="-91" width="188" height="200" rx="8"/>
+      <circle r="37" fill="#060d16" stroke="#799799"/>
+      <circle r="62" stroke="#e1af65" stroke-width="4"/>
+      <path id="courtExit" d="M-34 -91h68m-34 2v-23m-10 9 10-10 10 10"/>
+      <circle id="westSeal" cx="-62" r="17"/><circle id="eastSeal" cx="62" r="17"/>
+      <path id="you" d="M0 -19 13 13 0 7 -13 13Z"/>
+    </svg>
+    <div id="runButtons">
+      <button id="retry" aria-label="Return to checkpoint" title="Return to checkpoint (R)"><svg viewBox="0 0 24 24"><path d="M4 10a8.3 8.3 0 1 1 1 6M4 4v6h6"/></svg></button>
+      <button id="pause" aria-label="Pause" title="Pause (Esc)"><svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></svg></button>
+    </div>
+    <div id="runHint" role="status"></div>
+    <section id="runMenu" hidden role="dialog" aria-modal="true" aria-labelledby="runMenuTitle">
+      <small>Sirocco</small>
+      <h2 id="runMenuTitle">The Crossing</h2>
+      <dl>
+        <dt>Roll and turn</dt><dd class="touch">Drag</dd><dd class="keys">WASD / arrows</dd>
+        <dt>Brake</dt><dd class="touch">Pull back</dd><dd class="keys">S / ↓</dd>
+        <dt>Coast</dt><dd class="touch">Lift your thumb</dd><dd class="keys">Release keys</dd>
+        <dt>Camera</dt><dd class="touch">Pinch</dd><dd class="keys">Wheel</dd>
+      </dl>
+      <div id="runTools"></div>
+      <button id="resume">Resume</button>
+      <button id="replay">Start over</button>
+    </section>
+  </div>
   <div id="readout">
     <button id="plot" aria-label="Flight plan" title="Flight plan (M)">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.3" fill="currentColor" stroke="none"/><ellipse cx="12" cy="12" rx="11" ry="5.8" transform="rotate(-36 12 12)"/><circle cx="17.5" cy="4" r="1.7" fill="currentColor"/></svg>
@@ -50,6 +79,7 @@
         <dt>Flight plan</dt><dd class="touch">Orbit icon</dd><dd class="keys">M</dd>
       </dl>
       <div class="actions"><button id="home">Return home</button><button id="survey">Survey atlas</button></div>
+      <a class="benchLink" href="?crossing">The Crossing · Roll on Sirocco ↗</a>
       <a class="benchLink" href="?sand">Sirocco · shifting dunes ↗</a>
       <a class="benchLink" href="?sun">Explore the Sun ↗</a>
       <a class="benchLink" id="voyageLink" href="?voyage">Voyage · 12 worlds ↗</a>

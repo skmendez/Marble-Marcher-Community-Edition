@@ -7,15 +7,16 @@ const $ = id => document.getElementById(id)
 const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']
 const photos = ['choir.jpg', 'bloom.jpg', 'glacier.jpg', 'amber.jpg']
 const search = new URLSearchParams(location.search)
-const solarTour = search.has('sun')
-const sandTour = !solarTour && search.has('sand')
-const sirocco = !solarTour && !sandTour && search.has('sirocco')
+const crossing = search.has('crossing')
+const solarTour = !crossing && search.has('sun')
+const sandTour = !crossing && !solarTour && search.has('sand')
+const sirocco = !crossing && !solarTour && !sandTour && search.has('sirocco')
 const localTour = solarTour || sandTour || sirocco
 const world = Number(search.get('voyage'))
-const voyage = !localTour && search.has('voyage') ? (Number.isInteger(world) && world>=1 && world<=12 ? world : 2) : 0
+const voyage = !crossing && !localTour && search.has('voyage') ? (Number.isInteger(world) && world>=1 && world<=12 ? world : 2) : 0
 const systemIndex = Math.floor((voyage-1)/4)
-const relief = !localTour && !voyage && search.has('relief')
-const planetoids = sirocco || sandTour || voyage>0 || relief || (!solarTour && search.has('planetoids'))
+const relief = !crossing && !localTour && !voyage && search.has('relief')
+const planetoids = sirocco || sandTour || voyage>0 || relief || (!crossing && !solarTour && search.has('planetoids'))
 const canvas = $('world')
 const choir = new Choir()
 const perf = performanceLog('__SUNFOLD_BUILD__')
@@ -520,9 +521,12 @@ async function start() {
   await init()
   me = new Explorer()
   me.visit(1)
-  load()
-  const survey = new URLSearchParams(location.search).has('atlas') || location.hash.startsWith('#view=')
-  if (planetoids && !survey) {
+  if (!crossing) load()
+  const survey = !crossing && (search.has('atlas') || location.hash.startsWith('#view='))
+  if (crossing) {
+    document.title = 'The Crossing · Sirocco'
+    me.use_crossing()
+  } else if (planetoids && !survey) {
     document.title = voyage ? 'Voyage · Sunfold' : relief ? 'Fractal surfaces · Sunfold' : 'Planetoids · Sunfold'
     if(sirocco)me.use_sirocco()
     else if(sandTour)me.use_sand()

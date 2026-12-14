@@ -25,13 +25,28 @@ fn crossing_stone(local:vec3f,n:vec3f,ambient:vec3f,beam:vec3f,spec:f32,pixel:f3
         base=lapis;
         metal=ink(ring-2.,.28,aa)+ink(p.y-65.,.26,aa);
         glow=colour*(ink(ring-1.6,.15,aa)+ink(ring,1.,aa)+.23*metal);
-    }else if r<34. {
+    }else if r<34. && p.y>46. {
         let q=p-vec3f(0.,77.,333.);
-        if length(q)<10. {return mix(gold*1.35,turquoise,f.light.z/3.)*(1.+.25*n.y);}
+        if length(q)<10. {
+            let face=.26+.74*max(0.,dot(n,normalize(vec3f(-.62,.75,.22))));
+            let time=fract(atan2(q.x,q.z)*5.093);
+            let meridian=ink(time-.5,.03,aa*.12);
+            let sun=mix(gold*1.55,turquoise,f.light.z/3.);
+            return sun*(face+.2*meridian+ink(q.y,.17,aa)*.6)+spec*1.5;
+        }
         let dial=fract(atan2(q.z+q.x,q.y)*12.732);
-        metal=smoothstep(.04,.12,dial);
+        metal=.34+.66*smoothstep(.04,.12,dial);
         base=lapis;
-        glow=gold*.28;
+        glow=gold*(.065+.18*metal+.1*n.y);
+    }else if p.z>240. && p.z<443. && p.y<57. && r>37. {
+        let span=vec2f(abs(x-46.)-23.,p.y-31.);
+        let arch=length(span)-19.;
+        let joint=abs(fract(atan2(span.y,span.x)*6.366)-.5);
+        let band=ink(arch,3.8,aa);
+        base=mix(limestone*(.96-.19*ink(joint,.044,aa*.1)),lapis,band);
+        metal=max(ink(arch-3.8,.34,aa),ink(arch-2.,.18,aa));
+        metal=max(metal,ink(p.y-55.,.5,aa));
+        glow=gold*.18*metal;
     }else if n.y<.56 {
         let course=abs(fract(p.y*.28)-.5);
         let rib=abs(fract((x+p.z)*.118)-.5);

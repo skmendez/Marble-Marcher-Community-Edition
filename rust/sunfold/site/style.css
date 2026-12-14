@@ -287,3 +287,42 @@ main {background:linear-gradient(#717f82,#c9bfad)}
   .sirocco #tour {left:var(--left);transform:none}
   .sirocco #warp {right:var(--right);min-width:40px;padding:0 9px}
 }
+
+/* The Crossing */
+#crossing {position:absolute;inset:0;pointer-events:none;--top:max(18px,env(safe-area-inset-top))}
+#crossing button {pointer-events:auto}
+#runTitle,#court {position:absolute;left:var(--left);top:var(--top)}
+#runTitle {text-shadow:0 1px 5px #0a1626,0 1px 16px #0a1626}
+#crossing small {display:block;font:600 10px/1.6 system-ui;letter-spacing:.28em;color:#ffe1a5;text-transform:uppercase}
+#runName {font:23px/1.25 Georgia,serif;font-variant-numeric:tabular-nums}
+#runButtons {position:absolute;top:var(--top);right:var(--right);display:flex;gap:6px}
+#runButtons button,#runHint,#court {
+  background:#0b1828b5;border:1px solid #fff4;box-shadow:0 2px 10px #050f1d22;
+  color:#fff9ed
+}
+#court {width:102px;height:102px;border-radius:20px;stroke-width:3}
+#court rect {stroke:#e2d6c488}
+#courtExit {stroke-width:6;stroke:#eeb76b}
+#eastSeal,#westSeal {fill:#ffc060;stroke:#ab612b}
+#court .lit {fill:#5ce5de;stroke:#5ce5de}
+#court #you {fill:white;stroke:#132739}
+#runHint {position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--base) + 15px);
+  padding:7px 15px;border-radius:24px;white-space:nowrap;font-size:13px;font-weight:500;letter-spacing:.01em}
+#runHint:empty {display:none}
+#runMenu {border:0;border-radius:0;box-shadow:none;backdrop-filter:none;position:absolute;inset:0;pointer-events:auto;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;text-align:center;overflow:auto;background:#061322e0}
+#runMenu h2 {font:36px/1.3 Georgia,serif;margin:3px auto 16px}
+#runMenu dl {width:min(270px,85vw);margin:0 auto 15px;line-height:1.55}
+#runTools {display:flex;margin-bottom:12px}
+#runMenu #resume,#runMenu #replay {min-width:170px}
+#runMenu #resume,#crossing[data-stage="12"] #replay {border:1px solid #ffdfa578;color:#ffdfa5;background:#0b1828ba}
+#crossing[data-stage="12"] #runMenu {background:linear-gradient(#091725c9,#0d193528 51%,#130b1300);
+  justify-content:flex-start;padding-top:max(12vh,var(--top));text-shadow:0 1px 10px #071323}
+#crossing[data-stage="12"] :is(#runTools,#resume,dl,#runButtons,#runTitle) {display:none}
+@media(max-height:500px){
+  #crossing {--top:max(8px,env(safe-area-inset-top))}
+  #court {width:86px;height:86px}
+  #runMenu {justify-content:safe center;padding-block:10px}
+  #runMenu h2 {font-size:23px;margin:0 auto 6px}
+  #runMenu dl,#runTools {margin-bottom:4px}
+}

@@ -81,12 +81,23 @@ pub fn stone() -> &'static Object {
     static COURSE: OnceLock<Object> = OnceLock::new();
     COURSE.get_or_init(|| {
         let start = basin(53., 125., [514., 838.], 38., 625., 315.);
+        // A second reflection inside each half of the bridge makes
+        // four vaults from a single bore, with one continuous roof.
+        let mirror = |obj| {
+            fold(
+                Fold::Plane {
+                    normal: Vec3Value::Const(Vec3::X),
+                    offset: Const(0.),
+                },
+                obj,
+            )
+        };
+        let vault = place(vec3(23., 31., 0.), turn(Axis::X, cylinder(21.)));
+        let vaults = mirror(place(vec3(46., 0., 0.), mirror(vault)));
+        let well = place(vec3(0., 0., WELL), cylinder(39.));
         let landing = bevel(
             2.,
-            cut(
-                block(94., DECK, 242., 442., 2.),
-                place(vec3(0., 0., WELL), cylinder(39.)),
-            ),
+            cut(block(94., DECK, 242., 442., 2.), join(well, vaults)),
         );
         let ramp = basin(36., DECK, [55., 256.], 38., 133., 230.);
         // A suspended armillary at the centre leaves the well open
@@ -96,6 +107,13 @@ pub fn stone() -> &'static Object {
             minor: Const(0.012),
         };
         let cage = join(turn(Axis::X, circle(0.29)), turn(Axis::Z, circle(0.232)));
+        let cage = fold(
+            Fold::Rotate {
+                axis: Axis::Y,
+                mat: Mat2Value::Const(rotation_mat2(0.61)),
+            },
+            cage,
+        );
         let sun = place(
             vec3(0., DECK + 18., WELL),
             join(

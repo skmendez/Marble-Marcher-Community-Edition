@@ -46,12 +46,13 @@ function startFlight(detail,native) {
   const samples=sampleBudget()
   const ship = new Flight()
   ship.seed_sun(crypto.getRandomValues(new Uint32Array(1))[0])
-  if(sirocco)ship.use_sirocco()
+  if(crossing)ship.use_crossing(savedCrossing())
+  else if(sirocco)ship.use_sirocco()
   else if(sandTour)ship.use_sand()
   else if(voyage)ship.use_voyage(systemIndex)
   else if(relief)ship.use_relief()
   else if(planetoids)ship.use_planetoids()
-  ship.restore_voices(memory.voices)
+  if(!crossing)ship.restore_voices(memory.voices)
   const speed = $('velocity')
   const control = $('drive')
   const modes = $('driveModes')
@@ -62,10 +63,11 @@ function startFlight(detail,native) {
   const fingers = new Map()
   const archive = sirocco ? 'sunfold.sirocco-pins1' : sandTour ? 'sunfold.sand-pins1' : voyage ? 'sunfold.voyage-pins1.'+systemIndex : relief ? 'sunfold.relief-pins1' : planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
   let pins = []
-  try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&[19,21,23,32,34].includes(p.state.length)) } catch {}
+  if(!crossing)try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&[19,21,23,32,34].includes(p.state.length)) } catch {}
   let modal = null, first = false, tracking = false, hold, previous, stamp = 0
   let rate = 1, queued = false, lastMode = '', lastSound = 0
-  const chart = flightChart(ship, dismiss, n=>{tracking=n}, logbook)
+  let course, finalFrames=0
+  const chart = crossing ? null : flightChart(ship, dismiss, n=>{tracking=n}, logbook)
   const bodyName = i=>ship.name(i)
   const tour = $('tour')
   let chapter=1, onGround=false, forwardHeld=false
@@ -255,6 +257,7 @@ function startFlight(detail,native) {
   // Orbital altitude is relative to the reference sphere. The down arrow
   // on the speed readout is clearance above the actual folded terrain.
   function telemetry() {
+    if(course)return course.update()
     const mode=ship.mode(), i=ship.view_body()
     const heading=mode==='Transfer'||(tracking&&mode!=='Parked')
     const targetHeight=ship.target_altitude()
@@ -579,7 +582,7 @@ function startFlight(detail,native) {
     }
   }
   canvas.onpointerdown=e=>{
-    if(modal||fingers.size>=2)return
+    if(modal||course?.finished()||fingers.size>=2)return
     setTools(false)
     canvas.setPointerCapture(e.pointerId)
     gestures()
@@ -628,6 +631,7 @@ function startFlight(detail,native) {
   }
   document.onkeydown=e=>{
     if(e.metaKey||e.ctrlKey||e.altKey)return
+    if(course)return course.key(e)
     if(e.code==='Escape'){
       if(modal)dismiss()
       else if(first)cockpit()
@@ -653,10 +657,11 @@ function startFlight(detail,native) {
   }
   document.onkeyup=e=>down.delete(e.code)
   window.onblur=clearInput
-  window.onhashchange=link
+  if(!crossing)window.onhashchange=link
   window.onresize=()=>{
     if(!pad.hidden)clearInput()
     if(modal==='planner')chart.draw()
+    if(course?.finished()){finalFrames=0;wakeShip()}
   }
   document.onvisibilitychange=()=>{
     clearInput();stamp=0;gpu.forget_view()
@@ -688,7 +693,8 @@ function startFlight(detail,native) {
     const z=forwardHeld?1:axis('KeyW','KeyS')+(driving?axle.gas+dy:0)
     if(x||y||z)rate=1
     const speedup=sandTour&&ship.sand_overview()&&!(x||y||z)?windRate:rate
-    ship.advance(Math.min(dt*speedup,rate===1?2:1),x,y,z,down.has('ShiftLeft')||down.has('ShiftRight'))
+    const boost=!course&&(down.has('ShiftLeft')||down.has('ShiftRight'))
+    ship.advance(Math.min(dt*speedup,rate===1?2:1),x,y,z,boost)
     if(!driving&&ship.rolling()){
       clearInput()
       tracking=first=false
@@ -696,7 +702,7 @@ function startFlight(detail,native) {
       gpu.forget_view()
     }
     if(tracking&&!sirocco)ship.aim()
-    if(memory.voices!==ship.voices()){
+    if(!crossing&&memory.voices!==ship.voices()){
       memory.voices=ship.voices()
       persist()
       choir.chime(ship.nearest())
@@ -720,10 +726,23 @@ function startFlight(detail,native) {
       }catch(e){$('flight').hidden=true;return gallery(e)}
     }
     perf?.frame(started,draw,target,ship,false,submitted,rayPixels(target,phases))
+    if(course?.finished()){
+      // Finish the reconstruction before resting on the far dunes.
+      if(submitted)finalFrames++
+      if(submitted&&finalFrames>=phases)return
+    }else finalFrames=0
     wakeShip()
   }
   $('loading').hidden=true
   $('flight').hidden=false
   document.body.dataset.ready='flight'
-  link()
+  if(crossing){
+    course=crossingControls(ship, clearInput, listen, paused=>{
+      modal=paused?'pause':null
+      clearInput()
+      stamp=0
+      wakeShip()
+    })
+    wakeShip()
+  }else link()
 }
