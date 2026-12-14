@@ -1,5 +1,7 @@
 # Sunfold · A small solar system
 
+[Fly the Sun Gate](https://latch.tail68850f.ts.net:8445/?sirocco) · [Low orbit](https://latch.tail68850f.ts.net:8445/?sirocco=3) · [Sirocco scale study](SIROCCO.md). Hold **Fly** to thread the gate. Tap **Orbit** for an unpowered lap around a 9 km dune world.
+
 [Play on the tailnet](https://latch.tail68850f.ts.net:8445/) · [Flight benchmark](https://latch.tail68850f.ts.net:8445/perf) · [12-second flight](sunfold/media/studies.mp4) · [Phone](sunfold/media/landing.png) · [System](sunfold/media/system.png) · [Burn](sunfold/media/burn.png) · [Design](SOLAR_SYSTEM.md)
 
 [Sirocco · shifting dunes](https://latch.tail68850f.ts.net:8446/?sand) · [22-second flight](sunfold/media/sirocco.mp4) · [Routes, geometry and timings](SAND.md). Tap **Wind** to speed up the dune motion in orbit, then **Land** to roll.
