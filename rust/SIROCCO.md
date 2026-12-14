@@ -6,6 +6,8 @@
 
 Hold **Fly** for about four seconds. As the pillars pass, look through the ring at the next ridge. Release to slow down in **Assist**. Drag to turn, spread two fingers to thrust and pinch to reverse. Press **Orbit** to climb. Once the engines cut out, touch **1×** twice for a lap in about 13 seconds. **Land** brings you back down. The top menu resets the flight at any of the four starting points.
 
+On **Slip Face**, tap **Roll** or choose it from the speed readout. Drag up or down to drive and left or right to steer. The camera follows your heading. Pinch or spread to change the distance. Choose **Assist** to fly again.
+
 In **Coast**, try a small spread and watch the altitude change over the next half lap. To fly higher, use the lower-left map, then **Plan burn → Orbit altitude**. The first burn raises the far side of the orbit. The second matches the speed of a circular orbit there. Choose a target between 200 and 1,800 m.
 
 ## Flight study

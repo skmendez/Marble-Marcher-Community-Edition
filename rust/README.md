@@ -1,6 +1,6 @@
 # Sunfold · A small solar system
 
-[Fly the Sun Gate](https://latch.tail68850f.ts.net:8445/?sirocco) · [Low orbit](https://latch.tail68850f.ts.net:8445/?sirocco=3) · [Sirocco scale study](SIROCCO.md). Hold **Fly** to thread the gate. Tap **Orbit** for an unpowered lap around a 9 km dune world.
+[Fly the Sun Gate](https://latch.tail68850f.ts.net:8445/?sirocco) · [Roll on Slip Face](https://latch.tail68850f.ts.net:8445/?sirocco=2) · [Low orbit](https://latch.tail68850f.ts.net:8445/?sirocco=3) · [Sirocco scale study](SIROCCO.md). Hold **Fly** to thread the gate. Tap **Orbit** for an unpowered lap around a 9 km dune world.
 
 [Play on the tailnet](https://latch.tail68850f.ts.net:8445/) · [Flight benchmark](https://latch.tail68850f.ts.net:8445/perf) · [12-second flight](sunfold/media/studies.mp4) · [Phone](sunfold/media/landing.png) · [System](sunfold/media/system.png) · [Burn](sunfold/media/burn.png) · [Design](SOLAR_SYSTEM.md)
 
@@ -17,11 +17,21 @@
 ![Orb B2 on the Bloom Sea ridge](sunfold/media/flight.png)
 
 Start parked on Bloom Sea. Drag to look up, then spread two fingers to
-lift off. Tap the speed to cut the engines and fall back. Keep some
+lift off. Tap the speed and choose **Coast** to cut the engines and fall back. Keep some
 sideways speed on the way down. Watch the three swept seams on each disc
 roll past the visor while the cabin stays steady. Lift off again and the
 shell coasts to a stop. A brief turn banks the hull. Sustained forward
 thrust brings the axle across your heading.
+
+For a ground drive, tap **Parked** or the speed and choose **Roll**.
+Touch anywhere on the landscape to place the [stick](sunfold/media/roll.png).
+Push up to accelerate, pull down to reverse and steer left or right.
+Release to slow to a stop. Pinch to back the camera away, spread to
+bring it closer. Lift both fingers before placing the stick again.
+
+A settled landing in Coast engages Roll automatically. Choosing **Coast**
+from Roll on the ground lets the Orb freewheel until its next landing.
+Choose **Assist** to return to flight gestures.
 
 For a first orbit, open the lower-left orbit icon and choose **Orbit**.
 Wait for **Coast**. The map now shows your unpowered path around the
@@ -47,7 +57,10 @@ Drag to look around during guidance. Thrust to take over.
 | Lift or strafe | E Q / A D | Slide two fingers |
 | Roll view | Z / X | Twist |
 | Brake or park | B | Hold the ship |
-| Assist or coast | Space | Tap speed |
+| Assist or Coast | Space | Tap speed and choose a mode |
+| Enter or leave Roll | G | Tap speed and choose a mode |
+| Drive in Roll | WASD or arrows | Drag one finger |
+| Chase distance in Roll | Wheel | Pinch or spread |
 | Accelerate time | T | Tap 1×, 4× or 12× |
 | Flight plan | M | Orbit icon |
 | Pin, sound, first person | P, F, H | Compass rose |

@@ -19,13 +19,21 @@ In Roll the Orb has a heading of its own. The camera follows that
 heading over the terrain, keeping the horizon steady when the shell
 spins or reverses. A pinch changes the chase distance.
 
-* [ ] Drive at the physics tick rate, with steering, traction on contact,
+* [x] Drive at the physics tick rate, with steering, traction on contact,
   momentum over jumps and a gradual stop. Keep the existing collision
   sphere, shell animation, orbital guidance and flight pins.
-* [ ] Spawn a thumbstick at the first touch. Give a second finger the
+* [x] Spawn a thumbstick at the first touch. Give a second finger the
   camera without leaving a stray steering or thrust command behind.
-* [ ] Check driving, reversing, steering, zoom, mode changes and lost
+* [x] Check driving, reversing, steering, zoom, mode changes and lost
   touches in a mobile viewport. Fly the existing routes after landing.
+
+The [touch smoke test](scripts/smoke_roll.cjs) reads the camera offset
+submitted to WebGPU and checks motion through ordinary flight pins.
+The [drive tests](sunfold/src/flight/roll.rs) cover the 9.2 m/s Slip Face
+landing, a near miss, deliberate freewheeling and an unpowered orbit.
+Coast needs 0.16 seconds of support to switch to Roll. Millimetre gaps
+between contacts on moving sand preserve that timer. The rounded
+altimeter readout alone cannot trigger the switch.
 
 ## Spacecraft revision
 
