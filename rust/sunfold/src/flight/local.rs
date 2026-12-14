@@ -13,6 +13,27 @@ impl Flight {
         self.set_gallery(Gallery::Sirocco);
     }
 
+    // The collision field gives a conservative step, not a height. Measure
+    // straight down to the first surface, including the lintel above a gate.
+    pub fn radar_height(&self) -> f64 {
+        if !self.is_sirocco() {
+            return self.clearance();
+        }
+        if self.contact {
+            return 0.;
+        }
+        let up = self.p.normalize();
+        let mut range = (self.p.length() - sirocco::BOUND).max(0.);
+        for _ in 0..64 {
+            let step = self.field(SAND, self.p - range * up);
+            if step < SKIN {
+                break;
+            }
+            range += step;
+        }
+        (range - HULL).max(0.)
+    }
+
     pub fn visit_sirocco(&mut self, stop: usize) {
         if !self.is_sirocco() {
             return;
@@ -117,6 +138,33 @@ mod tests {
         for _ in 0..(seconds / STEP).round() as usize {
             f.tick(DVec3::ZERO, false);
         }
+    }
+
+    #[test]
+    fn gate_is_solid_and_the_approach_flies_through() {
+        let mut f = flight(0);
+        assert!(f.field(SAND, dvec3(0., R + 0.595, 0.)) > HULL);
+        assert!(f.field(SAND, dvec3(0.485, R + 0.595, 0.)) < 0.);
+        let h = sirocco::dunes(f.p.as_vec3(), sand_phase(0.)) as f64 / 0.63 - HULL;
+        assert!((f.radar_height() - h).abs() < 0.0001);
+        for _ in 0..600 {
+            f.advance(STEP, 0., 0., 1., false);
+            assert!(!f.contact);
+        }
+        assert!(f.p.z < -0.5);
+        f.p = dvec3(0., R + 1.8, 0.);
+        assert!(f.radar_height() < 0.7);
+    }
+
+    #[test]
+    fn manual_burn_matches_a_full_lap_of_the_chart() {
+        let mut f = flight(2);
+        let track = f.project(SAND, 0.03, 0., 0., 160., 5.);
+        f.execute(SAND, 0.03, 0., 0., 5.);
+        advance(&mut f, 160.);
+        assert_eq!(f.mode, Mode::Coast);
+        let error = DVec3::from_slice(&track[track.len() - 3..]).distance(f.p);
+        assert!(error < 0.01, "forecast error {} m", error * 100.);
     }
 
     #[test]

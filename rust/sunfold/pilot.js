@@ -256,9 +256,9 @@ function startFlight(detail,native) {
       lastMode=mode
     }
     let value = mode==='Parked' ? ship.name(i) : (ship.speed(relative)*100).toFixed(1)+' m/s'
-    if(sirocco && mode!=='Parked'){
+    if(sirocco && mode!=='Parked' && targetHeight<0 && mode!=='Coast to burn'){
       const h=ship.distance(1)-ship.reference_radius(1)
-      value+=' · ↧ '+distanceText(h>1.9?h:ship.clearance())
+      value+=h>1.9?' · '+distanceText(h):' · ↧ '+distanceText(ship.radar_height())
     }else if(['Assist','Landing','Coast'].includes(mode)){
       const gap=ship.clearance()*100
       if(gap<35)value+=' · ↧ '+gap.toFixed(1)+' m'
