@@ -11,6 +11,8 @@ use glam::{dvec3, DVec3, Mat3, Quat, Vec3};
 use wasm_bindgen::prelude::*;
 
 mod altitude;
+mod local;
+use crate::sirocco;
 use altitude::BurnPair;
 
 pub const HULL: f64 = 0.01877108;
@@ -22,6 +24,9 @@ fn sand_phase(t: f64) -> f32 {
 fn sand_gap(q: DVec3, phase: f32) -> f64 {
     use marble_csg::dunes::{radius, SEED};
     let at = |p: Vec3| (radius(p, phase) - SEED) as f64;
+    shell_gap(q, at)
+}
+fn shell_gap(q: DVec3, at: impl Fn(Vec3) -> f64) -> f64 {
     let centre = q.as_vec3();
     let far = at(centre) - HULL;
     if far > HULL {
@@ -470,6 +475,9 @@ impl Flight {
         }
     }
     pub fn home(&mut self) {
+        if self.is_sirocco() {
+            return self.visit_sirocco(0);
+        }
         if self.gallery == Gallery::Sand {
             return self.visit_sand(0);
         }
@@ -501,7 +509,7 @@ impl Flight {
         self.time
     }
     pub fn nearest(&self) -> usize {
-        nearest(self.p, &self.bodies)
+        self.primary(self.p, &self.bodies)
     }
     /// Body-relative readouts and pins follow the framed world in overview.
     /// Flight planning and collision queries still use physical proximity.
@@ -589,6 +597,9 @@ impl Flight {
         }
     }
     pub fn select(&mut self, i: usize) {
+        if self.is_sirocco() {
+            return;
+        }
         if i <= SUN && self.target != i {
             if matches!(
                 self.mode,
@@ -663,7 +674,12 @@ impl Flight {
             return;
         }
         self.take_control();
-        let scale = self.engine() * 0.92;
+        let scale = if self.is_sirocco() && self.mode == Mode::Coast {
+            // A 5% change of finger span gives 0.86 m/s of orbital trim.
+            0.075
+        } else {
+            self.engine() * 0.92
+        };
         self.impulse += (self.attitude * d).as_dvec3() * scale;
         self.impulse = self.impulse.clamp_length_max(2.2 * scale);
     }
@@ -689,6 +705,9 @@ impl Flight {
         self.mode = Mode::Insert;
     }
     pub fn transfer(&mut self) {
+        if self.is_sirocco() {
+            return self.orbit();
+        }
         self.manual(false);
         // Keep the selected exit fixed even when crossing a symmetry plane.
         self.normal = if self.distance(SUN) < 1.5 {
@@ -702,7 +721,7 @@ impl Flight {
         let i = self.target;
         i == self.nearest()
             && !self.contact
-            && (RADIUS[i] - 0.1..RADIUS[i] + 2.5).contains(&self.distance(i))
+            && (self.is_sirocco() || (RADIUS[i] - 0.1..RADIUS[i] + 2.5).contains(&self.distance(i)))
     }
     pub fn descend(&mut self) {
         if !self.can_descend() {
@@ -723,7 +742,7 @@ impl Flight {
                 let angle = (j as f64).sqrt() * 0.10;
                 let (s, c) = (j as f64 * 2.39996323).sin_cos();
                 let dir = up * angle.cos() + (right * s + forward * c) * angle.sin();
-                let mut h = RADIUS[i];
+                let mut h = self.envelope_radius(i);
                 for _ in 0..120 {
                     if h < 0.5 {
                         break;
@@ -804,7 +823,7 @@ impl Flight {
     // positions so the chart can switch reference frames without re-solving.
     pub fn positions(&self, offset: f64) -> Vec<f64> {
         let mut v = Vec::new();
-        for b in system(self.time + offset) {
+        for b in self.ephemeris(self.time + offset) {
             v.extend(b.p.to_array())
         }
         v.extend(self.p.to_array());
@@ -836,14 +855,14 @@ impl Flight {
             if j == ignition {
                 burn = self.manoeuvre(p, v, b[reference.min(SUN)], dvec3(pro, out, normal));
             }
-            let next = system(self.time + (j + 1) as f64 * dt);
-            let thrust = burn.clamp_length_max(engine(p, &b) * dt);
+            let next = self.ephemeris(self.time + (j + 1) as f64 * dt);
+            let thrust = burn.clamp_length_max(self.engine_at(p, &b) * dt);
             burn -= thrust;
-            let w = v + gravity(p, &b) * (0.5 * dt) + thrust;
+            let w = v + self.acceleration(p, &b) * (0.5 * dt) + thrust;
             let q = p + w * dt;
             // Keep the preview from drawing a course through solid ground.
-            let i = nearest(p, &b);
-            let near = p.distance(b[i].p) < RADIUS[i] + 0.5 + w.length() * dt;
+            let i = self.primary(p, &b);
+            let near = p.distance(b[i].p) < self.envelope_radius(i) + 0.5 + w.length() * dt;
             if !near || i != SUN {
                 forecast = None;
             }
@@ -879,6 +898,8 @@ impl Flight {
                     let pos = start + travel * (d / len);
                     let gap = if let Some(sun) = &forecast {
                         sun.de(pos.as_vec3()) as f64 - HULL
+                    } else if self.is_sirocco() {
+                        self.sirocco_gap(pos, sand_phase(self.time + (j + 1) as f64 * dt))
                     } else if self.gallery == Gallery::Sand && i == SAND {
                         sand_gap(pos, sand_phase(self.time + (j + 1) as f64 * dt))
                     } else {
@@ -890,7 +911,7 @@ impl Flight {
                     d += gap.max(0.002);
                 }
             }
-            v = w + gravity(q, &next) * (0.5 * dt);
+            v = w + self.acceleration(q, &next) * (0.5 * dt);
             p = q;
             b = next;
         }
@@ -926,10 +947,10 @@ impl Flight {
             return false;
         }
         let (i, t) = (s[1] as usize, s[2] as usize);
-        if i > SUN || t > SUN {
+        if i > SUN || t > SUN || (self.is_sirocco() && (i != SAND || t != SAND)) {
             return false;
         }
-        let b = system(s[0]);
+        let b = self.ephemeris(s[0]);
         let p = b[i].p + DVec3::from_slice(&s[5..]);
         let v = b[i].v + DVec3::from_slice(&s[8..]);
         let camera = Quat::from_slice(&s[11..15].iter().map(|x| *x as f32).collect::<Vec<_>>());
@@ -996,7 +1017,7 @@ fn engine(p: DVec3, b: &System) -> f64 {
 }
 impl Flight {
     fn wind(&mut self, time: f64) {
-        if self.gallery == Gallery::Sand {
+        if self.gallery == Gallery::Sand || self.is_sirocco() {
             let terrain = &mut self.islands[SAND];
             terrain
                 .params
@@ -1052,7 +1073,7 @@ impl Flight {
                 && (self.spin.length_squared() > 0.0001 || self.bank.length_squared() > 0.0001))
     }
     fn engine(&self) -> f64 {
-        engine(self.p, &self.bodies)
+        self.engine_at(self.p, &self.bodies)
     }
     fn take_control(&mut self) {
         self.overview = None;
@@ -1075,7 +1096,11 @@ impl Flight {
         (dv.x * f + dv.y * r + dv.z * r.cross(f).normalize_or_zero()).clamp_length_max(6.)
     }
     fn field(&self, i: usize, q: DVec3) -> f64 {
-        if i == SUN {
+        if self.is_sirocco() {
+            let terrain = &self.islands[SAND];
+            let h = sirocco::dunes(q.as_vec3(), terrain.params.scalar(terrain.fold.scale)) as f64;
+            h.min(self.temple(q))
+        } else if i == SUN {
             self.star.de(q.as_vec3()) as f64
         } else if self.gallery != Gallery::Off {
             let island = &self.islands[i];
@@ -1084,7 +1109,24 @@ impl Flight {
             self.islands[i].local_de(q.as_vec3()) as f64
         }
     }
+    fn temple(&self, q: DVec3) -> f64 {
+        let local = q.as_vec3() - sirocco::CENTRE;
+        // Outside the precinct the enclosing box is a safe lower bound.
+        let bound = (local.abs() - glam::vec3(2.2, 1.45, 2.1)).max_element();
+        if bound > 0.20 {
+            return bound as f64;
+        }
+        let terrain = &self.islands[SAND];
+        terrain.stone.de(local.extend(1.), &terrain.params) as f64
+    }
+    fn sirocco_gap(&self, q: DVec3, phase: f32) -> f64 {
+        shell_gap(q, |p| sirocco::dunes(p, phase) as f64).min(self.temple(q) - HULL)
+    }
     fn hull_gap(&self, i: usize, q: DVec3) -> f64 {
+        if self.is_sirocco() {
+            let terrain = &self.islands[SAND];
+            return self.sirocco_gap(q, terrain.params.scalar(terrain.fold.scale));
+        }
         if self.gallery == Gallery::Sand && i == SAND {
             let terrain = &self.islands[SAND];
             return sand_gap(q, terrain.params.scalar(terrain.fold.scale));
@@ -1092,11 +1134,13 @@ impl Flight {
         self.field(i, q) - HULL
     }
     fn gap(&self, p: DVec3, b: &System) -> f64 {
-        self.gap_to(nearest(p, b), p, b)
+        self.gap_to(self.primary(p, b), p, b)
     }
     fn gap_to(&self, i: usize, p: DVec3, b: &System) -> f64 {
         let q = p - b[i].p;
-        if q.length() > RADIUS[i] + 0.6 {
+        if self.is_sirocco() && q.length() > sirocco::BOUND + 0.1 {
+            q.length() - sirocco::RADIUS - HULL
+        } else if !self.is_sirocco() && q.length() > RADIUS[i] + 0.6 {
             q.length() - RADIUS[i] - HULL
         } else {
             self.hull_gap(i, q)
@@ -1139,7 +1183,11 @@ impl Flight {
         let goal = self.bodies[to];
         let r = self.p - goal.p;
         let dir = r.normalize_or_zero();
-        let radius = RADIUS[to] + 0.95;
+        let radius = if self.is_sirocco() {
+            local::ORBIT
+        } else {
+            RADIUS[to] + 0.95
+        };
         let dr = r.length() - radius;
         let rel = self.v - goal.v;
         if self.mode == Mode::Align {
@@ -1166,10 +1214,15 @@ impl Flight {
         }
         if self.mode == Mode::Insert {
             let tangent = self.normal.cross(dir).normalize_or_zero();
-            let speed = (MU[to] / radius).sqrt();
+            let speed = (self.mass_parameter(to) / radius).sqrt();
             let desired = tangent * speed * (((dr + 1.35) / 1.35).clamp(0., 1.))
                 - dir * (dr * 0.85).clamp(-0.56, 0.56);
-            if dr.abs() < 0.022 && rel.distance(desired) < 0.025 {
+            let captured = if self.is_sirocco() {
+                dr.abs() < 0.001 && rel.distance(tangent * speed) < 0.00025
+            } else {
+                dr.abs() < 0.022 && rel.distance(desired) < 0.025
+            };
+            if captured {
                 self.mode = Mode::Coast;
             }
             return (desired - rel) * 3. - dir * speed.powi(2) / radius;
@@ -1235,6 +1288,7 @@ impl Flight {
     pub(crate) fn airflow(&self) -> glam::Vec4 {
         let i = self.nearest();
         let radius = match i {
+            1 if self.is_sirocco() => 47.,
             1 => 4.78,
             3 => 4.60,
             _ => return glam::Vec4::ZERO,
@@ -1296,7 +1350,9 @@ impl Flight {
             } else if self.mode == Mode::Insert {
                 let radial = self.p - self.bodies[self.target].p;
                 let tangent = self.normal.cross(radial);
-                if radial.length() > RADIUS[self.target] && tangent.length_squared() > 0.01 {
+                if radial.length() > self.reference_radius(self.target)
+                    && tangent.length_squared() > 0.01
+                {
                     let prograde = camera_rotation(tangent.as_vec3(), radial.as_vec3().normalize());
                     self.trim = self.trim.rotate_towards(prograde, dt * 0.86);
                 }
@@ -1326,7 +1382,7 @@ impl Flight {
         let dt = STEP;
         let i = self.nearest();
         let current = self.bodies[i];
-        let next = system(self.time + dt);
+        let next = self.ephemeris(self.time + dt);
         if i == SUN {
             let guide = match self.mode {
                 Mode::Align | Mode::Descend if self.target == SUN => Some(self.normal.as_vec3()),
@@ -1344,7 +1400,28 @@ impl Flight {
         } else {
             self.star.set(self.star.at(self.time + dt));
         }
-        if self.gallery == Gallery::Sand {
+        if self.is_sirocco() {
+            self.wind(self.time + dt);
+            if self.p.length() < sirocco::RADIUS + 0.65
+                && (self.park || self.contact)
+                && self.temple(self.p) > HULL + SKIN * 4.
+            {
+                // Transport dune contacts radially, never move the static masonry.
+                let ray = self.p.normalize();
+                let phase = sand_phase(self.time + dt);
+                for _ in 0..2 {
+                    let d = shell_gap(self.p, |p| sirocco::dunes(p, phase) as f64);
+                    if !self.park && d >= SKIN {
+                        break;
+                    }
+                    let next = self.p + ray * ((1.5 * SKIN - d) / 0.63);
+                    if self.temple(next) < HULL {
+                        break;
+                    }
+                    self.p = next;
+                }
+            }
+        } else if self.gallery == Gallery::Sand {
             self.wind(self.time + dt);
             if i == SAND
                 && self.distance(i) < 4.4
@@ -1370,7 +1447,7 @@ impl Flight {
             self.spin = Vec3::ZERO;
             self.thrust = Vec3::ZERO;
         } else {
-            let g = gravity(self.p, &self.bodies);
+            let g = self.acceleration(self.p, &self.bodies);
             let power = self.engine();
             let rel = self.v - current.v;
             if self.mode == Mode::Waiting && self.time + STEP * 0.5 >= self.ignition {
@@ -1412,8 +1489,12 @@ impl Flight {
                 Mode::Assist if !self.contact => {
                     // Only damp relative to a nearby planet. In deep space
                     // the pilot can coast with no automatic change of frame.
-                    let d = self.p.distance(current.p) - RADIUS[i];
-                    let local = ((5. - d) / 3.5).clamp(0., 1.);
+                    let d = self.p.distance(current.p) - self.reference_radius(i);
+                    let local = if self.is_sirocco() {
+                        1.
+                    } else {
+                        ((5. - d) / 3.5).clamp(0., 1.)
+                    };
                     let base = (next[i].v - current.v) / dt;
                     let damp =
                         if command.length_squared() > 0. || self.impulse.length_squared() > 0. {
@@ -1440,7 +1521,7 @@ impl Flight {
             }
             let mid = self.v + g * dt * 0.5 + force * dt + dv;
             let p = self.p + mid * dt;
-            let v = mid + gravity(p, &next) * dt * 0.5;
+            let v = mid + self.acceleration(p, &next) * dt * 0.5;
             if self.mode == Mode::Transit {
                 // Add a half-turn over the central crossing. A drag
                 // still changes the pilot's view throughout the turn.
@@ -1450,13 +1531,19 @@ impl Flight {
             }
             let grounded = self.contact;
             self.contact = false;
-            if self.p.distance(current.p) > RADIUS[i] + HULL + mid.length() * dt + 0.02 {
+            let old_p = self.p;
+            if self.p.distance(current.p)
+                > self.envelope_radius(i) + HULL + mid.length() * dt + 0.02
+            {
                 self.p = p;
                 self.v = v;
             } else {
                 let (local, rel) = self.sweep(i, self.p - current.p, p - next[i].p, v - next[i].v);
                 self.p = next[i].p + local;
                 self.v = next[i].v + rel;
+            }
+            if self.is_sirocco() {
+                self.carry_horizon(old_p);
             }
             // Save the ground rotation separately from the attitude servo.
             let roll = self.contact.then(|| self.spin.dot(self.hull * Vec3::X));
@@ -1492,7 +1579,7 @@ impl Flight {
         };
         self.bodies = next;
         self.time += dt;
-        if self.distance(i) < if i == SUN { 2.35 } else { 0.72 } {
+        if !self.is_sirocco() && self.distance(i) < if i == SUN { 2.35 } else { 0.72 } {
             self.awake |= 1 << i
         }
     }

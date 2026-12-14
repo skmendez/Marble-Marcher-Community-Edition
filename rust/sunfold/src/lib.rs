@@ -8,6 +8,7 @@ mod orb;
 mod planetoids;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod shader;
+mod sirocco;
 #[cfg(target_arch = "wasm32")]
 mod software;
 mod space;
@@ -45,6 +46,9 @@ impl Explorer {
     /// Select the gallery pipeline before creating the renderer.
     pub fn use_planetoids(&mut self) {
         self.gallery = planetoids::Gallery::Planetoids;
+    }
+    pub fn use_sirocco(&mut self) {
+        self.gallery = planetoids::Gallery::Sirocco;
     }
     pub fn use_sand(&mut self) {
         self.gallery = planetoids::Gallery::Sand;

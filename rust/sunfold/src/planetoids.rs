@@ -22,10 +22,14 @@ pub enum Gallery {
     Relief,
     Voyage(usize),
     Sand,
+    Sirocco,
 }
 
 impl Gallery {
     pub fn flight_body(self, i: usize, handles: &marble_csg::scenes::ClassicHandles) -> Object {
+        if self == Self::Sirocco && i == SAND {
+            return crate::sirocco::temple();
+        }
         if self == Self::Sand && i == SAND {
             // The dunes use the classic scale slot for wind phase.
             return fold(
@@ -38,6 +42,9 @@ impl Gallery {
         self.body(i, IntValue::Param(handles.iters))
     }
     pub fn name(self, i: usize) -> &'static str {
+        if self == Self::Sirocco && i == SAND {
+            return "Sirocco";
+        }
         if self == Self::Sand && i == SAND {
             return "Sirocco";
         }

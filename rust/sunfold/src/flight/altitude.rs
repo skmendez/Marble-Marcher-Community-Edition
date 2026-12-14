@@ -90,11 +90,18 @@ impl AltitudePlan {
 #[wasm_bindgen]
 impl Flight {
     pub fn reference_radius(&self, i: usize) -> f64 {
-        RADIUS[i.min(SUN)]
+        if self.is_sirocco() && i == SAND {
+            sirocco::RADIUS
+        } else {
+            RADIUS[i.min(SUN)]
+        }
     }
 
     pub fn altitude_limits(&self) -> Vec<f64> {
         let i = self.nearest();
+        if self.is_sirocco() {
+            return vec![200., 1800.];
+        }
         // Keep above non-radial inner fields and inside the stable part
         // of the outer gravity taper. Avoid the innermost planet at the sun.
         match i {
@@ -106,7 +113,7 @@ impl Flight {
 
     pub fn target_altitude(&self) -> f64 {
         match self.mode {
-            Mode::Altitude(pair) => (pair.radius - RADIUS[pair.reference]) * METRES,
+            Mode::Altitude(pair) => (pair.radius - self.reference_radius(pair.reference)) * METRES,
             _ => -1.,
         }
     }
@@ -163,20 +170,28 @@ fn circular_speed(i: usize, radius: f64) -> f64 {
 }
 
 impl State {
-    fn advance(&mut self, b: &System, next: &System, dv: DVec3) {
-        let mid = self.v + gravity(self.p, b) * (DT * 0.5) + dv;
+    fn advance(&mut self, ship: &Flight, b: &System, next: &System, dv: DVec3) {
+        let mid = self.v + ship.acceleration(self.p, b) * (DT * 0.5) + dv;
         self.p += mid * DT;
-        self.v = mid + gravity(self.p, next) * (DT * 0.5);
+        self.v = mid + ship.acceleration(self.p, next) * (DT * 0.5);
     }
 
-    fn safe(&self, i: usize, b: &System) -> bool {
+    fn safe(&self, ship: &Flight, i: usize, b: &System) -> bool {
         // The hull stays outside the whole folded body, including in the
         // gaps between chart samples. Reject encounters with another body.
-        self.p.distance(b[i].p) > RADIUS[i] + HULL + 0.025 && nearest(self.p, b) == i
+        self.p.distance(b[i].p) > ship.envelope_radius(i) + HULL + 0.025
+            && ship.primary(self.p, b) == i
     }
 }
 
 impl Flight {
+    fn orbit_speed(&self, i: usize, radius: f64) -> f64 {
+        if self.is_sirocco() {
+            (self.mass_parameter(i) / radius).sqrt()
+        } else {
+            circular_speed(i, radius)
+        }
+    }
     fn solve_altitude(
         &self,
         metres: f64,
@@ -187,17 +202,22 @@ impl Flight {
         if !(bounds[0]..=bounds[1]).contains(&metres) || !(0.0..=60.).contains(&delay) {
             return Err("Outside transfer range");
         }
+        let limit = if self.is_sirocco() {
+            sirocco::RADIUS + 25.
+        } else {
+            RADIUS[i] + 3.
+        };
         if self.park
             || self.contact
-            || self.distance(i) > RADIUS[i] + 3.
-            || self.distance(i) <= RADIUS[i] + HULL + 0.025
+            || self.distance(i) > limit
+            || self.distance(i) <= self.envelope_radius(i) + HULL + 0.025
         {
             return Err(UNBOUND);
         }
 
-        let radius = RADIUS[i] + metres / METRES;
+        let radius = self.reference_radius(i) + metres / METRES;
         let wait = (delay / DT).round() as usize;
-        let bodies = |k: usize| system(self.time + k as f64 * DT);
+        let bodies = |k: usize| self.ephemeris(self.time + k as f64 * DT);
         let mut start = State {
             p: self.p,
             v: self.v,
@@ -205,8 +225,8 @@ impl Flight {
         let mut b = self.bodies;
         for k in 0..wait {
             let next = bodies(k + 1);
-            start.advance(&b, &next, DVec3::ZERO);
-            if !start.safe(i, &next) {
+            start.advance(self, &b, &next, DVec3::ZERO);
+            if !start.safe(self, i, &next) {
                 return Err(UNSAFE);
             }
             b = next;
@@ -216,9 +236,9 @@ impl Flight {
         let rel = start.v - b[i].v;
         let radial = offset.normalize_or_zero();
         let across = rel - radial * radial.dot(rel);
-        let speed = circular_speed(i, r);
-        if !start.safe(i, &b)
-            || r > RADIUS[i] + 3.
+        let speed = self.orbit_speed(i, r);
+        if !start.safe(self, i, &b)
+            || r > limit
             || across.length() < speed * 0.4
             || rel.length() > speed * 1.45
         {
@@ -226,7 +246,7 @@ impl Flight {
         }
         let tangent = across.normalize();
         let a = (r + radius) * 0.5;
-        let half = PI * (a.powi(3) / MU[i]).sqrt();
+        let half = PI * (a.powi(3) / self.mass_parameter(i)).sqrt();
         // Strong tides can turn the far side of the ellipse into an
         // escape. Try a shorter arc if the half-lap solution fails.
         let mut problem = "Try another ignition time";
@@ -247,7 +267,7 @@ impl Flight {
             };
             // Reuse planet positions across shooting iterations. Only the ship
             // changes when the departure impulse changes.
-            let mut velocity = (MU[i] * (2. / r - 1. / a)).sqrt();
+            let mut velocity = (self.mass_parameter(i) * (2. / r - 1. / a)).sqrt();
             let mut slope = 4. * r / speed;
             let mut last = None;
             for _ in 0..8 {
@@ -255,14 +275,14 @@ impl Flight {
                 let mut firing = pair;
                 let mut s = start;
                 for k in 0..half {
-                    let dv = firing.step(at[0] + k as f64 * DT, DT, engine(s.p, &arc[k]));
-                    s.advance(&arc[k], &arc[k + 1], dv);
+                    let dv = firing.step(at[0] + k as f64 * DT, DT, self.engine_at(s.p, &arc[k]));
+                    s.advance(self, &arc[k], &arc[k + 1], dv);
                 }
                 let q = s.p - arc[half][i].p;
                 let error = q.length() - radius;
                 if error.abs() < 0.00025 {
                     let v = s.v - arc[half][i].v;
-                    pair.dv[1] = capture(i, radius, s, q.normalize(), v, at[1]);
+                    pair.dv[1] = capture(self, i, radius, s, q.normalize(), v, at[1]);
                     match self.trace_pair(pair) {
                         Ok(path) => return Ok((pair, path)),
                         Err(err) => problem = err,
@@ -295,12 +315,12 @@ impl Flight {
         };
         let mut b = self.bodies;
         let ticks = |time: f64| ((time - self.time) / DT).round() as usize;
-        let lap = TAU * pair.radius / circular_speed(i, pair.radius);
+        let lap = TAU * pair.radius / self.orbit_speed(i, pair.radius);
         let [depart, arrive] = pair.at.map(ticks);
         let last = ticks(pair.at[1] + lap);
         let mut path = Vec::with_capacity((last / 9 + 4) * 4);
         for k in 0..=last {
-            if !state.safe(i, &b) {
+            if !state.safe(self, i, &b) {
                 return Err(UNSAFE);
             }
             if k >= arrive && (state.p.distance(b[i].p) - pair.radius).abs() > 0.55 {
@@ -311,9 +331,9 @@ impl Flight {
                 path.extend([k as f64 * DT, q.x, q.y, q.z]);
             }
             let t = self.time + k as f64 * DT;
-            let next = system(t + DT);
-            let dv = pair.step(t, DT, engine(state.p, &b));
-            state.advance(&b, &next, dv);
+            let next = self.ephemeris(t + DT);
+            let dv = pair.step(t, DT, self.engine_at(state.p, &b));
+            state.advance(self, &b, &next, dv);
             b = next;
         }
         Ok(path)
@@ -323,11 +343,19 @@ impl Flight {
 // Tune the capture velocity in the orbital plane. A circular velocity
 // from the central field alone can miss by over 100 m under solar tides.
 // Fit the radial and tangential corrections to altitude over the next lap.
-fn capture(i: usize, radius: f64, start: State, radial: DVec3, v: DVec3, time: f64) -> DVec3 {
+fn capture(
+    ship: &Flight,
+    i: usize,
+    radius: f64,
+    start: State,
+    radial: DVec3,
+    v: DVec3,
+    time: f64,
+) -> DVec3 {
     let along = tangent(radial, v);
-    let speed = circular_speed(i, radius);
+    let speed = ship.orbit_speed(i, radius);
     let circular = along * speed - v;
-    if i == SUN {
+    if i == SUN || ship.is_sirocco() {
         return circular;
     }
     let count = (TAU * radius / speed / DT).round() as usize;
@@ -359,7 +387,7 @@ fn capture(i: usize, radius: f64, start: State, radial: DVec3, v: DVec3, time: f
                     burn.clamp_length_max(engine(s.p, b) * DT)
                 };
                 *burn -= impulse;
-                s.advance(b, next, impulse);
+                s.advance(ship, b, next, impulse);
             }
             if k % 9 == 0 {
                 let [e, x, y] = states.map(|s| s.p.distance(next[i].p) - radius);
