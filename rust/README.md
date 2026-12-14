@@ -1,5 +1,7 @@
 # Sunfold · A small solar system
 
+[Drive on Sirocco](https://latch.tail68850f.ts.net:8445/?drive) · [Dunes](https://latch.tail68850f.ts.net:8445/?drive=dunes) · [Handling settings](DRIVE.md). Choose a start at top left. The sliders at top right change how the Orb drives.
+
 [Roll through The Crossing](https://latch.tail68850f.ts.net:8445/?crossing) · [Sirocco opening and controls](CROSSING.md). Drag to steer, pull back to brake and pinch to zoom. Take the broken span and light both bronze seals to open the Sun Gate.
 
 [Fly the Sun Gate](https://latch.tail68850f.ts.net:8445/?sirocco) · [Roll on Slip Face](https://latch.tail68850f.ts.net:8445/?sirocco=2) · [Low orbit](https://latch.tail68850f.ts.net:8445/?sirocco=3) · [Sirocco scale study](SIROCCO.md). Hold **Fly** to thread the gate. Tap **Orbit** for an unpowered lap around a 9 km dune world.
