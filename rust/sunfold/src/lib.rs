@@ -1,4 +1,5 @@
 //! Sunfold. Freely explore one continuous space at many scales.
+mod crossing;
 mod flight;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod frame;
@@ -46,6 +47,9 @@ impl Explorer {
     /// Select the gallery pipeline before creating the renderer.
     pub fn use_planetoids(&mut self) {
         self.gallery = planetoids::Gallery::Planetoids;
+    }
+    pub fn use_crossing(&mut self) {
+        self.gallery = planetoids::Gallery::Crossing;
     }
     pub fn use_sirocco(&mut self) {
         self.gallery = planetoids::Gallery::Sirocco;

@@ -365,6 +365,11 @@ impl Renderer {
         if !local {
             frame[5][0] = system::possible_eclipses(&ship.bodies) as f32;
         }
+        if ship.crossing() {
+            // The local pipeline has no survey wave or cutter.
+            frame[5][1] = ship.weight() as f32;
+            frame[5][2] = ship.seal_mask() as f32;
+        }
         frame[5][3] = ship.awake as f32;
         frame[6] = ship.contact_normal().extend(ship.clock() as f32).to_array();
         // Subtract in double precision before converting to the GPU frame.

@@ -120,6 +120,12 @@ impl Flight {
             .unwrap_or_else(|| (self.attitude * Vec3::Y).as_dvec3())
     }
 
+    pub(super) fn align_heading(&mut self) {
+        let up = self.ground_up.as_dvec3();
+        self.hull = camera_rotation(tangent(up, self.drive.heading).as_vec3(), self.ground_up);
+        self.trim = self.hull;
+    }
+
     pub(super) fn align_axle(&mut self) {
         let up = self
             .ground_up
@@ -134,16 +140,25 @@ impl Flight {
     pub(super) fn drive_tick(&mut self, steer: f64, gas: f64, i: usize, next: Body) -> DVec3 {
         let base = (next.v - self.bodies[i].v) / STEP;
         let gravity = self.acceleration(self.p, &self.bodies) - base;
+        let crossing = self.crossing();
+        let weight = self.weight();
+        let rel = self.v - self.bodies[i].v;
+        let fast = if crossing {
+            (rel.length() / 0.46).clamp(0., 1.)
+        } else {
+            0.
+        };
         let drive = &mut self.drive;
         let up = (-gravity).try_normalize().unwrap_or(drive.up);
         // Parallel transport keeps a straight course through a pole. Yaw
         // follows the stick, including when stopped or backing up.
         let carry = DQuat::from_rotation_arc(drive.up, up);
-        drive.yaw_rate += (steer * 2.1 - drive.yaw_rate) * (1. - (-14. * STEP).exp());
+        drive.yaw_rate +=
+            (steer * (2.1 - 1.17 * fast) - drive.yaw_rate) * (1. - (-14. * STEP).exp());
         let turn = DQuat::from_axis_angle(up, -drive.yaw_rate * STEP);
         drive.heading = tangent(up, turn * carry * drive.heading);
         drive.up = up;
-        drive.arm += (drive.zoom - drive.arm) * (1. - (-14. * STEP).exp());
+        drive.arm += (drive.zoom * (1. + fast * 0.36) - drive.arm) * (1. - (-14. * STEP).exp());
 
         // Follow the grade gently. Local gravity sets the horizon so a
         // passing ridge or a wall cannot roll the view onto its side.
@@ -153,7 +168,16 @@ impl Flight {
         } else {
             0.
         };
-        let pitch = 0.285 + slope.clamp(-0.65, 0.65) * 0.72;
+        let pitch = if crossing {
+            let fall = (-rel.dot(up) * 0.7).clamp(-0.08, 0.28);
+            0.315
+                + 0.43 * slope.clamp(-0.68, 0.68)
+                + 0.23 * slope.max(0.) * (1. - fast)
+                + fall
+                + fast * 0.055
+        } else {
+            0.285 + slope.clamp(-0.65, 0.65) * 0.72
+        };
         let look = drive.heading * pitch.cos() - up * pitch.sin();
         let view = camera_rotation(look.as_vec3(), up.as_vec3());
         self.attitude = self
@@ -175,8 +199,36 @@ impl Flight {
         // velocity through a crest and let gravity bring the hull back.
         let forward = tangent(n, drive.heading);
         let side = forward.cross(n);
-        let rel = self.v - self.bodies[i].v;
         let speed = rel.dot(forward);
+        if crossing {
+            // Neutral lets gravity work. Pull against motion to brake.
+            let braking = gas * speed < 0.;
+            let ceiling = if gas < 0. { 0.20 } else { 0.34 };
+            let effort = (1. - (speed.abs() / ceiling).powi(2)).max(0.);
+            let motor = gas * if braking { 0.26 } else { 0.124 * effort };
+            let sand = self.p.z > 5.1;
+            let court = (2.30..4.6).contains(&self.p.z);
+            let drag = if sand {
+                0.085
+            } else if court {
+                0.23
+            } else {
+                0.064
+            };
+            let grip = (if sand { 0.145 } else { 0.21 }) * (1. + weight * 0.8);
+            let lateral = rel.dot(side);
+            let flat = rel - n * rel.dot(n);
+            let grade = gravity - n * gravity.dot(n);
+            let resistance = if court { 0.025 } else { 0.012 };
+            if gas == 0. && flat.length() < 0.009 && grade.length() < 0.024 {
+                self.park = true;
+                return DVec3::ZERO;
+            }
+            return forward * motor
+                - side * (lateral * 5.).clamp(-grip, grip)
+                - flat * drag
+                - flat.normalize_or_zero() * resistance;
+        }
         let target = gas * if gas >= 0. { 0.225 } else { 0.14 };
         let motor = ((target - speed) * 2.6).clamp(-0.145, 0.145);
         let grip = (rel.dot(side) * 8.).clamp(-0.22, 0.22);

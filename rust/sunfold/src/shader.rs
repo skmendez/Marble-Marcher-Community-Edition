@@ -26,7 +26,8 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     let island = &explorer.islands[0];
     let slots = island.params.slots().len();
     let gallery = flight && explorer.gallery != crate::planetoids::Gallery::Off;
-    let sirocco = gallery && explorer.gallery == crate::planetoids::Gallery::Sirocco;
+    let crossing = gallery && explorer.gallery == crate::planetoids::Gallery::Crossing;
+    let sirocco = crossing || gallery && explorer.gallery == crate::planetoids::Gallery::Sirocco;
     let sand = sirocco || gallery && explorer.gallery == crate::planetoids::Gallery::Sand;
     let relief = gallery && explorer.gallery == crate::planetoids::Gallery::Relief;
     let voyage = match explorer.gallery {
@@ -38,7 +39,14 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
         let doors = generate_named_scene_functions(&gate, "gate")
             + &generate_named_scene_functions(&posts, "posts");
         let waves = marble_csg::dunes::height_wgsl("params[4].x");
-        doors + &include_str!("sirocco.wgsl").replace("DUNE_PROFILE", &waves)
+        let route = if crossing {
+            generate_named_scene_functions(crate::crossing::stone(), "bed")
+                + &generate_named_scene_functions(crate::crossing::sill(), "sill")
+                + "fn de_course(p:vec4f)->f32{let bed=de_bed(p); if f.light.z<2.5{return min(bed,de_sill(p));}return bed;}"
+        } else {
+            "fn de_course(p:vec4f)->f32{return 1e5;}".into()
+        };
+        doors + &route + &include_str!("sirocco.wgsl").replace("DUNE_PROFILE", &waves)
     } else if gallery {
         gallery_functions(explorer)
     } else {
@@ -58,7 +66,10 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
     let vents = crate::stellar::VENTS;
     let segments = crate::stellar::SEGMENTS;
     let desert = if sirocco {
-        include_str!("sirocco_light.wgsl")
+        concat!(
+            include_str!("crossing.wgsl"),
+            include_str!("sirocco_light.wgsl")
+        )
     } else {
         include_str!("sand.wgsl")
     };
@@ -70,6 +81,7 @@ pub(crate) fn source(explorer: &Explorer, flight: bool, profile: Option<&str>) -
 const GALLERY:bool={gallery};
 const SAND:bool={sand};
 const SIROCCO:bool={sirocco};
+const CROSSING:bool={crossing};
 const TERRAIN:bool={relief};
 const VOYAGE:u32={voyage}u;
 {switches}
@@ -214,6 +226,9 @@ fn validate_gallery() {
         validate_module(&source(&me, true, None));
         validate_module(&samples(&me));
     }
+    me.use_crossing();
+    validate_module(&source(&me, true, None));
+    validate_module(&samples(&me));
     me.use_sirocco();
     validate_module(&source(&me, true, None));
     validate_module(&samples(&me));

@@ -72,7 +72,7 @@ impl Flight {
 
 impl Flight {
     pub(crate) fn is_sirocco(&self) -> bool {
-        self.gallery == Gallery::Sirocco
+        matches!(self.gallery, Gallery::Sirocco | Gallery::Crossing)
     }
     pub(super) fn ephemeris(&self, t: f64) -> System {
         if !self.is_sirocco() {
@@ -91,7 +91,7 @@ impl Flight {
     }
     pub(super) fn acceleration(&self, p: DVec3, b: &System) -> DVec3 {
         if self.is_sirocco() {
-            -GM * p / p.length().max(R - 1.).powi(3)
+            -GM * (1. + 1.65 * self.weight()) * p / p.length().max(R - 1.).powi(3)
         } else {
             gravity(p, b)
         }

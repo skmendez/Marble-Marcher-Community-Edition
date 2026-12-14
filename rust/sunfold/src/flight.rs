@@ -11,6 +11,7 @@ use glam::{dvec3, DVec3, Mat3, Quat, Vec3};
 use wasm_bindgen::prelude::*;
 
 mod altitude;
+mod course;
 mod local;
 mod roll;
 use crate::sirocco;
@@ -159,6 +160,7 @@ pub struct Flight {
     pub(crate) drive_age: f32,
     mode: Mode,
     drive: roll::Drive,
+    course: course::Run,
     target: usize,
     normal: DVec3,
     ground_up: Vec3,
@@ -217,6 +219,7 @@ impl Flight {
             drive_age: 0.,
             mode: Mode::Assist,
             drive: roll::Drive::default(),
+            course: course::Run::default(),
             target: 1,
             normal: DVec3::Y,
             ground_up: Vec3::Y,
@@ -808,6 +811,9 @@ impl Flight {
         if !seconds.is_finite() || !input.is_finite() {
             return;
         }
+        if self.crossing() && (self.crossing_progress() == 12 || !self.rolling()) {
+            return;
+        }
         if !self.rolling() && input.length_squared() > 0. {
             self.take_control();
         }
@@ -832,7 +838,12 @@ impl Flight {
         };
         self.remainder += seconds.clamp(0., 2.);
         while self.remainder >= STEP {
+            let returns = self.returns();
             self.tick(command, boost);
+            if self.crossing() && (self.returns() != returns || self.crossing_progress() == 12) {
+                self.remainder = 0.;
+                break;
+            }
             self.remainder -= STEP;
         }
     }
@@ -1131,11 +1142,22 @@ impl Flight {
         let local = q.as_vec3() - sirocco::CENTRE;
         // Outside the precinct the enclosing box is a safe lower bound.
         let bound = (local.abs() - glam::vec3(2.3, 1.56, 2.1)).max_element();
-        if bound > 0.20 {
-            return bound as f64;
-        }
         let terrain = &self.islands[SAND];
-        terrain.stone.de(local.extend(1.), &terrain.params) as f64
+        let door = if bound > 0.20 {
+            bound
+        } else {
+            terrain.stone.de(local.extend(1.), &terrain.params)
+        };
+        if self.crossing() {
+            let p = local.extend(1.);
+            let mut d = door.min(crate::crossing::stone().de(p, &terrain.params));
+            if self.seal_mask() != 3 {
+                d = d.min(crate::crossing::sill().de(p, &terrain.params));
+            }
+            d as f64
+        } else {
+            door as f64
+        }
     }
     fn sirocco_gap(&self, q: DVec3, phase: f32) -> f64 {
         shell_gap(q, |p| sirocco::dunes(p, phase) as f64).min(self.temple(q) - HULL)
@@ -1404,6 +1426,10 @@ impl Flight {
     }
     fn tick(&mut self, command: DVec3, boost: bool) {
         let dt = STEP;
+        let last_z = self.p.z;
+        if self.crossing() {
+            self.press_weight(boost);
+        }
         let i = self.nearest();
         let current = self.bodies[i];
         let next = self.ephemeris(self.time + dt);
@@ -1618,6 +1644,9 @@ impl Flight {
         };
         self.bodies = next;
         self.time += dt;
+        if self.crossing() {
+            self.visit_stones(last_z);
+        }
         if self.mode == Mode::Coast {
             self.coast_touchdown(i, command != DVec3::ZERO || self.drive_age > 0.);
         }
@@ -1659,7 +1688,13 @@ impl Flight {
                 self.impact = self.impact.max(-into as f32);
                 let tangent = vel - n * into;
                 remaining -= n * remaining.dot(n).min(0.);
-                vel = tangent * 0.995;
+                // The course motor models rolling losses once per tick.
+                // A long sweep can touch the surface several times.
+                vel = if self.crossing() {
+                    tangent
+                } else {
+                    tangent * 0.995
+                };
                 if into < -0.24 {
                     vel -= n * into * 0.14;
                 } else {

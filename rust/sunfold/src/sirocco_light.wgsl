@@ -26,6 +26,9 @@ fn sand_surface(p:vec3f,n:vec3f,rd:vec3f,pixel:f32,sun:vec3f,h:f32)->vec3f {
     let ambient=mix(vec3f(.038,.062,.131)*dusk,vec3f(.17,.21,.33),day)*(.19+.81*occlusion);
     let beam=vec3f(2.40,1.84,1.17)*shadow*facing*day;
     let spec=pow(max(0.,dot(n,normalize(sun-rd))),48.)*shadow*day;
+    if CROSSING && de_course(vec4f(local,1.))<min(precinct(local),dune_field(p)) {
+        return crossing_stone(local,n,ambient,beam,spec,pixel);
+    }
     if architecture {
         let fleck=dust(local*34.);
         var tile=local-vec3f(0.,.595,0.);
@@ -67,7 +70,11 @@ fn sand_surface(p:vec3f,n:vec3f,rd:vec3f,pixel:f32,sun:vec3f,h:f32)->vec3f {
         base=mix(base,brass,metal);
         let relief=clamp(.64+dot(n,normalize(vec3f(-.68,.7,.21)))*.74,.1,1.4);
         let fill=vec3f(.085,.124,.197)+vec3f(.48,.33,.23)*bounce*relief+vec3f(.26,.14,.08)*metal;
-        return base*(fill*(.14+.86*occlusion)+beam)+vec3f(1.4,.95,.4)*spec*(.08+.91*metal);
+        var colour=base*(fill*(.14+.86*occlusion)+beam)+vec3f(1.4,.95,.4)*spec*(.08+.91*metal);
+        if CROSSING && abs(local.x)<.65 && !post && f.light.z>2.5 {
+            colour+=vec3f(2.1,1.1,.35)*(metal*.8+exp(-abs(radius-.455)*33.));
+        }
+        return colour;
     }
     let wind=vec3f(.8,0.,.6);
     let lee=dot(n-up,wind);
@@ -114,5 +121,7 @@ fn sand_air(d:vec3f,t:f32,incoming:vec3f)->vec3f {
         total+=trans*(1.-a)*sky;
         trans*=a;
     }
-    return total+trans*incoming;
+    var light=incoming;
+    if CROSSING {light=gate_light(centre,d,t,light);}
+    return total+trans*light;
 }
