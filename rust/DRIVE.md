@@ -32,4 +32,8 @@ The release WASM reached 54 m/s at two seconds and 67 m/s at four seconds on the
 
 ## Dune surface
 
-Use the same two moving ridge profiles for the sand and the terrain. Preserve the smooth practice surfaces. Compare the view from the Orb, a launch off a crest and the distant horizon. Check both WebGPU rendering paths for shimmer and verify that the track still renders identically.
+The ripples follow the same two moving ridge profiles that shape the dunes. They fork on the windward slope and soften past each crest. The shader fades out glints, grains and then ripples as they become too small to resolve. Handling and collision geometry are unchanged.
+
+![Ripples bending along the dune below the Orb](sunfold/media/sirocco-ripples.png)
+
+Checked direct and reconstructed views in Chromium WebGPU, including a touch drive up to 58 m/s and a view from 450 m orbit. The circuit start matched its previous direct render pixel for pixel.
