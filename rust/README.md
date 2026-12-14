@@ -1,5 +1,7 @@
 # Sunfold · A small solar system
 
+[Roll through The Crossing](https://latch.tail68850f.ts.net:8445/?crossing) · [Sirocco opening and controls](CROSSING.md). Drag to steer, pull back to brake and pinch to zoom. Take the broken span and light both bronze seals to open the Sun Gate.
+
 [Fly the Sun Gate](https://latch.tail68850f.ts.net:8445/?sirocco) · [Roll on Slip Face](https://latch.tail68850f.ts.net:8445/?sirocco=2) · [Low orbit](https://latch.tail68850f.ts.net:8445/?sirocco=3) · [Sirocco scale study](SIROCCO.md). Hold **Fly** to thread the gate. Tap **Orbit** for an unpowered lap around a 9 km dune world.
 
 [Play on the tailnet](https://latch.tail68850f.ts.net:8445/) · [Flight benchmark](https://latch.tail68850f.ts.net:8445/perf) · [12-second flight](sunfold/media/studies.mp4) · [Phone](sunfold/media/landing.png) · [System](sunfold/media/system.png) · [Burn](sunfold/media/burn.png) · [Design](SOLAR_SYSTEM.md)
