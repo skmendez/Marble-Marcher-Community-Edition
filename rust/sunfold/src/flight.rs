@@ -12,6 +12,7 @@ use wasm_bindgen::prelude::*;
 
 mod altitude;
 mod local;
+mod roll;
 use crate::sirocco;
 use altitude::BurnPair;
 
@@ -123,6 +124,7 @@ fn course_angle(z: f64) -> f32 {
 enum Mode {
     Assist,
     Coast,
+    Roll,
     Transit,
     Insert,
     Transfer,
@@ -156,6 +158,7 @@ pub struct Flight {
     pub(crate) thrust: Vec3,
     pub(crate) drive_age: f32,
     mode: Mode,
+    drive: roll::Drive,
     target: usize,
     normal: DVec3,
     ground_up: Vec3,
@@ -213,6 +216,7 @@ impl Flight {
             thrust: Vec3::ZERO,
             drive_age: 0.,
             mode: Mode::Assist,
+            drive: roll::Drive::default(),
             target: 1,
             normal: DVec3::Y,
             ground_up: Vec3::Y,
@@ -554,15 +558,16 @@ impl Flight {
         self.v.distance(self.bodies[i.min(SUN)].v)
     }
     pub fn mode(&self) -> String {
-        if self.park {
+        if self.park && !self.rolling() {
             return "Parked".into();
         }
-        if self.contact {
+        if self.contact && !self.rolling() {
             return "Rolling".into();
         }
         match self.mode {
             Mode::Assist => "Assist",
             Mode::Coast => "Coast",
+            Mode::Roll => "Roll",
             Mode::Transit => "Transit",
             Mode::Insert => "Orbit burn",
             Mode::Transfer => "Transfer",
@@ -630,6 +635,9 @@ impl Flight {
         self.look(0., 0., 0.);
     }
     pub fn look(&mut self, dx: f32, dy: f32, twist: f32) {
+        if self.rolling() {
+            return;
+        }
         let rot = Vec3::new(dy, -dx, -twist);
         if rot.is_finite() {
             if let Some(i) = self.overview {
@@ -669,6 +677,9 @@ impl Flight {
     }
     // A pinch contributes delta-v once, independent of fixed ticks per frame.
     pub fn gesture(&mut self, side: f32, lift: f32, forward: f32) {
+        if self.rolling() {
+            return;
+        }
         let d = Vec3::new(side, lift, -forward);
         if !d.is_finite() || d.length_squared() < 1e-12 {
             return;
@@ -794,7 +805,7 @@ impl Flight {
         if !seconds.is_finite() || !input.is_finite() {
             return;
         }
-        if input.length_squared() > 0. {
+        if !self.rolling() && input.length_squared() > 0. {
             self.take_control();
         }
         // Animated worlds keep their clock running under the orbit viewer.
@@ -811,7 +822,11 @@ impl Flight {
             }
             return;
         }
-        let command = (self.attitude * input.clamp_length_max(1.)).as_dvec3();
+        let command = if self.rolling() {
+            dvec3(x.clamp(-1., 1.) as f64, 0., z.clamp(-1., 1.) as f64)
+        } else {
+            (self.attitude * input.clamp_length_max(1.)).as_dvec3()
+        };
         self.remainder += seconds.clamp(0., 2.);
         while self.remainder >= STEP {
             self.tick(command, boost);
@@ -1165,7 +1180,11 @@ impl Flight {
         }
         let ray = (self.attitude * Vec3::new(0., 0.19, 1.).normalize()).as_dvec3();
         let mut t = 0.;
-        let limit = HULL * 11.6;
+        let limit = if self.rolling() {
+            self.drive.arm
+        } else {
+            HULL * 11.6
+        };
         for _ in 0..36 {
             let d = self.gap(self.p + ray * t, &self.bodies) + HULL * 0.8;
             if d < SKIN {
@@ -1321,7 +1340,9 @@ impl Flight {
             // The axle follows the tangent. Choose the closer heading so
             // reversing rolls the shell backwards instead of flipping the pod.
             let axis = self.spin.normalize_or_zero();
-            if axis.length_squared() > 0.5 {
+            if self.rolling() {
+                self.align_axle();
+            } else if axis.length_squared() > 0.5 {
                 let up = self.ground_up;
                 let side = axis.dot(self.hull * Vec3::X).signum();
                 let frame = camera_rotation(up.cross(axis * side), up);
@@ -1411,7 +1432,9 @@ impl Flight {
                 let phase = sand_phase(self.time + dt);
                 for _ in 0..2 {
                     let d = shell_gap(self.p, |p| sirocco::dunes(p, phase) as f64);
-                    if !self.park && d >= SKIN {
+                    // Keep the wheels on receding sand, too. The next
+                    // sweep can still take the Orb airborne over a crest.
+                    if !self.park && !self.rolling() && d >= SKIN {
                         break;
                     }
                     let next = self.p + ray * ((1.5 * SKIN - d) / 0.63);
@@ -1440,7 +1463,20 @@ impl Flight {
                 }
             }
         }
+        // In Roll the axes are steering and throttle. Ground traction
+        // changes momentum without firing the flight engines.
+        let (command, traction) = if self.rolling() {
+            (
+                DVec3::ZERO,
+                self.drive_tick(command.x, command.z, i, next[i]),
+            )
+        } else {
+            (command, DVec3::ZERO)
+        };
         if self.park {
+            if self.rolling() {
+                self.align_axle();
+            }
             self.p += next[i].p - current.p;
             self.v = next[i].v;
             self.orb.tick(dt as f32, Some(0.), 0.);
@@ -1519,7 +1555,7 @@ impl Flight {
             if dv.length_squared() > 0. {
                 self.thrust = dv.normalize().as_vec3();
             }
-            let mid = self.v + g * dt * 0.5 + force * dt + dv;
+            let mid = self.v + g * dt * 0.5 + (force + traction) * dt + dv;
             let p = self.p + mid * dt;
             let v = mid + self.acceleration(p, &next) * dt * 0.5;
             if self.mode == Mode::Transit {
@@ -1542,7 +1578,7 @@ impl Flight {
                 self.p = next[i].p + local;
                 self.v = next[i].v + rel;
             }
-            if self.is_sirocco() {
+            if self.is_sirocco() && !self.rolling() {
                 self.carry_horizon(old_p);
             }
             // Save the ground rotation separately from the attitude servo.

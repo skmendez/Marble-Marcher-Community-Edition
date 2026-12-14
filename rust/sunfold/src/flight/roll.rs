@@ -1,0 +1,251 @@
+//! The cabin steers about the local vertical. The shell can rotate, slip
+//! and leave the ground without moving the chase camera around the axle.
+use super::*;
+use glam::DQuat;
+
+pub(super) struct Drive {
+    up: DVec3,
+    heading: DVec3,
+    yaw_rate: f64,
+    pub(super) arm: f64,
+    zoom: f64,
+}
+
+impl Default for Drive {
+    fn default() -> Self {
+        Self {
+            up: DVec3::Y,
+            heading: -DVec3::Z,
+            yaw_rate: 0.,
+            arm: HULL * 11.6,
+            zoom: HULL * 11.6,
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl Flight {
+    pub fn rolling(&self) -> bool {
+        self.mode == Mode::Roll
+    }
+
+    pub fn start_roll(&mut self) {
+        if self.rolling() {
+            return;
+        }
+        // Overview cameras have no ship on screen. Use the same entry
+        // point as the gallery's landing action before taking the wheel.
+        if self.sand_overview() {
+            self.land_sand();
+        } else if let Some(i) = self.overview {
+            if i == SUN {
+                self.visit_sun(1);
+            } else {
+                self.visit(i, true);
+            }
+        }
+        self.manual(true);
+        self.mode = Mode::Roll;
+        self.thrust = Vec3::ZERO;
+        self.bank = Vec3::ZERO;
+        let i = self.nearest();
+        let up = self.vertical(i, self.ephemeris(self.time + STEP)[i]);
+        if self.contact {
+            self.ground_up = self.outward(i, self.p - self.bodies[i].p).as_vec3();
+        }
+        let forward = (self.attitude * Vec3::NEG_Z).as_dvec3();
+        let right = (self.attitude * Vec3::X).as_dvec3();
+        let heading = if forward.dot(up).abs() > 0.985 {
+            up.cross(right)
+        } else {
+            forward
+        };
+        self.drive.up = up;
+        self.drive.heading = tangent(up, heading);
+        self.drive.yaw_rate = 0.;
+        self.drive.arm = HULL * 11.6;
+    }
+
+    /// The span ratio is independent of viewport size and event rate.
+    pub fn zoom_roll(&mut self, ratio: f64) {
+        if self.rolling() && ratio.is_finite() && ratio > 0. {
+            self.drive.zoom = (self.drive.zoom / ratio).clamp(HULL * 5.5, HULL * 32.);
+        }
+    }
+}
+
+impl Flight {
+    fn vertical(&self, i: usize, next: Body) -> DVec3 {
+        let local = (next.v - self.bodies[i].v) / STEP - self.acceleration(self.p, &self.bodies);
+        local
+            .try_normalize()
+            .unwrap_or_else(|| (self.attitude * Vec3::Y).as_dvec3())
+    }
+
+    pub(super) fn align_axle(&mut self) {
+        let up = self
+            .ground_up
+            .as_dvec3()
+            .try_normalize()
+            .unwrap_or(self.drive.up);
+        let frame = camera_rotation(tangent(up, self.drive.heading).as_vec3(), up.as_vec3());
+        self.hull = self.hull.rotate_towards(frame, 3.8 * STEP as f32);
+        self.trim = self.hull;
+    }
+
+    pub(super) fn drive_tick(&mut self, steer: f64, gas: f64, i: usize, next: Body) -> DVec3 {
+        let base = (next.v - self.bodies[i].v) / STEP;
+        let gravity = self.acceleration(self.p, &self.bodies) - base;
+        let drive = &mut self.drive;
+        let up = (-gravity).try_normalize().unwrap_or(drive.up);
+        // Parallel transport keeps a straight course through a pole. Yaw
+        // follows the stick, including when stopped or backing up.
+        let carry = DQuat::from_rotation_arc(drive.up, up);
+        drive.yaw_rate += (steer * 2.1 - drive.yaw_rate) * (1. - (-14. * STEP).exp());
+        let turn = DQuat::from_axis_angle(up, -drive.yaw_rate * STEP);
+        drive.heading = tangent(up, turn * carry * drive.heading);
+        drive.up = up;
+        drive.arm += (drive.zoom - drive.arm) * (1. - (-14. * STEP).exp());
+
+        // Follow the grade gently. Local gravity sets the horizon so a
+        // passing ridge or a wall cannot roll the view onto its side.
+        let n = self.ground_up.as_dvec3().try_normalize().unwrap_or(up);
+        let slope = if self.contact {
+            n.dot(drive.heading)
+        } else {
+            0.
+        };
+        let pitch = 0.285 + slope.clamp(-0.65, 0.65) * 0.72;
+        let look = drive.heading * pitch.cos() - up * pitch.sin();
+        let view = camera_rotation(look.as_vec3(), up.as_vec3());
+        self.attitude = self
+            .attitude
+            .slerp(view, 1. - (-10. * STEP as f32).exp())
+            .normalize();
+
+        if !self.contact {
+            return DVec3::ZERO;
+        }
+        if gas != 0. {
+            self.park = false;
+        }
+        if self.park {
+            return DVec3::ZERO;
+        }
+
+        // Motor and lateral grip act only along the ground. Keep the
+        // velocity through a crest and let gravity bring the hull back.
+        let forward = tangent(n, drive.heading);
+        let side = forward.cross(n);
+        let rel = self.v - self.bodies[i].v;
+        let speed = rel.dot(forward);
+        let target = gas * if gas >= 0. { 0.225 } else { 0.14 };
+        let motor = ((target - speed) * 2.6).clamp(-0.145, 0.145);
+        let grip = (rel.dot(side) * 8.).clamp(-0.22, 0.22);
+        let grade = gravity - n * gravity.dot(n);
+        if gas == 0. && rel.length() < 0.004 && grade.length() < 0.17 {
+            self.park = true;
+            return DVec3::ZERO;
+        }
+        forward * motor - side * grip - grade.clamp_length_max(0.17)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn parked() -> Flight {
+        let mut f = Flight::new();
+        f.use_sirocco();
+        f.visit_sirocco(1);
+        f.start_roll();
+        f.advance(0.7, 0., 0., 0., false);
+        assert!(f.parked() && f.rolling());
+        f
+    }
+    #[test]
+    fn signed_drive_brakes_without_changing_heading() {
+        for direction in [-1., 1.] {
+            let mut f = parked();
+            let start = f.p;
+            let heading = f.drive.heading;
+            f.advance(1.7, 0., 0., direction, false);
+            let d = (f.p - start).dot(heading);
+            assert!(d * direction as f64 > 0.06, "travel {d}");
+            assert!(f.orb.roll.abs() > 0.001);
+            assert!(f.drive.heading.dot(heading) > 0.99);
+            assert_eq!(f.power(), 0.);
+            let speed = f.speed(SAND);
+            f.advance(0.08, 0., 0., 0., false);
+            assert!(f.speed(SAND) > 0.001 && f.speed(SAND) < speed);
+            f.advance(2., 0., 0., 0., false);
+            assert!(f.parked(), "speed {} in {}", f.speed(SAND), f.mode());
+            assert_eq!(f.mode(), "Roll");
+        }
+    }
+
+    #[test]
+    fn turn_in_place_zoom_and_launch() {
+        for turn in [-1., 1.] {
+            let mut f = parked();
+            let dir = f.drive.heading;
+            let right = dir.cross(f.drive.up);
+            let p = f.p;
+            let arm = f.p.distance(f.eye(false));
+            f.zoom_roll(2.);
+            f.advance(0.75, turn, 0., 0., false);
+            assert!(
+                f.parked() && f.p.normalize().distance(p.normalize()) < 1e-8,
+                "p {:?} q {:?} park {}",
+                p,
+                f.p,
+                f.park
+            );
+            assert!(f.drive.heading.dot(right) * turn as f64 > 0.9);
+            assert!((f.attitude * Vec3::NEG_Z).as_dvec3().dot(right) * turn as f64 > 0.74);
+            assert!(f.p.distance(f.eye(false)) < arm * 0.52);
+            f.zoom_roll(0.25);
+            f.advance(0.5, 0., 0., 0., false);
+            assert!(f.p.distance(f.eye(false)) > arm * 1.9);
+            f.orbit();
+            assert!(!f.rolling());
+            f.advance(1., 0., 0., 0., false);
+            assert_eq!(f.mode(), "Orbit burn");
+        }
+    }
+
+    #[test]
+    fn no_air_thrust_or_camera_impulse() {
+        let mut f = Flight::new();
+        f.use_sirocco();
+        f.visit_sirocco(2);
+        f.start_roll();
+        f.look(0.7, 0.2, 0.3);
+        f.gesture(1., 1., 1.);
+        for _ in 0..10 {
+            f.advance(1., 1., 1., 1., true);
+        }
+        assert!((f.distance(SAND) - local::ORBIT).abs() < 0.0001);
+        assert_eq!(f.power(), 0.);
+        f.manual(true);
+        assert_eq!(f.mode(), "Assist");
+    }
+
+    #[test]
+    fn falls_onto_moving_dunes_and_stays_in_roll() {
+        let mut f = Flight::new();
+        f.use_sirocco();
+        f.start_roll();
+        for _ in 0..8 {
+            f.advance(1., 0., 0., 0., false);
+            assert_eq!(f.mode(), "Roll");
+        }
+        assert!(f.parked() && f.clearance() < 0.001);
+        let p = f.p;
+        for _ in 0..120 {
+            f.advance(1. / 30., 0.35, 0., 0.92, false);
+            assert!(f.gap(f.p, &f.bodies) >= -SKIN);
+        }
+        assert!(f.p.distance(p) > 0.20);
+    }
+}
