@@ -367,7 +367,7 @@ impl Renderer {
         }
         if ship.crossing() {
             // The local pipeline has no survey wave or cutter.
-            frame[5][1] = ship.weight() as f32;
+            frame[5][1] = ship.seal_charge() as f32;
             frame[5][2] = ship.seal_mask() as f32;
         }
         frame[5][3] = ship.awake as f32;

@@ -1427,9 +1427,6 @@ impl Flight {
     fn tick(&mut self, command: DVec3, boost: bool) {
         let dt = STEP;
         let last_z = self.p.z;
-        if self.crossing() {
-            self.press_weight(boost);
-        }
         let i = self.nearest();
         let current = self.bodies[i];
         let next = self.ephemeris(self.time + dt);
@@ -1452,7 +1449,10 @@ impl Flight {
         }
         if self.is_sirocco() {
             self.wind(self.time + dt);
-            if self.p.length() < sirocco::RADIUS + 0.65
+            // The course only supports the Orb on masonry. A contact
+            // earlier in a sweep can linger a tick beyond a launch lip.
+            if !self.crossing()
+                && self.p.length() < sirocco::RADIUS + 0.65
                 && (self.park || self.contact)
                 && self.temple(self.p) > HULL + SKIN * 4.
             {

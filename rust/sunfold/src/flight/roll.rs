@@ -141,7 +141,6 @@ impl Flight {
         let base = (next.v - self.bodies[i].v) / STEP;
         let gravity = self.acceleration(self.p, &self.bodies) - base;
         let crossing = self.crossing();
-        let weight = self.weight();
         let rel = self.v - self.bodies[i].v;
         let fast = if crossing {
             (rel.length() / 0.46).clamp(0., 1.)
@@ -203,19 +202,25 @@ impl Flight {
         if crossing {
             // Neutral lets gravity work. Pull against motion to brake.
             let braking = gas * speed < 0.;
-            let ceiling = if gas < 0. { 0.20 } else { 0.34 };
+            let sand = self.p.z > 5.1;
+            let ceiling = if gas < 0. {
+                0.20
+            } else if sand {
+                0.415
+            } else {
+                0.34
+            };
             let effort = (1. - (speed.abs() / ceiling).powi(2)).max(0.);
             let motor = gas * if braking { 0.26 } else { 0.124 * effort };
-            let sand = self.p.z > 5.1;
             let court = (2.30..4.6).contains(&self.p.z);
             let drag = if sand {
-                0.085
+                0.048
             } else if court {
                 0.23
             } else {
                 0.064
             };
-            let grip = (if sand { 0.145 } else { 0.21 }) * (1. + weight * 0.8);
+            let grip = if sand { 0.145 } else { 0.21 };
             let lateral = rel.dot(side);
             let flat = rel - n * rel.dot(n);
             let grade = gravity - n * gravity.dot(n);

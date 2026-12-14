@@ -51,14 +51,22 @@ fn crossing_stone(local:vec3f,n:vec3f,ambient:vec3f,beam:vec3f,spec:f32,pixel:f3
         metal=max(ink(track,.30,aa),ink(dist-1.,.22,aa));
         let marks=ink(abs(track+1.25)+joints*1.7-.85,.13,aa);
         metal=max(metal,marks*(1.-smoothstep(.18,.7,aa)));
-        let z=select(133.,625.,dune);
-        let lift=ink(p.z-z,1.,aa)+ink(abs(p.z-z)-3.4,.26,aa);
-        metal=max(metal,lift);
-        let chevron=abs(fract((p.z-x*.68)/22.+.5)-.5)*22.;
-        let stripe=(1.-smoothstep(3.,4.,x))*ink(chevron,.5,aa);
-        let guide=mix(turquoise,gold,1.-smoothstep(-4.,4.,p.z-z));
-        glow+=guide*(.82*stripe+.34*ink(track,.16,aa));
-        glow+=gold*.33*lift;
+        // Two swept inlays point toward the opposite sides of the well.
+        // Leave the central line open for a late decision at touchdown.
+        let trackX=select(0.,max(0.,(788.-p.z)*.135),dune);
+        let stripe=x-trackX;
+        let guide=select(turquoise,gold,dune);
+        let start=select(1.,1.-smoothstep(755.,793.,p.z),dune);
+        let turn=abs(fract(p.z/25.+.5)-.5)*25.;
+        let compass=abs(stripe)*1.76+turn;
+        let cord=ink(stripe,.29,aa);
+        let fleck=ink(compass,4.2,aa);
+        let rim=ink(compass-4.8,.22,aa);
+        base=mix(base,lapis,start*max(.64*cord,.91*fleck));
+        metal=max(metal,start*max(rim,ink(compass,2.4,aa)));
+        glow+=guide*(.21*ink(track,.16,aa)+start*(.3*rim+.42*ink(compass,1.7,aa)));
+        let lip=select(61.,520.,dune);
+        metal=max(metal,ink(abs(p.z-lip)-1.2,.35,aa));
         if !dune {
             let channel=ink(x-7.,.16,aa)+ink(x-8.1,.11,aa);
             base=mix(base,lapis,.88*ink(x,7.,aa));
@@ -88,17 +96,19 @@ fn crossing_stone(local:vec3f,n:vec3f,ambient:vec3f,beam:vec3f,spec:f32,pixel:f3
             let sun=ink(d,6.6,aa)+ink(shape-13.,1.,aa);
             base=mix(base,lapis,ink(d,18.,aa));
             metal=max(metal,max(ink(d-18.,.65,aa),ink(d-16.5,.19,aa)));
-            glow+=colour*(sun*.88+metal*.45+.22*ink(d,16.,aa));
+            let charge=f.light.y;
+            let radiance=select(colour,turquoise,d<charge*18. && (f.pearl.x-f.worlds[1].sphere.x)*p.x>0.);
+            glow+=radiance*(sun*.88+metal*.45+.11*ink(d,16.,aa));
         }
         let exitMark=ink(x,4.,aa)*ink(abs(p.z-269.-x*.62)-4.,.78,aa);
         glow+=select(gold*.18,turquoise,f.light.z>2.5)*exitMark;
     }
     let ship=f.pearl.xyz-f.worlds[1].sphere.xyz-vec3f(0.,45.,0.);
-    let offset=length(ship.xz-p.xz*.01);
-    let pull=ink(offset-.043,.003,aa*.01);
-    glow+=turquoise*pull*f.light.y*(1.-smoothstep(.04,.15,abs(ship.y-local.y)));
+    let gap=length(ship-local);
+    let contact=smoothstep(.017,.041,gap);
+    let shade=mix(.36,1.,contact);
     let sheen=vec3f(1.6,1.02,.52)*spec*(.07+.8*metal);
-    return mix(base,bronze,metal)*(1.+grit)*stoneLight+glow+sheen;
+    return (mix(base,bronze,metal)*(1.+grit)*stoneLight+glow+sheen)*shade;
 }
 fn gate_light(planet:vec3f,d:vec3f,t:f32,incoming:vec3f)->vec3f {
     if abs(d.z)<.0001 || f.light.z<2.5 {return incoming;}

@@ -91,7 +91,7 @@ impl Flight {
     }
     pub(super) fn acceleration(&self, p: DVec3, b: &System) -> DVec3 {
         if self.is_sirocco() {
-            -GM * (1. + 1.65 * self.weight()) * p / p.length().max(R - 1.).powi(3)
+            -GM * p / p.length().max(R - 1.).powi(3)
         } else {
             gravity(p, b)
         }

@@ -7,7 +7,7 @@ pub(super) struct Run {
     checkpoint: u8,
     seals: u8,
     pad: u8,
-    weight: f64,
+    charge: f64,
     returns: u32,
     finished: bool,
 }
@@ -32,7 +32,7 @@ impl Flight {
             self.course = Run::default();
         }
         self.course.pad = 0;
-        self.course.weight = 0.;
+        self.course.charge = 0.;
         self.course.returns += 1;
         let (z, pitch) = match self.course.checkpoint {
             0 => (8.02, 0.65),
@@ -67,14 +67,6 @@ impl Flight {
     pub fn returns(&self) -> u32 {
         self.course.returns
     }
-    pub fn weight(&self) -> f64 {
-        if self.crossing() {
-            self.course.weight
-        } else {
-            0.
-        }
-    }
-
     /// Position in metres and the chase heading, for the court compass.
     pub fn crossing_pose(&self) -> Vec<f32> {
         let v = self.attitude * Vec3::NEG_Z;
@@ -94,9 +86,8 @@ impl Flight {
         self.gallery == Gallery::Crossing
     }
 
-    pub(super) fn press_weight(&mut self, pressed: bool) {
-        let target = if pressed { 1. } else { 0. };
-        self.course.weight += (target - self.course.weight) * (1. - (-18. * STEP).exp());
+    pub(crate) fn seal_charge(&self) -> f64 {
+        self.course.charge
     }
 
     // Only advance from physical contact with the landing or the seals.
@@ -104,6 +95,7 @@ impl Flight {
     pub(super) fn visit_stones(&mut self, last_z: f64) {
         let p = (self.p.as_vec3() - sirocco::CENTRE) * 100.;
         let on_sand = self.contact && p.y < 39. && self.temple(self.p) > HULL + 3. * SKIN;
+        let slow = self.speed(SAND) < 0.10;
         let run = &mut self.course;
         let deck = self.contact && (p.y - DECK - HULL as f32 * 100.).abs() < 0.12;
         if deck && (242. ..442.).contains(&p.z) && p.x.abs() < 94. {
@@ -117,8 +109,14 @@ impl Flight {
         } else {
             2
         };
-        if run.weight > 0.65 {
-            run.seals |= run.pad;
+        // The bronze responds to a slow pass. No button or power-up.
+        if on_pad && slow && run.seals & run.pad == 0 {
+            run.charge = (run.charge + STEP / 0.45).min(1.);
+            if run.charge >= 1. {
+                run.seals |= run.pad;
+            }
+        } else {
+            run.charge = 0.;
         }
         if run.seals == 3 && p.z < 259. && p.x.abs() < 36. && self.contact && p.y > 37. {
             run.checkpoint = 2;
@@ -152,26 +150,19 @@ mod tests {
         f
     }
 
-    fn drive(f: &mut Flight, seconds: f64, gas: f32, heavy: bool) {
+    fn drive(f: &mut Flight, seconds: f64, gas: f32) {
         for _ in 0..(seconds / STEP).round() as usize {
-            f.advance(STEP, 0., 0., gas, heavy);
+            f.advance(STEP, 0., 0., gas, false);
             assert_eq!(f.power(), 0.);
         }
     }
 
     #[test]
-    fn pump_the_ramp() {
-        for (start, release, clear) in [
-            (0., 0., false),
-            (0., 12., false),
-            (0., 4., true),
-            (0., 6., true),
-            (1.6, 5.4, true),
-        ] {
+    fn carry_speed_up_the_ramp() {
+        for (gas, clear) in [(0.25, false), (0.5, true), (0.7, true), (1., true)] {
             let mut f = run(0);
-            for k in 0..1800 {
-                let t = k as f64 * STEP;
-                f.advance(STEP, 0., 0., 1., t >= start && t < release);
+            for _ in 0..2100 {
+                f.advance(STEP, 0., 0., gas, false);
                 if f.returns() != 1 || f.crossing_progress() > 0 {
                     break;
                 }
@@ -179,7 +170,7 @@ mod tests {
             assert_eq!(
                 f.crossing_progress(),
                 if clear { 4 } else { 0 },
-                "start {start} release {release}"
+                "throttle {gas}"
             );
             assert_eq!(f.returns(), if clear { 1 } else { 2 });
             assert_eq!(f.parked(), !clear);
@@ -191,21 +182,20 @@ mod tests {
         let mut coast = run(4);
         let mut brake = run(4);
         for f in [&mut coast, &mut brake] {
-            drive(f, 1.4, 1., false);
+            drive(f, 1.4, 1.);
         }
         let before = coast.speed(SAND);
-        drive(&mut coast, 0.4, 0., false);
-        drive(&mut brake, 0.4, -1., false);
+        drive(&mut coast, 0.4, 0.);
+        drive(&mut brake, 0.4, -1.);
         assert!(coast.speed(SAND) > 0.8 * before);
         assert!(brake.speed(SAND) < 0.3 * before);
         let mut a = run(0);
         let mut b = run(0);
         for f in [&mut a, &mut b] {
-            drive(f, 5., 1., true);
-            drive(f, 3., 1., false);
+            drive(f, 10., 1.);
             assert!(!f.contact);
         }
-        a.advance(0.7, 1., 1., 1., false);
+        a.advance(0.7, 1., 1., 1., true);
         b.advance(0.7, 0., 0., 0., false);
         assert_eq!(a.p, b.p);
         assert_eq!(a.v, b.v);
@@ -219,7 +209,7 @@ mod tests {
             let d = (x - p[0]).hypot(z - p[1]);
             let speed = f.speed(SAND) as f32 * 100.;
             if d < 5. && speed < 0.9 {
-                drive(f, 0.3, 0., false);
+                drive(f, 0.3, 0.);
                 return;
             }
             let angle = (x - p[0]).atan2(p[1] - z) - p[2];
@@ -245,37 +235,76 @@ mod tests {
     fn cross_sirocco_both_directions() {
         for side in [-1., 1.] {
             let mut f = run(0);
-            drive(&mut f, 5., 1., true);
-            drive(&mut f, 4., 1., false);
+            drive(&mut f, 10., 1.);
             for _ in 0..500 {
                 if f.speed(SAND) < 0.009 {
                     break;
                 }
                 f.advance(STEP, 0., 0., -1., false);
             }
-            drive(&mut f, 0.4, 0., false);
+            drive(&mut f, 0.4, 0.);
             assert_eq!(f.crossing_progress(), 4);
             steer_to(&mut f, 49. * side, 386.);
             steer_to(&mut f, 62. * side, 333.);
             let first = if side > 0. { 2 } else { 1 };
             assert_eq!(f.on_seal(), first);
-            assert_eq!(f.seal_mask(), 0);
-            drive(&mut f, 0.3, 0., true);
+            drive(&mut f, 0.55, 0.);
             assert_eq!(f.seal_mask(), first);
             for (x, z) in [(53., 282.), (0., 272.), (-53., 282.), (-62., 333.)] {
                 steer_to(&mut f, x * side, z);
             }
-            drive(&mut f, 0.3, 0., true);
+            drive(&mut f, 0.55, 0.);
             assert_eq!(f.seal_mask(), 3);
             for (x, z) in [(-56., 282.), (0., 269.), (0., 248.)] {
                 steer_to(&mut f, x * side, z);
             }
             assert_eq!(f.crossing_progress(), 11);
-            drive(&mut f, 12., 1., false);
+            drive(&mut f, 12., 1.);
             assert_eq!(f.crossing_progress(), 12);
             assert_eq!(f.returns(), 1);
             f.return_to_stone();
             assert_eq!(f.crossing_progress(), 0);
+        }
+    }
+
+    #[test]
+    fn brake_on_the_bronze() {
+        let mut f = run(4);
+        f.p.x = 0.62;
+        f.p.z = 3.45;
+        f.v = -DVec3::Z * 0.215;
+        f.park = false;
+        drive(&mut f, 0.8, 1.);
+        assert_eq!(f.on_seal(), 2);
+        assert_eq!(f.seal_charge(), 0.);
+        assert_eq!(f.seal_mask(), 0);
+        drive(&mut f, 0.68, -1.);
+        drive(&mut f, 0.6, 0.);
+        assert_eq!(f.seal_mask(), 2);
+        f.return_to_stone();
+        assert_eq!(f.crossing_progress(), 6);
+    }
+
+    #[test]
+    fn unchanged_gravity_and_clean_launch() {
+        let mut f = run(11);
+        let mut local = Flight::new();
+        local.use_sirocco();
+        for gas in [0.65, 0.74, 0.8, 0.88, 0.97, 1.] {
+            f.use_crossing(11);
+            for _ in 0..2000 {
+                let p = f.p;
+                assert_eq!(
+                    f.acceleration(p, &f.bodies),
+                    local.acceleration(p, &local.bodies)
+                );
+                f.advance(STEP, 0., 0., gas, true);
+                assert!(f.p.distance(p) < 0.004, "jumped from {p:?} to {:?}", f.p);
+                if f.crossing_progress() == 12 {
+                    break;
+                }
+            }
+            assert_eq!(f.crossing_progress(), 12);
         }
     }
 
@@ -298,7 +327,7 @@ mod tests {
             }
             assert!(f.parked() && f.rolling());
             assert_eq!(f.crossing_progress(), accepted);
-            assert_eq!(f.weight(), 0.);
+            assert_eq!(f.seal_charge(), 0.);
         }
     }
 }
