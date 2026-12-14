@@ -29,3 +29,7 @@ Keep the story parked at the Sun Gate. Spend this pass on the distance a thumb m
 The release WASM reached 54 m/s at two seconds and 67 m/s at four seconds on the main straight. A 30-second straight run from Dunes covered 1.62 km with four landings. During a lap, the end banks and straightaways share one swept CSG cross section. The middle ring, ramps and slalom posts are physical.
 
 `cargo test -p sunfold flight::handling` covers the lap, jump, drifting and braking, slider limits and landings. `scripts/smoke_practice.cjs` checks the five starts, real touch steering and zoom, settings in portrait and landscape, persistence, sound activation and reset.
+
+## Dune surface
+
+Use the same two moving ridge profiles for the sand and the terrain. Preserve the smooth practice surfaces. Compare the view from the Orb, a launch off a crest and the distant horizon. Check both WebGPU rendering paths for shimmer and verify that the track still renders identically.
