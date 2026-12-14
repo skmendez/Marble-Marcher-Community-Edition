@@ -34,7 +34,7 @@ This iteration ends on Sirocco.
 | Return to the last landing | Circular arrow | R |
 | Pause, sound, fullscreen or start over | Pause | Esc |
 
-The two inlaid lines diverge. Following one takes the Orb wide of the well. Going straight leaves a short braking zone after touchdown. The court diagram shows the well, the two seals and your heading. Spend just under half a second on either seal below 10 m/s to light it. Each lit seal stays lit after a fall. The last slope opens when both are lit.
+The two inlaid lines diverge. Following one takes the Orb wide of the well. Going straight leaves a short braking zone after touchdown. Spend just under half a second on either seal below 10 m/s to light it. Each lit seal stays lit after a fall. The last slope opens when both are lit.
 
 The court and the last run-up are checkpoints. A reload restores the last checkpoint and any lit seals in this browser. Finishing the run or starting over clears this chapter's save. There is no timer, flight unlock or destination beyond the Sun Gate in this build.
 

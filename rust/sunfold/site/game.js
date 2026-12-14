@@ -7,16 +7,18 @@ const $ = id => document.getElementById(id)
 const places = ['The Choir', 'Bloom Sea', 'Blue Lace', 'Amber Vault']
 const photos = ['choir.jpg', 'bloom.jpg', 'glacier.jpg', 'amber.jpg']
 const search = new URLSearchParams(location.search)
-const crossing = search.has('crossing')
-const solarTour = !crossing && search.has('sun')
-const sandTour = !crossing && !solarTour && search.has('sand')
-const sirocco = !crossing && !solarTour && !sandTour && search.has('sirocco')
+const practice = search.has('drive')
+const crossing = !practice && search.has('crossing')
+const rollOnly = crossing || practice
+const solarTour = !rollOnly && search.has('sun')
+const sandTour = !rollOnly && !solarTour && search.has('sand')
+const sirocco = !rollOnly && !solarTour && !sandTour && search.has('sirocco')
 const localTour = solarTour || sandTour || sirocco
 const world = Number(search.get('voyage'))
-const voyage = !crossing && !localTour && search.has('voyage') ? (Number.isInteger(world) && world>=1 && world<=12 ? world : 2) : 0
+const voyage = !rollOnly && !localTour && search.has('voyage') ? (Number.isInteger(world) && world>=1 && world<=12 ? world : 2) : 0
 const systemIndex = Math.floor((voyage-1)/4)
-const relief = !crossing && !localTour && !voyage && search.has('relief')
-const planetoids = sirocco || sandTour || voyage>0 || relief || (!crossing && !solarTour && search.has('planetoids'))
+const relief = !rollOnly && !localTour && !voyage && search.has('relief')
+const planetoids = sirocco || sandTour || voyage>0 || relief || (!rollOnly && !solarTour && search.has('planetoids'))
 const canvas = $('world')
 const choir = new Choir()
 const perf = performanceLog('__SUNFOLD_BUILD__')
@@ -521,9 +523,12 @@ async function start() {
   await init()
   me = new Explorer()
   me.visit(1)
-  if (!crossing) load()
-  const survey = !crossing && (search.has('atlas') || location.hash.startsWith('#view='))
-  if (crossing) {
+  if (!rollOnly) load()
+  const survey = !rollOnly && (search.has('atlas') || location.hash.startsWith('#view='))
+  if (practice) {
+    document.title = 'Drive · Sirocco'
+    me.use_drive()
+  } else if (crossing) {
     document.title = 'The Crossing · Sirocco'
     me.use_crossing()
   } else if (planetoids && !survey) {

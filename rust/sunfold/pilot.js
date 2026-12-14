@@ -46,13 +46,14 @@ function startFlight(detail,native) {
   const samples=sampleBudget()
   const ship = new Flight()
   ship.seed_sun(crypto.getRandomValues(new Uint32Array(1))[0])
-  if(crossing)ship.use_crossing(savedCrossing())
+  if(practice)ship.use_drive(driveStart())
+  else if(crossing)ship.use_crossing(savedCrossing())
   else if(sirocco)ship.use_sirocco()
   else if(sandTour)ship.use_sand()
   else if(voyage)ship.use_voyage(systemIndex)
   else if(relief)ship.use_relief()
   else if(planetoids)ship.use_planetoids()
-  if(!crossing)ship.restore_voices(memory.voices)
+  if(!rollOnly)ship.restore_voices(memory.voices)
   const speed = $('velocity')
   const control = $('drive')
   const modes = $('driveModes')
@@ -63,11 +64,11 @@ function startFlight(detail,native) {
   const fingers = new Map()
   const archive = sirocco ? 'sunfold.sirocco-pins1' : sandTour ? 'sunfold.sand-pins1' : voyage ? 'sunfold.voyage-pins1.'+systemIndex : relief ? 'sunfold.relief-pins1' : planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
   let pins = []
-  if(!crossing)try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&[19,21,23,32,34].includes(p.state.length)) } catch {}
+  if(!rollOnly)try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&[19,21,23,32,34].includes(p.state.length)) } catch {}
   let modal = null, first = false, tracking = false, hold, previous, stamp = 0
   let rate = 1, queued = false, lastMode = '', lastSound = 0
   let course, finalFrames=0
-  const chart = crossing ? null : flightChart(ship, dismiss, n=>{tracking=n}, logbook)
+  const chart = rollOnly ? null : flightChart(ship, dismiss, n=>{tracking=n}, logbook)
   const bodyName = i=>ship.name(i)
   const tour = $('tour')
   let chapter=1, onGround=false, forwardHeld=false
@@ -460,7 +461,7 @@ function startFlight(detail,native) {
       const on=choir.toggle()
       $('listen').querySelector('use').setAttribute('href',on?'#speaker':'#muted')
       pressed('listen',on)
-      choir.listen(ship)
+      if(!practice)choir.listen(ship)
     } catch {warn('Sound unavailable')}
   }
   control.onclick=()=>{
@@ -657,7 +658,7 @@ function startFlight(detail,native) {
   }
   document.onkeyup=e=>down.delete(e.code)
   window.onblur=clearInput
-  if(!crossing)window.onhashchange=link
+  if(!rollOnly)window.onhashchange=link
   window.onresize=()=>{
     if(!pad.hidden)clearInput()
     if(modal==='planner')chart.draw()
@@ -702,14 +703,19 @@ function startFlight(detail,native) {
       gpu.forget_view()
     }
     if(tracking&&!sirocco)ship.aim()
-    if(!crossing&&memory.voices!==ship.voices()){
+    if(!rollOnly&&memory.voices!==ship.voices()){
       memory.voices=ship.voices()
       persist()
       choir.chime(ship.nearest())
     }
     if(now-lastSound>70) {
-      choir.listen(ship)
-      choir.engines(ship.power(),ship.landing())
+      if(practice){
+        const contact=1/(1+ship.clearance_in_radii()**2)
+        choir.drive(ship.speed(1)*100,z,x,contact,ship.landing())
+      }else{
+        choir.listen(ship)
+        choir.engines(ship.power(),ship.landing())
+      }
       lastSound=now
     }
     telemetry()
@@ -736,9 +742,10 @@ function startFlight(detail,native) {
   $('loading').hidden=true
   $('flight').hidden=false
   document.body.dataset.ready='flight'
-  if(crossing){
-    course=crossingControls(ship, clearInput, listen, paused=>{
+  if(rollOnly){
+    course=rollingControls(ship, clearInput, listen, paused=>{
       modal=paused?'pause':null
+      if(practice&&paused)choir.drive(0,0,0,0,0)
       clearInput()
       stamp=0
       wakeShip()

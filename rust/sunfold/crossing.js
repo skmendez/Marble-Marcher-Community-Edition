@@ -9,13 +9,14 @@ function savedCrossing(){
   return 0
 }
 
-function crossingControls(ship, clearInput, listen, setPaused){
+function rollingControls(ship, clearInput, listen, setPaused){
   const root=$('crossing'),menu=$('runMenu'),hint=$('runHint')
-  const map=$('court'),name=$('runName'),arrow=$('you')
+  const name=$('runName')
   const touch=matchMedia('(pointer:coarse)').matches
   $('readout').hidden=true
   $('runTools').append($('listen'),$('fullscreen'))
   root.hidden=false
+  const drive=practice?practiceControls(ship, recall):null
   let stage=-1, returns=ship.returns(), changed=0
   function panel(open){
     if(stage===12)return
@@ -24,7 +25,8 @@ function crossingControls(ship, clearInput, listen, setPaused){
     if(open)$('resume').focus({preventScroll:true})
   }
   function recall(restart){
-    if(restart)ship.use_crossing(0)
+    if(drive)drive.reset()
+    else if(restart)ship.use_crossing(0)
     else ship.return_to_stone()
     menu.hidden=true
     setPaused(false)
@@ -42,6 +44,7 @@ function crossingControls(ship, clearInput, listen, setPaused){
       return
     }
     if(!menu.hidden)return
+    if(drive&&/^Digit[1-5]$/.test(e.code)&&!e.repeat)return drive.choose(Number(e.code.slice(-1))-1)
     if(e.code==='KeyR'&&!e.repeat)return recall(false)
     if(e.code==='KeyF'&&!e.repeat)return listen()
     if(!/^(Arrow(Left|Right|Up|Down)|Key[WASD])$/.test(e.code))return
@@ -53,11 +56,6 @@ function crossingControls(ship, clearInput, listen, setPaused){
     const previous=stage
     stage=next
     root.dataset.stage=String(stage)
-    map.toggleAttribute('hidden',stage<4||stage>=11)
-    $('runTitle').hidden=!map.hasAttribute('hidden')
-    $('westSeal').classList.toggle('lit',!!(stage&1))
-    $('eastSeal').classList.toggle('lit',!!(stage&2))
-    $('courtExit').classList.toggle('lit',stage===7)
     if(previous!==-1){
       if(stage!==0)choir.chime(stage===12?4:stage===7?3:stage===4?0:stage===11?1:2)
       try{
@@ -92,6 +90,11 @@ function crossingControls(ship, clearInput, listen, setPaused){
   }
 
   function update(){
+    if(drive){
+      const label=Math.round(ship.speed(1)*100)+' m/s'
+      if(name.textContent!==label)name.textContent=label
+      return
+    }
     if(returns!==ship.returns()){
       returns=ship.returns()
       clearInput()
@@ -100,15 +103,11 @@ function crossingControls(ship, clearInput, listen, setPaused){
     }
     const next=ship.crossing_progress()
     if(next!==stage)progress(next)
-    const [x,z,yaw]=ship.crossing_pose()
+    const [x,z]=ship.crossing_pose()
     const speed=ship.speed(1)*100
-    if(!map.hasAttribute('hidden')){
-      arrow.setAttribute('transform','translate('+x+' '+(z-333)+') rotate('+(yaw*180/Math.PI)+')')
-    }else{
-      const title=stage===0?'The Crossing':'Sun Gate'
-      const label=ship.parked()?title:Math.round(speed)+' m/s'
-      if(name.textContent!==label)name.textContent=label
-    }
+    const title=stage===0?'The Crossing':stage===11?'Sun Gate':'Sun Court'
+    const label=ship.parked()?title:Math.round(speed)+' m/s'
+    if(name.textContent!==label)name.textContent=label
     const text=cue(x,z,speed)
     if(hint.textContent!==text)hint.textContent=text
   }

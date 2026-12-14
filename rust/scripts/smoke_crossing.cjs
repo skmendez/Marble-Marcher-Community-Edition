@@ -76,7 +76,7 @@ async function main(){
     await tap('retry')
     await picture('court')
     assert.equal(await page.evaluate(()=>localStorage['sunfold.crossing1']),'4')
-    assert.ok(await page.isVisible('#court'))
+    assert.ok(await page.isHidden('#court'))
     assert.ok(await page.evaluate(()=>!localStorage['sunfold.orbits1']))
     await page.evaluate(()=>{localStorage['sunfold.crossing1']='11'})
     await page.reload()

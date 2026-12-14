@@ -291,21 +291,15 @@ main {background:linear-gradient(#717f82,#c9bfad)}
 /* The Crossing */
 #crossing {position:absolute;inset:0;pointer-events:none;--top:max(18px,env(safe-area-inset-top))}
 #crossing button {pointer-events:auto}
-#runTitle,#court {position:absolute;left:var(--left);top:var(--top)}
+#runTitle {position:absolute;left:var(--left);top:var(--top)}
 #runTitle {text-shadow:0 1px 5px #0a1626,0 1px 16px #0a1626}
 #crossing small {display:block;font:600 10px/1.6 system-ui;letter-spacing:.28em;color:#ffe1a5;text-transform:uppercase}
 #runName {font:23px/1.25 Georgia,serif;font-variant-numeric:tabular-nums}
 #runButtons {position:absolute;top:var(--top);right:var(--right);display:flex;gap:6px}
-#runButtons button,#runHint,#court {
+#runButtons button,#runHint {
   background:#0b1828b5;border:1px solid #fff4;box-shadow:0 2px 10px #050f1d22;
   color:#fff9ed
 }
-#court {width:102px;height:102px;border-radius:20px;stroke-width:3}
-#court rect {stroke:#e2d6c488}
-#courtExit {stroke-width:6;stroke:#eeb76b}
-#eastSeal,#westSeal {fill:#ffc060;stroke:#ab612b}
-#court .lit {fill:#5ce5de;stroke:#5ce5de}
-#court #you {fill:white;stroke:#132739}
 #runHint {position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--base) + 15px);
   padding:7px 15px;border-radius:24px;white-space:nowrap;font-size:13px;font-weight:500;letter-spacing:.01em}
 #runHint:empty {display:none}
@@ -321,8 +315,34 @@ main {background:linear-gradient(#717f82,#c9bfad)}
 #crossing[data-stage="12"] :is(#runTools,#resume,dl,#runButtons,#runTitle) {display:none}
 @media(max-height:500px){
   #crossing {--top:max(8px,env(safe-area-inset-top))}
-  #court {width:86px;height:86px}
   #runMenu {justify-content:safe center;padding-block:10px}
   #runMenu h2 {font-size:23px;margin:0 auto 6px}
   #runMenu dl,#runTools {margin-bottom:4px}
+}
+
+/* Sirocco practice */
+.practice #runTitle small,.practice #runMenu dl {display:none}
+.practice #runTitle {top:calc(var(--top) + 10px);left:calc(var(--left) + 117px)}
+.practice #runName {font:600 14px/26px system-ui;font-variant-numeric:tabular-nums}
+#driveStarts {position:absolute;top:var(--top);left:var(--left)}
+#driveStart,#driveList {background:#0b1828d1;border:1px solid #fff4}
+#driveStart {width:105px;gap:12px}
+#driveStart svg {width:13px;height:13px;color:var(--gold)}
+#driveList {margin-top:5px;width:105px;display:grid;border-radius:20px;pointer-events:auto}
+#driveList button {border-radius:20px}
+.practice #runMenu {justify-content:safe center;padding-block:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-bottom))}
+.practice #runMenu h2 {font-size:29px}
+#tuning {width:min(360px,88vw);text-align:left}
+#tuning label {display:block;height:auto;font:500 14px/1.35 system-ui}
+#tuning span {float:right;font-variant-numeric:tabular-nums;color:#ffdfa5}
+#tuning input {display:block;width:100%;margin:0 0 4px;height:39px;touch-action:pan-y;accent-color:#ffcd83}
+#defaults {padding:0 16px}
+@media (max-width:340px) {
+  .practice #runTitle {left:var(--left);top:calc(var(--top) + 48px)}
+}
+@media(max-height:540px) and (min-width:540px){
+  #tuning {display:grid;grid-template-columns:1fr 1fr;width:min(620px,90vw);gap:0 32px}
+  .practice #runMenu small {display:none}
+  .practice #runMenu h2 {margin:0 0 6px;font-size:21px}
+  #tuning input {height:29px}
 }
