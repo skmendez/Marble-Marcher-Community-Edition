@@ -9,6 +9,8 @@ pub(super) struct Drive {
     yaw_rate: f64,
     pub(super) arm: f64,
     zoom: f64,
+    supported: f64,
+    freewheel: bool,
 }
 
 impl Default for Drive {
@@ -19,6 +21,8 @@ impl Default for Drive {
             yaw_rate: 0.,
             arm: HULL * 11.6,
             zoom: HULL * 11.6,
+            supported: 0.,
+            freewheel: false,
         }
     }
 }
@@ -75,6 +79,40 @@ impl Flight {
 }
 
 impl Flight {
+    pub(super) fn reset_touchdown(&mut self, freewheel: bool) {
+        self.drive.supported = 0.;
+        self.drive.freewheel = freewheel;
+    }
+
+    /// Require sustained support after an unpowered touchdown. A rounded
+    /// zero on the altimeter can mean a near miss, or a gap of millimetres
+    /// between contacts as the sand retreats under a moving hull.
+    pub(super) fn coast_touchdown(&mut self, i: usize, thrusting: bool) {
+        if !self.contact {
+            if (self.drive.supported > 0. || self.drive.freewheel)
+                && self.gap_to(i, self.p, &self.bodies) > 0.0003
+            {
+                self.reset_touchdown(false);
+            }
+            return;
+        }
+        let rel = self.v - self.bodies[i].v;
+        let n = self.ground_up.as_dvec3();
+        if self.drive.freewheel
+            || thrusting
+            || rel.length() > 0.4
+            || rel.dot(n).abs() > 0.02
+            || n.dot(self.vertical(i, self.ephemeris(self.time + STEP)[i])) < 0.25
+        {
+            self.drive.supported = 0.;
+            return;
+        }
+        self.drive.supported += STEP;
+        if self.drive.supported >= 0.16 {
+            self.start_roll();
+        }
+    }
+
     fn vertical(&self, i: usize, next: Body) -> DVec3 {
         let local = (next.v - self.bodies[i].v) / STEP - self.acceleration(self.p, &self.bodies);
         local
@@ -229,6 +267,32 @@ mod tests {
         assert_eq!(f.power(), 0.);
         f.manual(true);
         assert_eq!(f.mode(), "Assist");
+    }
+
+    #[test]
+    fn slip_face_coast_touchdown_and_deliberate_freewheel() {
+        let mut f = Flight::new();
+        f.use_sirocco();
+        f.visit_sirocco(1);
+        f.manual(false);
+        let n = f.outward(SAND, f.p);
+        f.v = tangent(n, (f.attitude * Vec3::NEG_Z).as_dvec3()) * 0.092;
+        f.advance(0.10, 0., 0., 0., false);
+        assert!(!f.rolling());
+        f.advance(0.25, 0., 0., 0., false);
+        assert!(f.rolling() && f.speed(SAND) > 0.01);
+        f.manual(false);
+        f.advance(1., 0., 0., 0., false);
+        assert_eq!(f.mode, Mode::Coast);
+        // A genuine gap arms the next touchdown. Even if the display
+        // rounds the height to zero, do not capture before contact.
+        f.p += f.p.normalize() * 0.003;
+        f.v = DVec3::ZERO;
+        f.contact = false;
+        f.advance(0.2, 0., 0., 0., false);
+        assert_eq!(f.mode, Mode::Coast);
+        f.advance(1., 0., 0., 0., false);
+        assert!(f.rolling());
     }
 
     #[test]

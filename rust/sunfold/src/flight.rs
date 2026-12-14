@@ -593,6 +593,9 @@ impl Flight {
         std::mem::take(&mut self.impact)
     }
     pub fn manual(&mut self, assist: bool) {
+        // Explicitly leaving Roll for Coast should let the pilot freewheel
+        // until liftoff. Re-arm automatic Roll for the next touchdown.
+        self.reset_touchdown(!assist && self.rolling() && self.contact);
         self.overview = None;
         self.mode = if assist { Mode::Assist } else { Mode::Coast };
         self.burn = DVec3::ZERO;
@@ -1434,7 +1437,7 @@ impl Flight {
                     let d = shell_gap(self.p, |p| sirocco::dunes(p, phase) as f64);
                     // Keep the wheels on receding sand, too. The next
                     // sweep can still take the Orb airborne over a crest.
-                    if !self.park && !self.rolling() && d >= SKIN {
+                    if !self.park && !matches!(self.mode, Mode::Roll | Mode::Coast) && d >= SKIN {
                         break;
                     }
                     let next = self.p + ray * ((1.5 * SKIN - d) / 0.63);
@@ -1615,6 +1618,9 @@ impl Flight {
         };
         self.bodies = next;
         self.time += dt;
+        if self.mode == Mode::Coast {
+            self.coast_touchdown(i, command != DVec3::ZERO || self.drive_age > 0.);
+        }
         if !self.is_sirocco() && self.distance(i) < if i == SUN { 2.35 } else { 0.72 } {
             self.awake |= 1 << i
         }
