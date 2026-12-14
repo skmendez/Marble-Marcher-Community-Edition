@@ -46,7 +46,8 @@ function startFlight(detail,native) {
   const samples=sampleBudget()
   const ship = new Flight()
   ship.seed_sun(crypto.getRandomValues(new Uint32Array(1))[0])
-  if(sandTour)ship.use_sand()
+  if(sirocco)ship.use_sirocco()
+  else if(sandTour)ship.use_sand()
   else if(voyage)ship.use_voyage(systemIndex)
   else if(relief)ship.use_relief()
   else if(planetoids)ship.use_planetoids()
@@ -56,7 +57,7 @@ function startFlight(detail,native) {
   const meter = flightMeter()
   const interval = target===canvas || meter ? 6 : 0
   const fingers = new Map()
-  const archive = sandTour ? 'sunfold.sand-pins1' : voyage ? 'sunfold.voyage-pins1.'+systemIndex : relief ? 'sunfold.relief-pins1' : planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
+  const archive = sirocco ? 'sunfold.sirocco-pins1' : sandTour ? 'sunfold.sand-pins1' : voyage ? 'sunfold.voyage-pins1.'+systemIndex : relief ? 'sunfold.relief-pins1' : planetoids ? 'sunfold.landing1' : 'sunfold.orbits1'
   let pins = []
   try { pins = JSON.parse(localStorage.getItem(archive)||'[]').filter(p=>Array.isArray(p.state)&&[19,21,23,32,34].includes(p.state.length)) } catch {}
   let modal = null, first = false, tracking = false, hold, previous, stamp = 0
@@ -67,9 +68,18 @@ function startFlight(detail,native) {
   let chapter=1, onGround=false, rolling=false
   const picker=$('voyage')
   const zoomable=()=>ship.relief_overview()||ship.sun_overview()||ship.sand_overview()
-  const routeCount=sandTour?5:solarTour?8:12
-  const routeName=i=>sandTour?ship.sand_name(i):solarTour?ship.sun_name(i):ship.voyage_name(i)
-  const tourKey=sandTour?'sand':solarTour?'sun':'relief'
+  const stops=['Sun Gate','Slip Face','Low orbit','High Drift']
+  const routeCount=sirocco?stops.length:sandTour?5:solarTour?8:12
+  const routeName=i=>sirocco?stops[i]:sandTour?ship.sand_name(i):solarTour?ship.sun_name(i):ship.voyage_name(i)
+  const tourKey=sirocco?'sirocco':sandTour?'sand':solarTour?'sun':'relief'
+  if(sirocco){
+    $('flight').classList.add('sirocco')
+    tour.setAttribute('aria-label','Sirocco')
+    picker.setAttribute('aria-label','Start a flight on Sirocco')
+    $('prevMoon').setAttribute('aria-label','Previous view')
+    $('nextMoon').setAttribute('aria-label','Next view')
+    $('arrive').title='Launch into orbit or land (L)'
+  }
   let windRate=1
   if(sandTour){
     tour.setAttribute('aria-label','Sirocco')
@@ -132,7 +142,8 @@ function startFlight(detail,native) {
     setTools(false)
     if(localTour){
       chapter=(index+routeCount)%routeCount
-      if(sandTour){
+      if(sirocco)ship.visit_sirocco(chapter)
+      else if(sandTour){
         windRate=1
         $('depth').textContent='Wind 1×'
         ship.visit_sand(chapter)
@@ -194,7 +205,14 @@ function startFlight(detail,native) {
     $('prevMoon').onclick=()=>visit(chapter-1)
     $('nextMoon').onclick=()=>visit(chapter+1)
     $('arrive').onclick=()=>{
-      if(sandTour){
+      if(sirocco){
+        tracking=false
+        rate=1
+        if(ship.mode()==='Orbit burn'||ship.mode()==='Landing')ship.manual(true)
+        else if(ship.can_descend()&&ship.distance(1)>ship.reference_radius(1)+1.85)ship.descend()
+        else ship.orbit()
+        wakeShip()
+      }else if(sandTour){
         if(ship.sand_overview())ship.land_sand()
         else{
           ship.orbit_sand()
@@ -238,7 +256,10 @@ function startFlight(detail,native) {
       lastMode=mode
     }
     let value = mode==='Parked' ? ship.name(i) : (ship.speed(relative)*100).toFixed(1)+' m/s'
-    if(['Assist','Landing','Coast'].includes(mode)){
+    if(sirocco && mode!=='Parked'){
+      const h=ship.distance(1)-ship.reference_radius(1)
+      value+=' · ↧ '+distanceText(h>1.9?h:ship.clearance())
+    }else if(['Assist','Landing','Coast'].includes(mode)){
       const gap=ship.clearance()*100
       if(gap<35)value+=' · ↧ '+gap.toFixed(1)+' m'
     }
@@ -264,7 +285,16 @@ function startFlight(detail,native) {
           distanceText(ship.distance(relative))+' to centre')
     }
     $('readout').hidden=first
-    if(localTour){
+    if(sirocco){
+      const busy=mode==='Orbit burn'||mode==='Landing'
+      const action=busy?'Stop':ship.can_descend()&&ship.distance(1)>ship.reference_radius(1)+1.85?'Land':'Orbit'
+      const drive=ship.parked()||mode==='Rolling'?'Roll':'Fly'
+      tour.hidden=first
+      cue.hidden=first||(!waiting&&targetHeight<0)
+      $('roll').hidden=busy||warp||mode==='Burn'
+      if($('arrive').textContent!==action)$('arrive').textContent=action
+      if($('roll').textContent!==drive)$('roll').textContent=drive
+    }else if(localTour){
       tour.hidden=first||!cue.hidden||!$('warp').hidden
       $('relief').hidden=tour.hidden||!zoomable()||!$('instruments').hidden
       const wide=zoomable()
@@ -338,7 +368,7 @@ function startFlight(detail,native) {
         if(ship.restore(state)){tracking=false;dismiss()}
       }
       const link=iconButton('Copy link','share',async ()=>{
-        const url=location.origin+location.pathname+(sandTour?'?sand':voyage?'?voyage='+(systemIndex*4+Math.min(state[1],3)+1):relief?'?relief':planetoids?'?planetoids':'')+'#flight='+state.join(',')
+        const url=location.origin+location.pathname+(sirocco?'?sirocco':sandTour?'?sand':voyage?'?voyage='+(systemIndex*4+Math.min(state[1],3)+1):relief?'?relief':planetoids?'?planetoids':'')+'#flight='+state.join(',')
         try {await navigator.clipboard.writeText(url); acknowledge(link)}
         catch { prompt('Link',url) }
       })
@@ -525,7 +555,7 @@ function startFlight(detail,native) {
     if(e.repeat)return
     const one={Space:toggleDrive,KeyB:brake,KeyP:pinShip,KeyM:()=>openPanel('planner'),
       KeyH:cockpit,KeyF:listen,Slash:()=>openPanel('guide'),KeyR:home,
-      KeyT:$('warp').onclick, KeyO:()=>{ship.orbit();tracking=true}}
+      KeyT:$('warp').onclick, KeyO:()=>{ship.orbit();tracking=!sirocco}}
     if(localTour && /^Digit[1-8]$/.test(e.code) && Number(e.code.slice(-1))<=routeCount)visit(Number(e.code.slice(-1))-1)
     else if(localTour && e.code==='KeyL')$('arrive').click()
     else if(planetoids && /^Digit[1-4]$/.test(e.code))visit(Number(e.code.slice(-1))-1)
@@ -568,7 +598,7 @@ function startFlight(detail,native) {
     if(x||y||z)rate=1
     const speedup=sandTour&&ship.sand_overview()&&!(x||y||z)?windRate:rate
     ship.advance(Math.min(dt*speedup,rate===1?2:1),x,y,z,down.has('ShiftLeft')||down.has('ShiftRight'))
-    if(tracking)ship.aim()
+    if(tracking&&!sirocco)ship.aim()
     if(memory.voices!==ship.voices()){
       memory.voices=ship.voices()
       persist()

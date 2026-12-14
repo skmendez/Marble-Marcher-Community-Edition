@@ -9,12 +9,13 @@ const photos = ['choir.jpg', 'bloom.jpg', 'glacier.jpg', 'amber.jpg']
 const search = new URLSearchParams(location.search)
 const solarTour = search.has('sun')
 const sandTour = !solarTour && search.has('sand')
-const localTour = solarTour || sandTour
+const sirocco = !solarTour && !sandTour && search.has('sirocco')
+const localTour = solarTour || sandTour || sirocco
 const world = Number(search.get('voyage'))
 const voyage = !localTour && search.has('voyage') ? (Number.isInteger(world) && world>=1 && world<=12 ? world : 2) : 0
 const systemIndex = Math.floor((voyage-1)/4)
 const relief = !localTour && !voyage && search.has('relief')
-const planetoids = sandTour || voyage>0 || relief || (!solarTour && search.has('planetoids'))
+const planetoids = sirocco || sandTour || voyage>0 || relief || (!solarTour && search.has('planetoids'))
 const canvas = $('world')
 const choir = new Choir()
 const perf = performanceLog('__SUNFOLD_BUILD__')
@@ -24,7 +25,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
 const down = new Set()
 const fingers = new Map()
 const stick = {x:0, y:0, id:null}
-const savedKey = sandTour ? 'sunfold.sand1' : voyage ? 'sunfold.voyage1.'+systemIndex : relief ? 'sunfold.relief1' : planetoids ? 'sunfold.planetoids1' : 'sunfold.atlas1'
+const savedKey = sirocco ? 'sunfold.sirocco1' : sandTour ? 'sunfold.sand1' : voyage ? 'sunfold.voyage1.'+systemIndex : relief ? 'sunfold.relief1' : planetoids ? 'sunfold.planetoids1' : 'sunfold.atlas1'
 let me, gpu, sun = homeSun, memory = {pins:[], voices:0}
 let panel, quiet = false, seek = null, breath = null, pulse = 0, resonance = 0
 let notice, dirty = true, settled = false, lastChange = 0, lastFrame = 0
@@ -523,7 +524,8 @@ async function start() {
   const survey = new URLSearchParams(location.search).has('atlas') || location.hash.startsWith('#view=')
   if (planetoids && !survey) {
     document.title = voyage ? 'Voyage · Sunfold' : relief ? 'Fractal surfaces · Sunfold' : 'Planetoids · Sunfold'
-    if(sandTour)me.use_sand()
+    if(sirocco)me.use_sirocco()
+    else if(sandTour)me.use_sand()
     else if(voyage)me.use_voyage(systemIndex)
     else if(relief)me.use_relief()
     else me.use_planetoids()

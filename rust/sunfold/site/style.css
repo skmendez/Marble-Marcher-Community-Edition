@@ -253,3 +253,11 @@ main {background:linear-gradient(#717f82,#c9bfad)}
   .voyaging #tourDestination {padding:0 2px}
   .voyaging #arrive,.voyaging #roll {font-size:12px;padding:0 6px}
 }
+
+.sirocco #bearing {top:calc(max(12px,env(safe-area-inset-top)) + 53px)}
+.sirocco #warp {top:max(14px,env(safe-area-inset-top))}
+.sirocco #readout #drive {font-size:clamp(10px,2.95vw,12px);padding:0 10px;gap:6px}
+@media(max-width:440px) {
+  .sirocco #tour {left:var(--left);transform:none}
+  .sirocco #warp {right:var(--right);min-width:40px;padding:0 9px}
+}

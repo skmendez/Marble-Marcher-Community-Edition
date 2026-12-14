@@ -6,7 +6,7 @@ function distanceText(units){
 // solver supplies the moving reference position for every future point.
 function flightChart(ship,dismiss,follow,logbook) {
   const view=$('orrery'), g=view.getContext('2d')
-  const colour=['#7bd5cd','#6bb8dd','#adcbff','#e5a56d','#ffcd77']
+  const colour=['#7bd5cd',sirocco?'#f0b37c':'#6bb8dd','#adcbff','#e5a56d','#ffcd77']
   const names=colour.map((_,i)=>ship.name(i))
   const sliders=['pro','radial','normal'].map($)
   const dv=()=>sliders.map(sl=>Number(sl.value)/100)
@@ -19,20 +19,20 @@ function flightChart(ship,dismiss,follow,logbook) {
   const altitude=$('altitude')
   const delaySeconds=()=>Number($('delay').value)
   const height=()=>Math.round((ship.distance(near)-ship.reference_radius(near))*100)
-  for(const i of [4,0,1,2,3])$('body').add(new Option(names[i],i))
+  for(const i of sirocco?[1]:[4,0,1,2,3])$('body').add(new Option(names[i],i))
   function open(){
     near=ship.nearest()
-    local=!ship.parked()&&ship.distance(near)<11
+    local=sirocco||!ship.parked()&&ship.distance(near)<11
     start=ship.positions(0)
     // Periods are derived from the same Kepler elements as the simulation.
-    orbits=colour.slice(0,4).map((_,i)=>Array.from({length:161},(_,j)=>
+    orbits=sirocco?[]:colour.slice(0,4).map((_,i)=>Array.from({length:161},(_,j)=>
       xyz(ship.positions(ship.period(i)*j/160),i)))
     $('body').value=ship.target()
     for(const input of [...sliders,$('delay')])input.value=0
     const [min,max]=ship.altitude_limits()
     altitude.min=min
     altitude.max=max
-    altitude.value=near===0?65:height()>130?80:150
+    altitude.value=sirocco?(height()>650?450:950):near===0?65:height()>130?80:150
     logbook()
     toggle(null)
   }
@@ -75,7 +75,7 @@ function flightChart(ship,dismiss,follow,logbook) {
     g.scale(ratio,ratio)
     const target=ship.target(),ref=local?near:4
     const centre=xyz(start,ref)
-    const span=local?80:150
+    const span=sirocco?260:local?80:150
     const delay=planning?delaySeconds():0
     const plan=changing?readPlan(ship.plan_altitude(Number(altitude.value),delay)):
       active&&local?readPlan(ship.active_altitude_plan()):null
@@ -231,8 +231,9 @@ function flightChart(ship,dismiss,follow,logbook) {
     $('range').textContent=distanceText(ship.distance(target))
     pressed('local',local);pressed('global',!local)
     $('go').textContent=ship.can_descend()?(target===4?'Enter sun':'Land'):
-      target!==near?'Transfer':ship.distance(near)<radius?'Launch':'Approach'
+      target!==near?'Transfer':sirocco||ship.distance(near)<radius?'Launch':'Approach'
     $('insert').title='Enter orbit around '+names[near]
+    if(sirocco)$('go').hidden=!ship.can_descend()
     for(const s of sliders)s.nextElementSibling.textContent=(s.value>0?'+':'')+s.value+' m/s'
     $('delay').nextElementSibling.textContent='+'+delay+' s'
     if(changing){describe(plan);return}
@@ -248,7 +249,8 @@ function flightChart(ship,dismiss,follow,logbook) {
     else delete $('planner').dataset.burn
     $('burn').hidden=!tab
     $('routes').hidden=$('logbook').hidden=!!tab
-    $('frames').hidden=$('destination').hidden=$('manualBurn').hidden=changing
+    $('frames').hidden=$('destination').hidden=changing||sirocco
+    $('manualBurn').hidden=changing
     $('altChange').hidden=$('altitudeRow').hidden=$('altitudeBurn').hidden=!changing
     pressed('manualTab',!changing);pressed('orbitTab',changing)
     draw()
@@ -260,7 +262,7 @@ function flightChart(ship,dismiss,follow,logbook) {
   }
   $('body').onchange=()=>{
     ship.select(Number($('body').value))
-    local=ship.target()===near&&ship.distance(near)<11
+    local=sirocco||ship.target()===near&&ship.distance(near)<11
     draw()
   }
   view.onclick=e=>{
