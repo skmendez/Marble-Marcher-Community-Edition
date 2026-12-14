@@ -121,6 +121,7 @@ async function main(){
     await tap('warp')
     await mode('Coast')
     await tap('drive')
+    await tap('driveAssist')
     await mode('Assist')
     await tap('roseKey')
     await tap('listen')

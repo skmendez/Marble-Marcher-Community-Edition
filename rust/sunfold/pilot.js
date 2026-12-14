@@ -54,6 +54,9 @@ function startFlight(detail,native) {
   ship.restore_voices(memory.voices)
   const speed = $('velocity')
   const control = $('drive')
+  const modes = $('driveModes')
+  const pad = $('thumbstick')
+  const axle = {turn:0,gas:0}
   const meter = flightMeter()
   const interval = target===canvas || meter ? 6 : 0
   const fingers = new Map()
@@ -65,7 +68,7 @@ function startFlight(detail,native) {
   const chart = flightChart(ship, dismiss, n=>{tracking=n}, logbook)
   const bodyName = i=>ship.name(i)
   const tour = $('tour')
-  let chapter=1, onGround=false, rolling=false
+  let chapter=1, onGround=false, forwardHeld=false
   const picker=$('voyage')
   const zoomable=()=>ship.relief_overview()||ship.sun_overview()||ship.sand_overview()
   const stops=['Sun Gate','Slip Face','Low orbit','High Drift']
@@ -205,6 +208,7 @@ function startFlight(detail,native) {
     $('prevMoon').onclick=()=>visit(chapter-1)
     $('nextMoon').onclick=()=>visit(chapter+1)
     $('arrive').onclick=()=>{
+      clearInput()
       if(sirocco){
         tracking=false
         rate=1
@@ -229,16 +233,21 @@ function startFlight(detail,native) {
       else visit(chapter,!onGround)
     }
     const roll=$('roll')
-    roll.onpointerdown=e=>{
-      roll.setPointerCapture(e.pointerId)
-      rolling=true
+    function holdForward(){
+      if(ship.parked()||ship.mode()==='Rolling')chooseDrive('Roll')
+      roll.dataset.held=''
+      forwardHeld=true
       wakeShip()
     }
-    roll.onlostpointercapture=roll.onpointercancel=roll.onpointerup=()=>{rolling=false}
+    roll.onpointerdown=e=>{
+      roll.setPointerCapture(e.pointerId)
+      holdForward()
+    }
+    roll.onlostpointercapture=roll.onpointercancel=roll.onpointerup=releaseForward
     roll.oncontextmenu=e=>e.preventDefault()
-    roll.onkeydown=e=>{if(e.key==='Enter'){rolling=true;wakeShip()}}
-    roll.onkeyup=e=>{if(e.key==='Enter')rolling=false}
-    roll.onblur=()=>{rolling=false}
+    roll.onkeydown=e=>{if(e.key==='Enter'&&!e.repeat)holdForward()}
+    roll.onkeyup=e=>{if(e.key==='Enter')releaseForward()}
+    roll.onblur=releaseForward
     const slot=Number(search.get(tourKey))-1
     if(localTour)visit(Number.isInteger(slot)&&slot>=0&&slot<routeCount?slot:0)
     else visit(voyage?(voyage-1)%4:relief?(Number.isInteger(slot)&&slot>=0&&slot<4?slot:2):1)
@@ -251,14 +260,18 @@ function startFlight(detail,native) {
     const targetHeight=ship.target_altitude()
     const relative=heading&&targetHeight<0?ship.target():i
     if(mode!==lastMode) {
-      control.dataset.mode=mode
-      $('mode').textContent=mode
+      $('flight').classList.toggle('driving',mode==='Roll')
+      // Passive ground contact can occur in either flight mode.
+      const label=mode==='Rolling'?(ship.assisted()?'Assist':'Coast'):mode
+      control.dataset.mode=label
+      $('mode').textContent=label
       lastMode=mode
     }
     let value = mode==='Parked' ? ship.name(i) : (ship.speed(relative)*100).toFixed(1)+' m/s'
     if(sirocco && mode!=='Parked' && targetHeight<0 && mode!=='Coast to burn'){
       const h=ship.distance(1)-ship.reference_radius(1)
-      value+=h>1.9?' · '+distanceText(h):' · ↧ '+distanceText(ship.radar_height())
+      if(h>1.9)value+=' · '+distanceText(h)
+      else if(mode!=='Roll'||ship.clearance()>.005)value+=' · ↧ '+distanceText(ship.radar_height())
     }else if(['Assist','Landing','Coast'].includes(mode)){
       const gap=ship.clearance()*100
       if(gap<35)value+=' · ↧ '+gap.toFixed(1)+' m'
@@ -288,7 +301,7 @@ function startFlight(detail,native) {
     if(sirocco){
       const busy=mode==='Orbit burn'||mode==='Landing'
       const action=busy?'Stop':ship.can_descend()&&ship.distance(1)>ship.reference_radius(1)+1.85?'Land':'Orbit'
-      const drive=ship.parked()||mode==='Rolling'?'Roll':'Fly'
+      const drive=ship.parked()||mode==='Rolling'||mode==='Roll'?'Roll':'Fly'
       tour.hidden=first
       cue.hidden=first||(!waiting&&targetHeight<0)
       $('roll').hidden=busy||warp||mode==='Burn'
@@ -296,7 +309,7 @@ function startFlight(detail,native) {
       if($('roll').textContent!==drive)$('roll').textContent=drive
     }else if(localTour){
       tour.hidden=first||!cue.hidden||!$('warp').hidden
-      $('relief').hidden=tour.hidden||!zoomable()||!$('instruments').hidden
+      $('relief').hidden=tour.hidden||!zoomable()||!$('instruments').hidden||!modes.hidden
       const wide=zoomable()
       if(solarTour && wide){
         const drop=$('depth')
@@ -312,7 +325,7 @@ function startFlight(detail,native) {
         if($('moon').textContent!==name)$('moon').textContent=name
       }
       const action=sandTour?(wide?'Land':'Orbit'):(wide?'Dive':'Sun')
-      const drive=ship.parked()||mode==='Rolling'?'Roll':'Fly'
+      const drive=ship.parked()||mode==='Rolling'||mode==='Roll'?'Roll':'Fly'
       if($('arrive').textContent!==action)$('arrive').textContent=action
       $('roll').hidden=wide
       if($('roll').textContent!==drive)$('roll').textContent=drive
@@ -320,17 +333,24 @@ function startFlight(detail,native) {
       if(i<4 && chapter!==i)showChapter(i,ship.parked())
       if(ship.parked() && i<4 && !onGround)showChapter(i,true)
       tour.hidden=first||!cue.hidden||!$('warp').hidden
-      if(relief)$('relief').hidden=tour.hidden||!ship.relief_overview()||!$('instruments').hidden
+      if(relief)$('relief').hidden=tour.hidden||!ship.relief_overview()||!$('instruments').hidden||!modes.hidden
     }
   }
   function setTools(open){
+    if(open)setModes(false)
     $('instruments').hidden=!open
     if(relief||localTour)$('relief').hidden=open||tour.hidden||!zoomable()
     $('roseKey').setAttribute('aria-expanded',String(open))
     $('roseKey').querySelector('use').setAttribute('href',open?'#close':'#rose')
   }
+  function releaseForward(){
+    forwardHeld=false
+    delete $('roll').dataset.held
+  }
   function clearInput() {
-    rolling=false
+    releaseForward()
+    releasePad()
+    setModes(false)
     down.clear()
     fingers.clear()
     previous=null
@@ -397,13 +417,32 @@ function startFlight(detail,native) {
     tracking=false
     dismiss()
   }
-  function toggleDrive(){
+  function setModes(open){
+    modes.hidden=!open
+    control.setAttribute('aria-expanded',String(open))
+    if(open){
+      pressed('driveAssist',ship.assisted())
+      pressed('driveCoast',ship.mode()==='Coast'||(ship.mode()==='Rolling'&&!ship.assisted()))
+      pressed('driveRoll',ship.rolling())
+    }
+  }
+  function chooseDrive(mode){
+    clearInput()
     rate=1
-    ship.manual(!ship.assisted())
     tracking=false
+    if(mode==='Roll'){
+      first=false
+      if(solarTour&&ship.sun_overview())visit(1)
+      ship.start_roll()
+    }else ship.manual(mode==='Assist')
+    lastMode=''
     setTools(false)
+    telemetry()
+    gpu.forget_view()
+    wakeShip()
   }
   function brake(){
+    clearInput()
     rate=1
     tracking=false
     ship.brake()
@@ -421,7 +460,17 @@ function startFlight(detail,native) {
       choir.listen(ship)
     } catch {warn('Sound unavailable')}
   }
-  $('drive').onclick=toggleDrive
+  control.onclick=()=>{
+    const open=modes.hidden
+    setTools(false)
+    setModes(open)
+  }
+  for(const name of ['Assist','Coast','Roll']){
+    $('drive'+name).onclick=()=>chooseDrive(name)
+  }
+  document.addEventListener('pointerdown',e=>{
+    if(!modes.hidden&&!control.contains(e.target)&&!modes.contains(e.target))setModes(false)
+  },true)
   $('warp').onclick=()=>{
     if(!$('warp').hidden)rate=rate===1?4:rate===4?12:1
   }
@@ -468,12 +517,35 @@ function startFlight(detail,native) {
   function snapshot() {
     return [...fingers.values()].slice(0,2).map(p=>[p.x,p.y])
   }
+  function releasePad(){
+    pad.hidden=true
+    axle.turn=axle.gas=0
+  }
+  function steer(p) {
+    const dx=p.x-p.startX, up=p.startY-p.y
+    const r=p.radius, length=Math.max(r,Math.hypot(dx,up))
+    const x=dx/length,y=up/length
+    // Independent dead zones keep long straight drives and pivots precise.
+    const response=v=>Math.sign(v)*Math.max(0,(Math.abs(v)-.10)/.90)
+    axle.turn=response(x)
+    axle.gas=response(y)
+    pad.firstElementChild.style.transform='translate('+x*r*.72+'px,'+(-y*r*.72)+'px)'
+  }
+  function engagePad(p) {
+    const r=clamp(Math.min(innerWidth,innerHeight)*.15,46,74)
+    p.startX=p.x;p.startY=p.y;p.radius=r
+    pad.style.width=pad.style.height=2*r+'px'
+    pad.style.transform='translate('+(p.x-r)+'px,'+(p.y-r)+'px)'
+    pad.hidden=false
+    steer(p)
+  }
   function gestures(){
     const now=snapshot()
     const old=previous
     previous=now
     if(!old||old.length!==now.length||!now.length)return
     if(now.length===1){
+      if(ship.rolling())return
       const dx=now[0][0]-old[0][0],dy=now[0][1]-old[0][1]
       if(dx||dy){tracking=false;ship.look(dx*.006,dy*.006,0)}
       return
@@ -484,6 +556,10 @@ function startFlight(detail,native) {
     }
     const a=pair(old),b=pair(now)
     if(Math.min(a[2],b[2])<16)return
+    if(ship.rolling()){
+      ship.zoom_roll(b[2]/a[2])
+      return
+    }
     const angle=Math.atan2(Math.sin(b[3]-a[3]),Math.cos(b[3]-a[3]))
     if(Math.abs(angle)>2.3)return
     if(zoomable()){
@@ -507,10 +583,16 @@ function startFlight(detail,native) {
     setTools(false)
     canvas.setPointerCapture(e.pointerId)
     gestures()
-    fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,moved:0,solo:!fingers.size})
+    const p={x:e.clientX,y:e.clientY,moved:0,solo:!fingers.size}
+    fingers.set(e.pointerId,p)
     previous=snapshot()
     clearTimeout(hold)
-    if(fingers.size>1)for(const p of fingers.values())p.solo=false
+    if(fingers.size>1){
+      // A paired gesture owns both contacts until both have lifted.
+      releasePad()
+      for(const finger of fingers.values())finger.solo=false
+    }
+    else if(ship.rolling())engagePad(p)
     else if(!zoomable() && !first && Math.hypot(e.clientX-innerWidth*.5,e.clientY-innerHeight*.62)<Math.max(52,innerHeight*.11)){
       hold=setTimeout(brake,320)
     }
@@ -521,6 +603,7 @@ function startFlight(detail,native) {
     p.moved+=Math.hypot(e.clientX-p.x,e.clientY-p.y)
     if(p.moved>4)clearTimeout(hold)
     p.x=e.clientX;p.y=e.clientY
+    if(p.solo&&!pad.hidden)steer(p)
   }
   function end(e){
     const p=fingers.get(e.pointerId)
@@ -531,6 +614,7 @@ function startFlight(detail,native) {
       if(p.solo&&p.moved<4&&first)cockpit()
     }
     fingers.delete(e.pointerId)
+    releasePad()
     previous=snapshot()
   }
   canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=end
@@ -538,6 +622,7 @@ function startFlight(detail,native) {
     if(modal)return
     e.preventDefault()
     rate=1
+    if(ship.rolling())return ship.zoom_roll(Math.exp(clamp(-e.deltaY*.0015,-1,1)))
     if(zoomable())return zoomBy(-e.deltaY*.55)
     ship.gesture(0,0,clamp(-e.deltaY*.001,-.28,.28))
   }
@@ -546,6 +631,7 @@ function startFlight(detail,native) {
     if(e.code==='Escape'){
       if(modal)dismiss()
       else if(first)cockpit()
+      else if(!modes.hidden)setModes(false)
       else setTools(false)
       return
     }
@@ -553,9 +639,11 @@ function startFlight(detail,native) {
     if(e.target===$('zoom')&&e.code.startsWith('Arrow'))return
     if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()
     if(e.repeat)return
-    const one={Space:toggleDrive,KeyB:brake,KeyP:pinShip,KeyM:()=>openPanel('planner'),
+    const one={Space:()=>chooseDrive(ship.assisted()?'Coast':'Assist'),
+      KeyG:()=>chooseDrive(ship.rolling()?'Assist':'Roll'),
+      KeyB:brake,KeyP:pinShip,KeyM:()=>openPanel('planner'),
       KeyH:cockpit,KeyF:listen,Slash:()=>openPanel('guide'),KeyR:home,
-      KeyT:$('warp').onclick, KeyO:()=>{ship.orbit();tracking=!sirocco}}
+      KeyT:$('warp').onclick, KeyO:()=>{clearInput();ship.orbit();tracking=!sirocco}}
     if(localTour && /^Digit[1-8]$/.test(e.code) && Number(e.code.slice(-1))<=routeCount)visit(Number(e.code.slice(-1))-1)
     else if(localTour && e.code==='KeyL')$('arrive').click()
     else if(planetoids && /^Digit[1-4]$/.test(e.code))visit(Number(e.code.slice(-1))-1)
@@ -567,6 +655,7 @@ function startFlight(detail,native) {
   window.onblur=clearInput
   window.onhashchange=link
   window.onresize=()=>{
+    if(!pad.hidden)clearInput()
     if(modal==='planner')chart.draw()
   }
   document.onvisibilitychange=()=>{
@@ -590,14 +679,22 @@ function startFlight(detail,native) {
     stamp=now
     gestures()
     const dx=axis('ArrowRight','ArrowLeft'),dy=axis('ArrowUp','ArrowDown'),roll=axis('KeyX','KeyZ')
-    if(dx||dy||roll){
+    const driving=ship.rolling()
+    if(!driving&&(dx||dy||roll)){
       tracking=false
       ship.look(dx*dt*1.6,dy*dt*1.6,roll*dt*1.6)
     }
-    const x=axis('KeyD','KeyA'),y=axis('KeyE','KeyQ'),z=rolling?1:axis('KeyW','KeyS')
+    const x=axis('KeyD','KeyA')+(driving?axle.turn+dx:0),y=driving?0:axis('KeyE','KeyQ')
+    const z=forwardHeld?1:axis('KeyW','KeyS')+(driving?axle.gas+dy:0)
     if(x||y||z)rate=1
     const speedup=sandTour&&ship.sand_overview()&&!(x||y||z)?windRate:rate
     ship.advance(Math.min(dt*speedup,rate===1?2:1),x,y,z,down.has('ShiftLeft')||down.has('ShiftRight'))
+    if(!driving&&ship.rolling()){
+      clearInput()
+      tracking=first=false
+      rate=1
+      gpu.forget_view()
+    }
     if(tracking&&!sirocco)ship.aim()
     if(memory.voices!==ship.voices()){
       memory.voices=ship.voices()

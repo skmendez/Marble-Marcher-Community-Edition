@@ -129,6 +129,32 @@ main {background:linear-gradient(#717f82,#c9bfad)}
 #readout #drive {min-height:39px;padding:0 15px;gap:8px;font-size:12px;letter-spacing:.025em;white-space:nowrap}
 #drive i {background:var(--gold);width:6px;height:6px;border-radius:100%}
 #drive[data-mode=Coast] i {background:#9cdfe7}
+#drive[data-mode=Roll] i {background:#a2edbc;box-shadow:0 0 0 3px #a2edbc26}
+#drive::after {content:"";width:5px;height:5px;border:solid #ffffffa6;border-width:1px 1px 0 0;transform:translateY(1px) rotate(-45deg)}
+#drive[aria-expanded=true]::after {transform:translateY(-1px) rotate(135deg)}
+#driveModes {
+  position:absolute;bottom:calc(var(--base) + 60px);left:50%;transform:translateX(-50%);
+  display:flex;gap:2px;align-items:center;padding:4px;border-radius:28px;backdrop-filter:blur(16px);
+  border:1px solid #d6edff44;background:#07111ee0;box-shadow:0 3px 16px #020d1822;
+}
+#driveModes button {min-width:76px;min-height:44px;font-size:13px}
+#driveModes button[aria-pressed=true] {background:#ffffff1a;color:var(--gold)}
+#driveCoast[aria-pressed=true] {color:#9cdfe7!important}
+#driveRoll[aria-pressed=true] {color:#a2edbc!important}
+#driveModes:not([hidden])~#gpuMeter,.driving #roll:not([data-held]) {display:none}
+#thumbstick {
+  position:fixed;left:0;top:0;pointer-events:none;border-radius:50%;
+  display:grid;place-items:center;border:1px solid #fff9;background:#07111e3d;
+  box-shadow:0 2px 12px #020d1826,inset 0 0 16px #020d1833;
+}
+#thumbstick::before {
+  content:"";position:absolute;inset:5px;border:4px solid #fff9;border-radius:50%;
+  mask:repeating-conic-gradient(from -6deg,black 0 12deg,transparent 12deg 90deg);
+}
+#thumbstick i {
+  width:36%;aspect-ratio:1;border:1px solid #fffe;border-radius:50%;
+  background:#ebfff7a6;box-shadow:0 2px 8px #020d183d
+}
 #drive small {font-size:11px;color:#ccd8e2;font-variant-numeric:tabular-nums}
 #instruments {right:var(--right);bottom:calc(var(--base) + 60px);padding:3px;border-radius:26px}
 #bearing {position:absolute;left:var(--left);top:max(24px,env(safe-area-inset-top));text-shadow:0 1px 5px #000;pointer-events:none}
