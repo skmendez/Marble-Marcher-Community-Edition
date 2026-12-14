@@ -1,10 +1,18 @@
 // The same wind profile and folded gates used for collision in sirocco.rs.
-fn dune_field(p:vec3f)->f32 {
+// Keep the two parent coordinates before the smooth union. The marcher
+// needs only the distance, while the material also needs the ridge phases.
+struct Dune {
+    distance:f32,
+    cycles:vec2f,
+    heights:vec2f,
+}
+fn sample_dune(p:vec3f)->Dune {
     let r=length(p);
     let q=p*(45./max(44.,r));
     DUNE_PROFILE
     let swell=.20*sin(q.z*.51+q.x*.22)+.12*sin(q.x*.64-q.y*.28);
-    return (r-45.-(.83*(height-.17)+swell))*.63;
+    let d=(r-45.-(.83*(height-.17)+swell))*.63;
+    return Dune(d,x.xy,ridges.xy);
 }
 fn precinct(local:vec3f)->f32 {
     let b=abs(local)-vec3f(2.3,1.56,2.1);
@@ -49,6 +57,6 @@ fn de_stone(v:vec4f)->f32 {
     }else{gate=precinct(local);}
     if CROSSING {gate=min(gate,de_course(vec4f(local,1.)));}
     if r>46.5 {return min(gate,r-45.56);}
-    return min(dune_field(p),gate);
+    return min(sample_dune(p).distance,gate);
 }
 fn col_stone(v:vec4f)->vec4f {return v;}

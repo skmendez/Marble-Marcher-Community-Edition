@@ -41,7 +41,8 @@ pub fn radius(p: Vec3, phase: f32) -> f32 {
 }
 
 /// The crossing ridge profile shared by spherical dune fields. Expects
-/// a local vec3f named q and leaves the displacement in height.
+/// a local vec3f named q. Exposes the displacement in height, the wrapped
+/// phases in x and individual heights in ridges for Sirocco's sand shader.
 pub fn height_wgsl(phase: &str) -> String {
     r#"        let u=.8*q.x+.6*q.z;
         let v=q.y;

@@ -2,7 +2,7 @@
 // Keep the highest contrast on the closest slips and on the rim of the gate.
 fn sand_surface(p:vec3f,n:vec3f,rd:vec3f,pixel:f32,sun:vec3f,h:f32)->vec3f {
     let up=normalize(p);
-    let q=up*45.;
+    let dune=sample_dune(p);
     let local=p-vec3f(0.,45.,0.);
 
     let horizon=dot(up,sun);
@@ -27,15 +27,13 @@ fn sand_surface(p:vec3f,n:vec3f,rd:vec3f,pixel:f32,sun:vec3f,h:f32)->vec3f {
     let beam=vec3f(2.40,1.84,1.17)*shadow*facing*day;
     let spec=pow(max(0.,dot(n,normalize(sun-rd))),48.)*shadow*day;
     if PRACTICE {
-        // Flat test colours. A broad edge band makes the bank and the
-        // inside line legible at speed without any surface textures.
+        // Keep the circuit flat-coloured, including its banks and markings.
         let ship=f.pearl.xyz-f.worlds[1].sphere.xyz;
         let shade=.27+.73*smoothstep(.017,.048,distance(ship,p));
         let m=local*100.;
-        let r=length(vec2f(m.x,max(abs(m.z)-315.,0.)));
-        var albedo=vec3f(.86,.384,.172);
-        if abs(m.x)<280. && abs(m.z)<600. && de_course(vec4f(local,1.))<dune_field(p) {
-            albedo=vec3f(.47,.59,.63);
+        if abs(m.x)<280. && abs(m.z)<600. && de_course(vec4f(local,1.))<dune.distance {
+            let r=length(vec2f(m.x,max(abs(m.z)-315.,0.)));
+            var albedo=vec3f(.47,.59,.63);
             if r>190. {albedo=vec3f(.08,.34,.43);}
             if abs(r-190.)<1.6 || abs(r-101.)<2. || r>267. { albedo=vec3f(.94,.83,.62); }
             if abs(m.x)<65. && r<129. {albedo=vec3f(.84,.72,.52);}
@@ -53,15 +51,16 @@ fn sand_surface(p:vec3f,n:vec3f,rd:vec3f,pixel:f32,sun:vec3f,h:f32)->vec3f {
                 albedo=vec3f(1.08,.14,.046);
                 if m.y>62. || hoop {albedo=vec3f(1.,.49,.08);}
             }
+            let fill=vec3f(.19,.20,.25)*(.6+.4*n.y);
+            return (albedo*(fill+ambient+beam)+.06*spec)*shade;
         }
-        let fill=vec3f(.19,.20,.25)*(.6+.4*n.y);
-        return (albedo*(fill+ambient+beam)+.06*spec)*shade;
+        return windblown_sand(p,dune,n,rd,pixel,sun,ambient,beam,spec)*shade;
     }
-    let architecture=precinct(local)<dune_field(p);
-    if CROSSING && de_course(vec4f(local,1.))<min(precinct(local),dune_field(p)) {
+    let stone=precinct(local);
+    if CROSSING && de_course(vec4f(local,1.))<min(stone,dune.distance) {
         return crossing_stone(local,n,ambient,beam,spec,pixel);
     }
-    if architecture {
+    if stone<dune.distance {
         let fleck=dust(local*34.);
         var tile=local-vec3f(0.,.595,0.);
         let post=abs(local.z)>.38;
@@ -108,25 +107,62 @@ fn sand_surface(p:vec3f,n:vec3f,rd:vec3f,pixel:f32,sun:vec3f,h:f32)->vec3f {
         }
         return colour;
     }
-    let wind=vec3f(.8,0.,.6);
-    let lee=dot(n-up,wind);
-    let drift=q.x*.8+q.z*.6;
-    let phase=params[4].x*6.2831853;
-    let band=.5+.5*sin(q.z*.93+q.x*.75+.62*sin(q.y*1.6)+.4*sin(q.x*3.1));
-    let high=smoothstep(-.23,.3,length(p)-45.);
-    let warm=mix(vec3f(.59,.104,.028),vec3f(1.0,.48,.152),clamp(.12+.42*high+.34*band-.54*lee,0.,1.));
+    return windblown_sand(p,dune,n,rd,pixel,sun,ambient,beam,spec);
+}
+
+// The two ridges cross. Blend their relief by each ridge's contribution
+// to the smooth maximum, never their angles or wrapped coordinates.
+fn windblown_sand(p:vec3f,dune:Dune,n:vec3f,rd:vec3f,pixel:f32,sun:vec3f,
+                   ambient:vec3f,beam:vec3f,spec:f32)->vec3f {
+    let up=normalize(p);
+    let q=up*45.;
+    let primary=clamp(.5+(dune.heights.x-dune.heights.y)*(.5/.055),0.,1.);
+    let weights=vec2f(primary,1.-primary);
+    // Each profile peaks at .66 turns. Beyond the crest, dry sand
+    // slides down the steep face and leaves a quieter, darker slope.
+    let ridge=fract(dune.cycles-.16)-.5;
+    let lee=smoothstep(vec2f(-.015),vec2f(.048),ridge)*
+           (1.-smoothstep(vec2f(.24),vec2f(.44),ridge));
+    let slip=dot(weights,lee);
+    let lip=dot(weights,1.-smoothstep(vec2f(.002),vec2f(.064),abs(ridge)));
+    let height=smoothstep(-.26,.32,length(p)-45.);
+    let banks=dust(q*2.7);
+    let warm=mix(vec3f(.54,.137,.052),vec3f(1.07,.53,.215),
+                 clamp(.24+.53*height+.45*lip+.41*banks-.28*slip,0.,1.));
+
+    // Estimate a pixel's extent along the surface, including foreshortening.
+    // Avoid screen-space derivatives across unrelated ray hits.
+    let cosine=clamp(-dot(rd,n),0.,1.);
+    let span=2.5*pixel/max(.09,cosine);
     var detail=1.;
-    if pixel<.023 {
-        let ripple=drift+.034*sin(8.*q.y+4.*q.z-phase)+.033*dust(q*4.)+.008*sin(19.*q.x-14.*q.z);
-        let x=ripple*194.+.45*sin(25.*q.y)-phase*49.;
-        detail+=(.17*sin(x)+.046*sin(2.*x))*(1.-smoothstep(.004,.023,pixel))*(1.-smoothstep(.06,.48,lee));
+    if span<.010 {
+        let variation=dust(q*12.7);
+        let eddy=dust(q*34.);
+        let warp=2.1*banks+1.82*variation+.66*eddy;
+        // Whole numbers of ripples per parent wave keep both phase seams
+        // continuous as the planet turns through its wind cycle.
+        let wave=sin(6.2831853*fract(dune.cycles*vec2f(142.,112.)+warp));
+        let fine=sin(6.2831853*fract(dune.cycles*vec2f(184.,146.)+warp+variation));
+        // Slight differences in spacing let individual ripples fork.
+        let roll=mix(wave,fine,smoothstep(-.16,.33,eddy-.7*variation));
+        let ripple=roll+.32*(1.-2.*roll*roll)*(1.-smoothstep(.001,.003,span));
+        let light=abs(dot(sun,vec3f(.8,0.,.6)));
+        let relief=dot(weights*(1.-.84*lee),ripple);
+        let strength=(.066+.165*light)*smoothstep(-.38,.13,variation+.42*eddy);
+        let lit=smoothstep(0.,.56,beam.x);
+        detail+=strength*relief*(.5+.5*lit)*(1.-smoothstep(.0015,.006,span));
+        detail+=(.19*variation+.09*eddy)*(1.-smoothstep(.005,.010,span));
     }
-    if pixel<.005 {
-        detail+=.43*dust((q-vec3f(0.,45.,0.))*712.)*(1.-smoothstep(.001,.005,pixel));
+    if span<.002 {
+        let grains=dust(q*1118.);
+        let glint=.56*smoothstep(.31,.49,grains)*min(1.,beam.x);
+        detail+=(.39*grains+glint)*(1.-smoothstep(.0004,.002,span));
     }
-    let rim=pow(1.-clamp(-dot(rd,n),0.,1.),4.);
-    let cold=vec3f(.023,.043,.097)*clamp(.52+1.6*lee,0.,1.);
-    return (warm*(ambient+beam)+cold*(1.-day))*detail+vec3f(1.,.72,.44)*(.065*spec+.12*rim*day);
+    let rim=pow(1.-cosine,4.);
+    let day=smoothstep(-.09,.22,dot(up,sun));
+    let fill=vec3f(.137,.132,.21)*day;
+    return warm*detail*(ambient+fill+beam)+vec3f(1.,.72,.44)*(.065*spec+.10*rim*day)
+         + vec3f(.014,.028,.063)*(1.-day);
 }
 fn sand_air(d:vec3f,t:f32,incoming:vec3f)->vec3f {
     let centre=f.worlds[1].sphere.xyz;
